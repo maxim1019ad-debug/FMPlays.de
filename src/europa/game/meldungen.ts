@@ -17,6 +17,8 @@ export interface VerlaufEintrag {
   anzahl: number;
   stufe: MeldungsStufe;
   wichtig: boolean;
+  /** v7.7: Eigene Stadt an die KI verloren (roter Rand in der Ereigniszeile). */
+  verlust?: boolean;
   quelle: GameEvent[];
 }
 
@@ -81,6 +83,27 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
     default:
       return 'normal';
   }
+}
+
+/** v7.7: true, wenn die KI eine eigene Stadt zurueckholt (Meldung bekommt roten Rand). */
+export function istStadtVerlust(event: GameEvent, humanNationId: string | null): boolean {
+  return Boolean(
+    humanNationId &&
+      event.type === 'capture' &&
+      event.actorId !== humanNationId &&
+      event.targetId === humanNationId,
+  );
+}
+
+/**
+ * v7.7: Text fuer die Ereigniszeile. Holt die KI eine eigene Stadt zurueck, steht dort klar
+ * "X hat Y von dir zurueckerobert." statt der neutralen Eroberungsmeldung.
+ */
+export function meldungsText(event: GameEvent, humanNationId: string | null): string {
+  if (!istStadtVerlust(event, humanNationId)) return event.text;
+  const treffer = /^(.+?) erobert (.+?) von (.+?)\.$/.exec(event.text);
+  if (!treffer) return event.text;
+  return `${treffer[1]} hat ${treffer[2]} von dir zurückerobert.`;
 }
 
 /** Zwischenmeldung einer Schlachtrunde (nur Protokoll, nicht im Verlauf). */
@@ -167,13 +190,15 @@ export function erstelleVerlauf(
         continue;
       }
     }
+    const verlust = istStadtVerlust(event, humanNationId);
     const eintrag: VerlaufEintrag = {
-      text: event.text,
+      text: meldungsText(event, humanNationId),
       vonTick: event.tick,
       bisTick: event.tick,
       anzahl: 1,
       stufe,
       wichtig: stufe === 'wichtig',
+      ...(verlust ? {verlust: true} : {}),
       quelle: [event],
     };
     eintraege.push(eintrag);

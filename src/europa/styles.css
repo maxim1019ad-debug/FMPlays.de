@@ -8858,3 +8858,187 @@ body {
     font-size: 11px;
   }
 }
+
+/* ==========================================================================
+   v7.7: Spielgefühl und Bedienung glatt ziehen
+   Shop in der Karten-/PC-Leiste, Zielwahl nahe Bildmitte, Eroberungs-Meldung,
+   roter Rand bei verlorener Stadt. Kein backdrop-filter in diesem Block.
+   ========================================================================== */
+
+/* Kartenansicht: die feste Rail ersetzt die Lauf-Seitenknöpfe und zeigt auch den Shop. */
+#ek-map.ek-map--walk:has(.ek-walk--karte) .ek-rail {
+  display: flex !important;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  gap: 5px;
+  z-index: 8;
+}
+
+#ek-map.ek-map--walk:has(.ek-walk--karte) .ekw-seiten {
+  display: none !important;
+}
+
+#ek-map.ek-map--walk:has(.ek-walk--karte) .ek-rail-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.ek-rail-btn--shop {
+  border-color: #e7cc8a;
+  color: #ffe9b0;
+}
+
+/* Kurze Meldung nach einer Eroberung: neue Stadt + zwei direkte Knöpfe. */
+.ekw-erobert {
+  position: absolute;
+  left: 50%;
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 32;
+  box-sizing: border-box;
+  width: min(92%, 430px);
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 2px solid #e7cc8a;
+  background: linear-gradient(180deg, rgba(31, 77, 54, 0.98), rgba(23, 61, 43, 0.98));
+  color: #fff8e8;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+}
+
+.ekw-erobert-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ekw-erobert-titel {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #ffe9b0;
+}
+
+.ekw-erobert-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #e7cc8a;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ekw-erobert-close:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ekw-erobert-text {
+  margin: 2px 0 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: #f4e8cf;
+}
+
+.ekw-erobert-aktionen {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.ekw-erobert-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(231, 204, 138, 0.75);
+  background: rgba(255, 248, 232, 0.08);
+  color: #fff8e8;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-erobert-btn--haupt {
+  border-color: #e7cc8a;
+  background: #c79a3b;
+  color: #1b2a20;
+}
+
+.ekw-erobert-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ekw-erobert-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+@media (min-width: 390px) {
+  .ekw-erobert-aktionen {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 380px) {
+  .ekw-erobert {
+    padding: 10px 12px;
+    bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ekw-erobert-titel {
+    font-size: 15px;
+  }
+
+  .ekw-erobert-text {
+    font-size: 12px;
+  }
+}
+
+/* KI holt eine Stadt zurück: roter Rand in Banner, Ticker, News-Leiste und Verlauf. */
+.ek-banner.ek-banner--verlust {
+  border-color: #ff5a5a;
+  background: rgba(110, 16, 24, 0.97);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.45), 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.ek-news.is-verlust {
+  border-color: #ff5a5a;
+  background: rgba(110, 16, 24, 0.96);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.4);
+}
+
+.ek-news.is-verlust .ek-news-dot {
+  background: #ff7a7a;
+}
+
+.ekw-ticker.is-verlust {
+  border: 2px solid #ff5a5a;
+  background: rgba(110, 16, 24, 0.96);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.35);
+}
+
+.ek-meldung--verlust {
+  border-color: #e5484d;
+  border-left-width: 4px;
+  background: rgba(229, 72, 77, 0.1);
+  color: #7f1f2b;
+}
+
+.ek-meldung--verlust .ek-meldung-tag {
+  color: #a02c39;
+}

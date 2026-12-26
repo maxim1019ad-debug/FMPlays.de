@@ -66,7 +66,7 @@ export interface WalkHud {
   setzeInfo(text: string): void;
   /** v7.2: Obere Leiste mit Flagge, Land, Geld, Mannstärke, Macht-Säule und Datum füllen. */
   setzeDaten(daten: WalkHudDaten): void;
-  setzeTicker(text: string): void;
+  setzeTicker(text: string, verlust?: boolean): void;
   setzeOffen(offen: boolean): void;
   istOffen(): boolean;
   setzeSchulter(an: boolean): void;
@@ -438,8 +438,9 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
       machtWert.box.title = `Politische Macht: ${zahl(daten.macht)} von ${zahl(max)}`;
       datumWert.box.title = `Datum: ${walkDatumText(daten.tag)} (Tag ${Math.max(1, Math.round(daten.tag))})`;
     },
-    setzeTicker(text: string): void {
+    setzeTicker(text: string, verlust = false): void {
       if (tickerText.textContent !== text) tickerText.textContent = text;
+      ticker.classList.toggle('is-verlust', verlust);
     },
     setzeOffen,
     istOffen(): boolean {

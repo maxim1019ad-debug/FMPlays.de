@@ -120,17 +120,19 @@ describe('Meldungsverlauf: zusammenfassen, filtern, begrenzen', () => {
     expect(verlauf.map((e) => e.text)).toEqual([
       '2 Märsche gestartet',
       'Deutschland greift Warschau (Polen) mit 4 Infanterie an.',
-      'Polen erobert Berlin von Deutschland.',
+      'Polen hat Berlin von dir zurückerobert.',
       '2× Verstärkung angekommen',
     ]);
     expect(verlauf.map((e) => e.stufe)).toEqual(['routine', 'routine', 'wichtig', 'routine']);
+    // v7.7: Nur der Verlust der eigenen Stadt traegt die Verlust-Markierung (roter Rand).
+    expect(verlauf.map((e) => Boolean(e.verlust))).toEqual([false, false, true, false]);
     // Nur wichtige Meldungen: der zusammengefasste Angriff bleibt, Routinemeldungen fallen weg.
     const wichtig = erstelleVerlauf(
       [ev(4, 'combat', HALT, {actorId: 'PL', targetId: 'DE'}), ev(4, 'combat', HALT2, {actorId: 'AT', targetId: 'DE'}), ...events],
       'DE',
       {nurWichtig: true},
     );
-    expect(wichtig.map((e) => e.text)).toEqual(['2 Angriffe abgewehrt', 'Polen erobert Berlin von Deutschland.']);
+    expect(wichtig.map((e) => e.text)).toEqual(['2 Angriffe abgewehrt', 'Polen hat Berlin von dir zurückerobert.']);
   });
 
   it('zeigt höchstens 20 Einträge, die neuesten, und ordnet Routinemeldungen am Ende ein', () => {

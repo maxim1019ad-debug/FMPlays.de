@@ -101,6 +101,7 @@ import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
 import {einsatzLage, einsatzTicks} from './game/einsatz';
 import {
+  stadtInBildmitte,
   truppAnzahl,
   truppEinheitWaehlen,
   truppQuelleWaehlen,
@@ -113,7 +114,9 @@ import {
   MELDUNGEN_VERLAUF_ANZAHL,
   erstelleVerlauf,
   hatTruppen,
+  istStadtVerlust,
   keineTruppenMeldungNoetig,
+  meldungsText,
   ladeNurWichtigeMeldungen,
   meldungsStufe,
   ohneTruppenText,
@@ -509,6 +512,7 @@ const weltlageBtn = $<HTMLButtonElement>('ek-weltlage-btn');
 const weltlageSheet = $<HTMLDivElement>('ek-weltlage');
 const weltlageBody = $<HTMLDivElement>('ek-weltlage-body');
 const wirtschaftBtn = $<HTMLButtonElement>('ek-wirtschaft-btn');
+const shopBtn = $<HTMLButtonElement>('ek-shop-btn');
 const wirtschaftSheet = $<HTMLDivElement>('ek-wirtschaft');
 const wirtschaftBody = $<HTMLDivElement>('ek-wirtschaft-body');
 const shopSheet = $<HTMLDivElement>('ek-shop');
@@ -689,6 +693,9 @@ interface TruppWahl {
 }
 let truppWahl: TruppWahl | null = null;
 let truppZielBanner: HTMLDivElement | null = null;
+/** v7.7: Kurze Meldung nach einer Eroberung mit zwei direkten Knoepfen. */
+let erobertHinweis: HTMLDivElement | null = null;
+let erobertTimer: number | null = null;
 let truppenModus: {fromCityId: string; auswahl: UnitCount; gruppe?: string} | null = null;
 /** v5.14: Truppenwahl und Ziel-Hinweis im Lauf-Modus (Fliese antippen). */
 let walkTruppenKarte: HTMLDivElement | null = null;
@@ -1062,20 +1069,137 @@ function schliesseTruppWahl(): void {
   truppZielBanner = null;
 }
 
-/** Oeffnet das Truppenfenster fuer eine eigene Startstadt. */
-function oeffneTruppWahl(fromCityId: string): void {
+/** v7.7: Eroberungs-Meldung ausblenden (Timer und DOM aufraeumen). */
+function versteckeErobertHinweis(): void {
+  if (erobertTimer !== null) {
+    window.clearTimeout(erobertTimer);
+    erobertTimer = null;
+  }
+  erobertHinweis?.remove();
+  erobertHinweis = null;
+}
+
+/** v7.7: Von der Eroberungs-Meldung aus Truppen zur neuen Stadt schicken. */
+function oeffneTruppenFuerZiel(targetCityId: string): void {
+  if (mode !== 'game' || !state || !humanNationId) return;
+  versteckeErobertHinweis();
+  const ziel = state.cities[targetCityId];
+  if (!ziel || ziel.ownerId !== humanNationId) return;
+  const nationId = humanNationId;
+  let besteId: string | null = null;
+  let besteTicks = Infinity;
+  for (const stadt of Object.values(state.cities)) {
+    if (stadt.ownerId !== nationId || stadt.id === targetCityId) continue;
+    if (totalUnits(stadt.units) <= 0) continue;
+    for (const z of truppenZiele(state, nationId, stadt.id)) {
+      if (z.toCityId !== targetCityId || !z.erreichbar || z.art !== 'move') continue;
+      const ticks = z.ticks ?? 0;
+      if (ticks < besteTicks) {
+        besteTicks = ticks;
+        besteId = stadt.id;
+      }
+    }
+  }
+  if (besteId) {
+    oeffneTruppWahl(besteId, targetCityId);
+    return;
+  }
+  // Keine eigene Stadt in Reichweite: Stadtpanel oeffnen und den Grund zeigen.
+  selectCity(targetCityId);
+  panelMessage = {
+    text: 'Keine eigene Stadt mit Truppen in Reichweite. Baue zuerst Truppen in einer Nachbarstadt.',
+    ok: false,
+  };
+  renderPanel();
+}
+
+/** v7.7: Kurze Meldung nach eigener Eroberung: neue Stadt mit 'Truppen hinschicken' und 'Ausbauen'. */
+function zeigeErobertHinweis(cityId: string): void {
+  if (mode !== 'game' || !state || !humanNationId || !walkHost) return;
+  const city = state.cities[cityId];
+  const nation = state.nations[humanNationId];
+  if (!city || !nation || city.ownerId !== humanNationId) return;
+  versteckeErobertHinweis();
+  const box = document.createElement('div');
+  box.className = 'ekw-erobert ek-erobert-hinweis';
+  box.dataset.ekUi = 'erobert';
+  box.dataset.testid = 'ek-erobert-hinweis';
+  box.setAttribute('role', 'status');
+  const kopf = document.createElement('div');
+  kopf.className = 'ekw-erobert-kopf';
+  const titel = document.createElement('p');
+  titel.className = 'ekw-erobert-titel';
+  titel.textContent = `${city.name} ist jetzt deine Stadt.`;
+  const schliessen = document.createElement('button');
+  schliessen.type = 'button';
+  schliessen.className = 'ekw-erobert-close';
+  schliessen.dataset.testid = 'ek-erobert-close';
+  schliessen.setAttribute('aria-label', 'Meldung schließen');
+  schliessen.textContent = '✕';
+  schliessen.addEventListener('click', versteckeErobertHinweis);
+  kopf.append(titel, schliessen);
+  const text = document.createElement('p');
+  text.className = 'ekw-erobert-text';
+  text.textContent = 'Schick Truppen hin oder baue die Stadt sofort aus.';
+  const aktionen = document.createElement('div');
+  aktionen.className = 'ekw-erobert-aktionen';
+  const truppen = document.createElement('button');
+  truppen.type = 'button';
+  truppen.className = 'ekw-erobert-btn ekw-erobert-btn--haupt';
+  truppen.dataset.testid = 'ek-erobert-truppen';
+  truppen.textContent = 'Truppen hinschicken';
+  truppen.addEventListener('click', () => oeffneTruppenFuerZiel(cityId));
+  const ausbau = document.createElement('button');
+  ausbau.type = 'button';
+  ausbau.className = 'ekw-erobert-btn';
+  ausbau.dataset.testid = 'ek-erobert-ausbau';
+  ausbau.textContent = 'Ausbauen';
+  const angebot = cityUpgradeOffer(nation, city);
+  if (!angebot.enabled) {
+    ausbau.disabled = true;
+    ausbau.title = angebot.reason ?? 'Ausbau gerade nicht möglich.';
+  }
+  ausbau.addEventListener('click', () => {
+    if (!state || !humanNationId) return;
+    const jetzt = state.cities[cityId];
+    const jetztNation = state.nations[humanNationId];
+    if (!jetzt || !jetztNation) return;
+    const o = cityUpgradeOffer(jetztNation, jetzt);
+    if (!o.enabled) {
+      ausbau.title = o.reason ?? 'Ausbau gerade nicht möglich.';
+      tonSpielen('fehler');
+      return;
+    }
+    versteckeErobertHinweis();
+    doCommand({type: 'upgradeCity', cityId}, `${jetzt.name} ausgebaut.`);
+  });
+  aktionen.append(truppen, ausbau);
+  box.append(kopf, text, aktionen);
+  walkHost.appendChild(box);
+  erobertHinweis = box;
+  erobertTimer = window.setTimeout(() => {
+    erobertHinweis?.remove();
+    erobertHinweis = null;
+    erobertTimer = null;
+  }, 15000);
+}
+
+/** Oeffnet das Truppenfenster fuer eine eigene Startstadt (optional mit vorgewaehltem Ziel). */
+function oeffneTruppWahl(fromCityId: string, zielCityId: string | null = null): void {
   if (mode !== 'game' || !state || !humanNationId) return;
   const city = state.cities[fromCityId];
   if (!city || city.ownerId !== humanNationId) return;
   const wahl = truppEinheitWaehlen(city, null);
+  const zielGueltig = zielCityId && zielCityId !== fromCityId && state.cities[zielCityId] ? zielCityId : null;
   truppWahl = {
     fromCityId,
     unit: wahl.unit,
-    anzahl: wahl.max > 0 ? 1 : 0,
-    zielCityId: null,
+    anzahl: wahl.max > 0 ? (zielGueltig ? wahl.max : 1) : 0,
+    zielCityId: zielGueltig,
     hinweis: null,
     zielWaehlen: false,
   };
+  versteckeErobertHinweis();
   beendeWalkTruppenModus();
   if (walkSpawnModus) beendeWalkSpawnModus();
   if (landAktion) schliesseLandAktion();
@@ -1132,6 +1256,11 @@ function setzeTruppZielHinweis(text: string): void {
 }
 
 /** Zielstadt unter dem Finger: Stadt direkt oder naechste Stadt im angetippten Land. */
+type TruppZielErgebnis =
+  | {stadtId: string; x: number; z: number; art: 'eigen' | 'feind' | 'neutral'}
+  | {fehler: string};
+
+/** Zielstadt unter dem Finger: Stadt direkt oder Stadt im angetippten Land nahe der Bildmitte. */
 function truppZielStadtUnter(
   laufwelt: Laufwelt,
   staedte: Staedte3d,
@@ -1140,7 +1269,7 @@ function truppZielStadtUnter(
   breite: number,
   hoehe: number,
   touch: boolean,
-): {stadtId: string; x: number; z: number; art: 'eigen' | 'feind' | 'neutral'} | null {
+): TruppZielErgebnis | null {
   if (!state || !humanNationId) return null;
   const treffer = staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
   if (treffer && state.cities[treffer]) {
@@ -1150,27 +1279,27 @@ function truppZielStadtUnter(
     const art = feld.ownerId === humanNationId ? 'eigen' : areAllied(state, humanNationId, feld.ownerId) ? 'neutral' : 'feind';
     return {stadtId: treffer, x: w.x, z: w.z, art};
   }
-  const punkt = bodenPunktAusBildschirm(lx, ly, breite, hoehe, laufwelt.kamera);
-  if (!punkt) return null;
   const radius = touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS;
   const landId = laufwelt.landUnter(lx, ly, breite, hoehe, radius);
-  if (!landId) return null;
+  if (!landId) return {fehler: 'Bitte auf eine Stadt oder ein Land mit einer Stadt antippen.'};
   const gameState = state;
-  const imLand = mapData.cities.filter((c) => c.country === landId && gameState.cities[c.id]);
-  if (imLand.length === 0) return null;
-  let beste = imLand[0];
-  let besterAbstand = Infinity;
-  for (const c of imLand) {
-    const w = lonLatZuWelt(c.lon, c.lat);
-    const d = (w.x - punkt.x) * (w.x - punkt.x) + (w.z - punkt.z) * (w.z - punkt.z);
-    if (d < besterAbstand) {
-      besterAbstand = d;
-      beste = c;
-    }
+  const kandidaten: {id: string; x: number; y: number}[] = [];
+  for (const c of mapData.cities) {
+    if (c.country !== landId || !gameState.cities[c.id]) continue;
+    const p = staedte.bildschirmPunkt(c.id, breite, hoehe);
+    if (p) kandidaten.push({id: c.id, x: p.x, y: p.y});
+  }
+  const beste = stadtInBildmitte(kandidaten, breite, hoehe);
+  if (!beste) {
+    const land = mapData.countries.find((l) => l.id === landId);
+    const name = land?.name ?? landId;
+    return {fehler: `Keine Stadt von ${name} im Bild. Bitte Karte dorthin drehen oder Stadt direkt antippen.`};
   }
   const feld = gameState.cities[beste.id];
+  const karte = cityById.get(beste.id) ?? mapData.cities.find((c) => c.id === beste.id);
+  const w = karte ? lonLatZuWelt(karte.lon, karte.lat) : {x: 0, z: 0};
   const art = feld.ownerId === humanNationId ? 'eigen' : areAllied(gameState, humanNationId, feld.ownerId) ? 'neutral' : 'feind';
-  return {stadtId: beste.id, x: punkt.x, z: punkt.z, art};
+  return {stadtId: beste.id, x: w.x, z: w.z, art};
 }
 
 /** Zeichnet das Truppenfenster (Art, Anzahl mit Regler und +/−, Ziel, Losschicken). */
@@ -1421,16 +1550,17 @@ interface WalkFliese {
 // --- Meldungen: Banner (wichtig), Ticker (kurz), Verlauf im Panel -----------------------
 const BANNER_MS = 6000;
 const BANNER_MAX = 4;
-let bannerWarteschlange: string[] = [];
+let bannerWarteschlange: {text: string; verlust: boolean}[] = [];
 let bannerTimer: number | null = null;
 let bannerAktiv = false;
 
 /** Wichtige Meldung groß oben zeigen (Warteschlange, verschwindet von selbst). */
-function zeigeBanner(text: string): void {
+function zeigeBanner(text: string, verlust = false): void {
   if (!text) return;
-  if (bannerAktiv && bannerBox.textContent === text) return;
-  if (bannerWarteschlange[bannerWarteschlange.length - 1] === text) return;
-  bannerWarteschlange.push(text);
+  const letzter = bannerWarteschlange[bannerWarteschlange.length - 1];
+  if (bannerAktiv && bannerBox.textContent === text && bannerBox.classList.contains('ek-banner--verlust') === verlust) return;
+  if (letzter && letzter.text === text && letzter.verlust === verlust) return;
+  bannerWarteschlange.push({text, verlust});
   while (bannerWarteschlange.length > BANNER_MAX) bannerWarteschlange.shift();
   if (!bannerAktiv) bannerNaechste();
 }
@@ -1440,15 +1570,17 @@ function bannerNaechste(): void {
     window.clearTimeout(bannerTimer);
     bannerTimer = null;
   }
-  const text = bannerWarteschlange.shift();
-  if (!text) {
+  const auftrag = bannerWarteschlange.shift();
+  if (!auftrag) {
     bannerAktiv = false;
     bannerBox.hidden = true;
     bannerBox.textContent = '';
+    bannerBox.classList.remove('ek-banner--verlust');
     return;
   }
   bannerAktiv = true;
-  bannerBox.textContent = text;
+  bannerBox.textContent = auftrag.text;
+  bannerBox.classList.toggle('ek-banner--verlust', auftrag.verlust);
   bannerBox.hidden = false;
   bannerTimer = window.setTimeout(() => {
     bannerTimer = null;
@@ -1465,20 +1597,22 @@ function bannerLeeren(): void {
   bannerAktiv = false;
   bannerBox.hidden = true;
   bannerBox.textContent = '';
+  bannerBox.classList.remove('ek-banner--verlust');
 }
 
 const TICKER_KURZ_MS = 3200;
 const TICKER_MAX = 5;
-let tickerWarteschlange: {text: string; ms: number}[] = [];
+let tickerWarteschlange: {text: string; ms: number; verlust: boolean}[] = [];
 let tickerTimer: number | null = null;
 let tickerAktiv = false;
+let tickerBasisVerlust = false;
 
 function tickerBasisText(): string {
   return newsText.textContent ?? '';
 }
 
-function tickerSetzen(text: string): void {
-  if (walkHud) walkHud.setzeTicker(text);
+function tickerSetzen(text: string, verlust = false): void {
+  if (walkHud) walkHud.setzeTicker(text, verlust);
 }
 
 function tickerNaechste(): void {
@@ -1489,11 +1623,11 @@ function tickerNaechste(): void {
   const auftrag = tickerWarteschlange.shift();
   if (!auftrag) {
     tickerAktiv = false;
-    tickerSetzen(tickerBasisText());
+    tickerSetzen(tickerBasisText(), tickerBasisVerlust);
     return;
   }
   tickerAktiv = true;
-  tickerSetzen(auftrag.text);
+  tickerSetzen(auftrag.text, auftrag.verlust);
   tickerTimer = window.setTimeout(() => {
     tickerTimer = null;
     tickerNaechste();
@@ -1501,18 +1635,18 @@ function tickerNaechste(): void {
 }
 
 /** Kurze Meldung im Ticker (Routine oder Rückmeldung), danach wieder die normale News-Zeile. */
-function zeigeTickerKurz(text: string, ms = TICKER_KURZ_MS): void {
+function zeigeTickerKurz(text: string, ms = TICKER_KURZ_MS, verlust = false): void {
   if (!walkHud || !text) return;
   const letzter = tickerWarteschlange[tickerWarteschlange.length - 1];
-  if (letzter && letzter.text === text) return;
-  tickerWarteschlange.push({text, ms});
+  if (letzter && letzter.text === text && letzter.verlust === verlust) return;
+  tickerWarteschlange.push({text, ms, verlust});
   while (tickerWarteschlange.length > TICKER_MAX) tickerWarteschlange.shift();
   if (!tickerAktiv) tickerNaechste();
 }
 
 /** Ticker auf die normale News-Zeile stellen, wenn gerade keine kurze Meldung läuft. */
 function tickerBasisAktualisieren(): void {
-  if (!tickerAktiv) tickerSetzen(tickerBasisText());
+  if (!tickerAktiv) tickerSetzen(tickerBasisText(), tickerBasisVerlust);
 }
 
 function tickerLeeren(): void {
@@ -1522,7 +1656,8 @@ function tickerLeeren(): void {
   }
   tickerWarteschlange = [];
   tickerAktiv = false;
-  tickerSetzen(tickerBasisText());
+  tickerBasisVerlust = false;
+  tickerSetzen(tickerBasisText(), false);
 }
 
 /** Kurze Meldung im Lauf-Ticker (z. B. Truppen geschickt), danach wieder die normale News. */
@@ -1535,14 +1670,18 @@ function meldeNeueEreignisse(ereignisse: readonly GameEvent[]): void {
   if (!state || !humanNationId || ereignisse.length === 0) return;
   if (walkMode) {
     const wichtige = erstelleVerlauf(ereignisse, humanNationId, {anzahl: ereignisse.length, nurWichtig: true});
-    for (const eintrag of wichtige) zeigeBanner(eintrag.text);
+    for (const eintrag of wichtige) {
+      zeigeBanner(eintrag.text, Boolean(eintrag.verlust));
+      // v7.7: Zurueckeroberte Stadt zusaetzlich mit rotem Rand in der Ereigniszeile.
+      if (eintrag.verlust) zeigeTickerKurz(eintrag.text, 4800, true);
+    }
   }
   const routine = erstelleVerlauf(
     ereignisse.filter((event) => meldungsStufe(event, humanNationId) === 'routine'),
     humanNationId,
     {anzahl: ereignisse.length, fensterTicks: 0},
   );
-  for (const eintrag of routine) zeigeTickerKurz(eintrag.text);
+  for (const eintrag of routine) zeigeTickerKurz(eintrag.text, TICKER_KURZ_MS, Boolean(eintrag.verlust));
 }
 
 /** Einmal warnen (wichtig), wenn die eigenen Truppen ausgehen. */
@@ -2161,9 +2300,10 @@ function renderGamePanel(): void {
     troopBtn.disabled = eigenerBestand <= 0;
     if (eigenerBestand <= 0) troopBtn.title = `Keine Truppen in ${city.name}.`;
     troopBtn.addEventListener('click', () => {
-      truppenModus = {fromCityId: city.id, auswahl: {}};
+      // v7.7: Ein Weg – das neue Truppenfenster (gleiche Quelle, Ziel dort waehlbar).
       panelMessage = null;
-      renderPanel();
+      selectCity(null);
+      oeffneTruppWahl(city.id);
     });
     actions.appendChild(troopBtn);
     if (eigenerBestand <= 0) {
@@ -2494,17 +2634,21 @@ function updateNews(): void {
   const s = state;
   let text = 'Willkommen in Europa!';
   let wichtig = false;
+  let verlust = false;
   if (s && humanNationId) {
     const meldung = wichtigeMeldungAktuell(s.events, s.tick, humanNationId);
     if (meldung) {
-      text = meldung.text;
+      text = meldungsText(meldung, humanNationId);
       wichtig = true;
+      verlust = istStadtVerlust(meldung, humanNationId);
     } else {
       text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
     }
   }
   newsBar.classList.toggle('is-hoch', wichtig);
+  newsBar.classList.toggle('is-verlust', verlust);
   if (newsText.textContent !== text) newsText.textContent = text;
+  tickerBasisVerlust = verlust;
   // News-Ticker im Lauf-HUD (v4.0) zeigt dieselbe Meldung, solange keine kurze Meldung läuft.
   tickerBasisAktualisieren();
 }
@@ -2933,9 +3077,9 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     // v7.5: Ziel fuer das Truppenfenster auf der Karte antippen.
     if (truppWahl?.zielWaehlen && state && humanNationId && !overlay && !landAktion && !hilfeOffen) {
       const f = truppZielStadtUnter(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
-      if (!f) {
+      if (!f || 'fehler' in f) {
         tonSpielen('fehler');
-        setzeTruppZielHinweis('Bitte auf eine Stadt auf der Karte tippen.');
+        setzeTruppZielHinweis(!f ? 'Bitte auf eine Stadt auf der Karte tippen.' : f.fehler);
         return;
       }
       truppWahl.zielCityId = f.stadtId;
@@ -3356,6 +3500,7 @@ function beendeLaufwelt(): void {
   walkMode = false;
   beendeWalkTruppenModus();
   beendeWalkSpawnModus();
+  versteckeErobertHinweis();
   stoppeGrafikMessung();
   versteckeGrafikAutoMeldung();
   if (walkWasserTimer !== null) {
@@ -3498,7 +3643,8 @@ async function enterWalk(): Promise<void> {
         const id = walkStadtId;
         if (!id) return;
         walkStadtPanel?.verstecke();
-        oeffneWalkTruppenWahl(id);
+        // v7.7: auch vom kleinen Stadtpanel direkt ins neue Truppenfenster.
+        oeffneTruppWahl(id);
       },
       onSchliessen: () => walkStadtPanel?.verstecke(),
     });
@@ -3553,6 +3699,7 @@ async function enterWalk(): Promise<void> {
                   tag: verlaufTagText(eintrag),
                   stufe: eintrag.stufe,
                   anzahl: eintrag.anzahl,
+                  verlust: Boolean(eintrag.verlust),
                 }))
             : [],
       }),
@@ -4091,12 +4238,19 @@ function zeigeGefechte(gefechte: readonly GefechtEintrag[], ereignisse: readonly
       for (const t of g.toene) if (t === 'eroberung' || t === 'verlust') ergebnisToene.add(GEFECHTS_TON[t]);
     }
     for (const ton of ergebnisToene) tonSpielen(ton);
+    // v7.7: Nach eigener Eroberung kurz die neue Stadt mit zwei Knoepfen zeigen.
+    for (const g of gefechte) {
+      if (g.erobert && g.besitzerNachher === humanNationId) zeigeErobertHinweis(g.cityId);
+    }
   };
   const kampf = gefechte.find((g) => g.kampf);
   const stadt = kampf ? cityById.get(kampf.cityId) : undefined;
   if (!kampf || !stadt) {
     // Kein Gegenwehr-Gefecht (Stadt faellt sofort): Ergebnis und Aufblitzen gleich zeigen.
     ergebnis();
+    for (const g of gefechte) {
+      if (g.erobert && g.besitzerNachher === humanNationId) zeigeErobertHinweis(g.cityId);
+    }
     return;
   }
   const p = lonLatZuWelt(stadt.lon, stadt.lat);
@@ -4242,7 +4396,8 @@ function openOverlay(art: OverlayArt): void {
   weltlageSheet.hidden = art !== 'weltlage';
   weltlageBtn.setAttribute('aria-expanded', art === 'weltlage' ? 'true' : 'false');
   wirtschaftSheet.hidden = art !== 'wirtschaft';
-  shopSheet.hidden = art !== 'shop';
+      shopSheet.hidden = art !== 'shop';
+    shopBtn.setAttribute('aria-expanded', art === 'shop' ? 'true' : 'false');
   ereignisseSheet.hidden = art !== 'ereignisse';
   meldungenSheet.hidden = art !== 'meldungen';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
@@ -4293,6 +4448,7 @@ function closeOverlay(): void {
   weltlageBtn.setAttribute('aria-expanded', 'false');
   wirtschaftSheet.hidden = true;
   shopSheet.hidden = true;
+  shopBtn.setAttribute('aria-expanded', 'false');
   ereignisseSheet.hidden = true;
   meldungenSheet.hidden = true;
   mehrSheet.hidden = true;
@@ -4727,7 +4883,8 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     } else {
       const liste = el('div', 'ek-meldungen-liste ek-meldungen-liste--chat', 'ek-meldungen-chat');
       for (const eintrag of [...verlauf].reverse()) {
-        const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}`);
+        const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}`);
+        if (eintrag.verlust) row.dataset.verlust = 'true';
         const tag = el('span', 'ek-meldung-tag');
         tag.textContent = verlaufTagText(eintrag);
         const text = el('span', 'ek-meldung-text');
@@ -6119,8 +6276,9 @@ function renderMeldungen(): void {
   }
   const liste = el('div', 'ek-meldungen-liste', 'ek-meldungen-liste');
   for (const eintrag of [...verlauf].reverse()) {
-    const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}`, 'ek-meldung');
+    const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}`, 'ek-meldung');
     row.dataset.stufe = eintrag.stufe;
+    if (eintrag.verlust) row.dataset.verlust = 'true';
     const tag = el('span', 'ek-meldung-tag');
     tag.textContent = verlaufTagText(eintrag);
     const text = el('span', 'ek-meldung-text');
@@ -6535,6 +6693,11 @@ armyBtn.addEventListener('click', () => oeffneRailPanel('armee'));
 tasksBtn.addEventListener('click', () => oeffneRailPanel('aufgaben'));
 statsBtn.addEventListener('click', () => oeffneRailPanel('statistik'));
 wirtschaftBtn.addEventListener('click', () => oeffneRailPanel('wirtschaft'));
+shopBtn.addEventListener('click', () => {
+  if (mode !== 'game' || !state) return;
+  if (overlay === 'shop') closeOverlay();
+  else openOverlay('shop');
+});
 weltlageBtn.addEventListener('click', () => oeffneRailPanel('weltlage'));
 $('ek-weltlage-close').addEventListener('click', closeOverlay);
 $('ek-wirtschaft-close').addEventListener('click', closeOverlay);
@@ -6606,6 +6769,7 @@ document.addEventListener(
     if (
       overlay &&
       !ziel?.closest?.('.ek-sheet:not([hidden]) .ek-sheet-card') &&
+      !ziel?.closest?.('.ek-shop-card') &&
       !ziel?.closest?.('.ek-rail') &&
       !ziel?.closest?.('.ek-topbar') &&
       !ziel?.closest?.('.ek-land-card') &&

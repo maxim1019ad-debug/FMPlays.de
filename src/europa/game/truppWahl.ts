@@ -92,3 +92,35 @@ export function truppEinheitWaehlen(
 export function truppEinheitText(unit: UnitType, bestand: number): string {
   return `${UNIT_DEFS[unit].name} (${bestand})`;
 }
+
+export interface BildStadt {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * v7.7: Waehlt aus den Staedten im Bild die, die der Bildmitte am naechsten liegt.
+ * Staedte ausserhalb des Bildes (oder ohne gueltige Koordinaten) zaehlen nicht; sonst null.
+ */
+export function stadtInBildmitte<T extends BildStadt>(
+  kandidaten: readonly T[],
+  breite: number,
+  hoehe: number,
+): T | null {
+  if (!Number.isFinite(breite) || !Number.isFinite(hoehe) || breite <= 0 || hoehe <= 0) return null;
+  const mitteX = breite / 2;
+  const mitteY = hoehe / 2;
+  let beste: T | null = null;
+  let besterAbstand = Infinity;
+  for (const stadt of kandidaten) {
+    if (!Number.isFinite(stadt.x) || !Number.isFinite(stadt.y)) continue;
+    if (stadt.x < 0 || stadt.y < 0 || stadt.x > breite || stadt.y > hoehe) continue;
+    const abstand = (stadt.x - mitteX) * (stadt.x - mitteX) + (stadt.y - mitteY) * (stadt.y - mitteY);
+    if (abstand < besterAbstand) {
+      besterAbstand = abstand;
+      beste = stadt;
+    }
+  }
+  return beste;
+}

@@ -155,8 +155,8 @@ describe('Kartendaten Europa-Krone', () => {
     expect(formatPopulation(832)).toBe('832');
   });
 
-  it('Version v7.6 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
-    expect(EUROPA_VERSION).toBe('v7.6');
+  it('Version v7.7 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
+    expect(EUROPA_VERSION).toBe('v7.7');
     const html = fs.readFileSync(path.join(rootDir, 'europa.html'), 'utf8');
     expect(html).toContain('<title>Europa-Krone');
     expect(html).toContain('Europa-Krone');
@@ -168,9 +168,11 @@ describe('Kartendaten Europa-Krone', () => {
     expect(html).toContain('Neuer Server');
     expect(html).toContain('Mit Freunden kommt bald');
     expect(html).not.toContain('ek-winter-deco');
-    expect(html).toContain('data-version>v7.6<');
+    expect(html).toContain('data-version>v7.7<');
     expect(html).toContain('id="ek-shop"');
     expect(html).toContain('id="ek-shop-body"');
+    expect(html).toContain('id="ek-shop-btn"');
+    expect(html).toContain('data-testid="ek-shop-btn"');
     expect(html).not.toContain('ek-walk-bald');
     expect(html).not.toContain('data-version>v4.4<');
     expect(html).not.toContain('data-version>v4.0<');
@@ -200,7 +202,7 @@ describe('Kartendaten Europa-Krone', () => {
 
   it('jeder Rail-Knopf öffnet sein Panel mit genau einem Klick-Listener', () => {
     const main = fs.readFileSync(path.join(rootDir, 'src/europa/main.ts'), 'utf8');
-    for (const name of ['wirtschaftBtn', 'weltlageBtn', 'armyBtn', 'buildBtn', 'tasksBtn', 'statsBtn']) {
+    for (const name of ['wirtschaftBtn', 'shopBtn', 'weltlageBtn', 'armyBtn', 'buildBtn', 'tasksBtn', 'statsBtn']) {
       const treffer = main.match(new RegExp(`${name}\\.addEventListener\\('click'`, 'g')) ?? [];
       expect(treffer, name).toHaveLength(1);
     }
