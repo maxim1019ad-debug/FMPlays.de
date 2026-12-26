@@ -8231,3 +8231,293 @@ body {
     min-width: 120px;
   }
 } 
+
+/* ===== v7.4: Shop (dunkler Gold-Look wie Startbildschirm) ===== */
+.ek-shop {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.ek-shop[hidden] {
+  display: none;
+}
+
+.ek-shop-card {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background:
+    radial-gradient(ellipse at 50% 0%, #2a4a39 0%, rgba(20, 35, 27, 0) 58%),
+    linear-gradient(180deg, #14231b 0%, #0f1a14 100%);
+  color: #fff7e4;
+}
+
+.ek-shop-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + var(--ek-safe-top)) 14px 10px;
+  border-bottom: 1px solid rgba(231, 204, 138, 0.28);
+}
+
+.ek-shop-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ek-shop-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #f0cd7a;
+  letter-spacing: 0.01em;
+}
+
+.ek-shop-version {
+  font-size: 11px;
+  font-weight: 600;
+  color: #a9bdae;
+}
+
+.ek-shop-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1.5px solid rgba(231, 204, 138, 0.55);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f6eedb;
+  font: 800 16px inherit;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-shop-close:focus-visible {
+  outline: 2px solid #fff4d9;
+  outline-offset: 2px;
+}
+
+.ek-shop-geldzeile {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(231, 204, 138, 0.22);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 12px;
+  font-weight: 600;
+  color: #b7c7ba;
+}
+
+.ek-shop-geld {
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffe9b0;
+  margin-right: 6px;
+}
+
+.ek-shop-macht {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f1e2bd;
+}
+
+.ek-shop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px calc(18px + var(--ek-safe-bottom));
+}
+
+.ek-shop-karte {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(231, 204, 138, 0.32);
+  background: linear-gradient(180deg, rgba(38, 64, 50, 0.88) 0%, rgba(22, 38, 30, 0.96) 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+}
+
+.ek-shop-karte.is-max {
+  border-color: rgba(231, 204, 138, 0.18);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.ek-shop-karte-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-shop-karte-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #fff7e4;
+  overflow-wrap: anywhere;
+}
+
+.ek-shop-karte-stufe {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(231, 204, 138, 0.45);
+  font-size: 11px;
+  font-weight: 800;
+  color: #e7cc8a;
+  white-space: nowrap;
+}
+
+.ek-shop-karte-wirkung {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #ffe9b0;
+}
+
+.ek-shop-karte-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b7c7ba;
+}
+
+.ek-shop-kauf {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 8px 12px;
+  border: 1.5px solid #e7cc8a;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #d8b25e 0%, #b98c33 100%);
+  color: #1c1608;
+  font: 900 14px inherit;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-shop-kauf:active {
+  transform: translateY(1px);
+  background: linear-gradient(180deg, #cba650 0%, #a87e2d 100%);
+}
+
+.ek-shop-kauf:focus-visible {
+  outline: 2px solid #fff4d9;
+  outline-offset: 2px;
+}
+
+.ek-shop-kauf:disabled {
+  border-color: rgba(231, 204, 138, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #8fa093;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+  transform: none;
+}
+
+/* PC: Shop als Fenster in der Mitte */
+@media (min-width: 720px) {
+  .ek-shop {
+    align-items: center;
+    padding: 24px;
+    background: rgba(4, 10, 7, 0.62);
+  }
+
+  .ek-shop-card {
+    width: min(620px, 100%);
+    height: auto;
+    max-height: min(84vh, 760px);
+    border: 1.5px solid rgba(231, 204, 138, 0.55);
+    border-radius: 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  }
+
+  .ek-shop-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    padding: 14px;
+  }
+}
+
+/* Schmale Handys (bis 420 px, auch 360 px) */
+@media (max-width: 420px) {
+  .ek-shop-head {
+    padding: calc(10px + var(--ek-safe-top)) 10px 8px;
+  }
+
+  .ek-shop-title {
+    font-size: 19px;
+  }
+
+  .ek-shop-geldzeile {
+    padding: 8px 10px;
+    gap: 3px 8px;
+    font-size: 11px;
+  }
+
+  .ek-shop-geld {
+    font-size: 17px;
+  }
+
+  .ek-shop-macht {
+    font-size: 12px;
+  }
+
+  .ek-shop-body {
+    padding: 8px 8px calc(14px + var(--ek-safe-bottom));
+    gap: 8px;
+  }
+
+  .ek-shop-karte {
+    padding: 10px;
+    gap: 5px;
+    border-radius: 14px;
+  }
+
+  .ek-shop-karte-name {
+    font-size: 14px;
+  }
+
+  .ek-shop-karte-wirkung {
+    font-size: 12.5px;
+  }
+
+  .ek-shop-karte-text {
+    font-size: 11.5px;
+  }
+
+  .ek-shop-kauf {
+    min-height: 42px;
+    font-size: 13px;
+  }
+}

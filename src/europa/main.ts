@@ -12,6 +12,7 @@ import {bewegungAbbrechen, bewegungenLage, type BewegungEintrag} from './game/be
 import {rangliste as weltlageBerechnen} from './game/rangliste';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
+import {kaufeShopAngebot, shopLage} from './shop/shop';
 import {MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
 import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
@@ -502,6 +503,11 @@ const weltlageBody = $<HTMLDivElement>('ek-weltlage-body');
 const wirtschaftBtn = $<HTMLButtonElement>('ek-wirtschaft-btn');
 const wirtschaftSheet = $<HTMLDivElement>('ek-wirtschaft');
 const wirtschaftBody = $<HTMLDivElement>('ek-wirtschaft-body');
+const shopSheet = $<HTMLDivElement>('ek-shop');
+const shopBody = $<HTMLDivElement>('ek-shop-body');
+const shopGeld = $<HTMLSpanElement>('ek-shop-geld');
+const shopMacht = $<HTMLSpanElement>('ek-shop-macht');
+const shopVersion = $<HTMLSpanElement>('ek-shop-version');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const diploMeldungen = $<HTMLDivElement>('ek-diplo-meldungen');
@@ -690,7 +696,7 @@ function leereTruppenGruppen(): void {
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'weltlage' | 'wirtschaft' | 'ereignisse' | 'meldungen' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'weltlage' | 'wirtschaft' | 'shop' | 'ereignisse' | 'meldungen' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Geheimdienst-Panel: gewählte Aktion und Ziele (bleiben beim Neuzeichnen erhalten). */
 let geheimAktion: GeheimdienstAktion = 'ausspaehen';
@@ -2349,8 +2355,11 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
     return;
   }
   if (ziel === 'shop') {
-    // v7.2: Attrappe – kurzes Panel mit Name und "Kommt bald".
-    walkHud?.zeigeBald('Shop');
+    // v7.4: echter Shop statt Attrappe.
+    if (mode === 'game' && state) {
+      if (overlay === 'shop') closeOverlay();
+      else openOverlay('shop');
+    }
     return;
   }
   if (ziel === 'pause') {
@@ -3770,6 +3779,7 @@ function openOverlay(art: OverlayArt): void {
   weltlageSheet.hidden = art !== 'weltlage';
   weltlageBtn.setAttribute('aria-expanded', art === 'weltlage' ? 'true' : 'false');
   wirtschaftSheet.hidden = art !== 'wirtschaft';
+  shopSheet.hidden = art !== 'shop';
   ereignisseSheet.hidden = art !== 'ereignisse';
   meldungenSheet.hidden = art !== 'meldungen';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
@@ -3793,6 +3803,7 @@ function openOverlay(art: OverlayArt): void {
   else if (art === 'statistik') statsBody.scrollTop = 0;
   else if (art === 'weltlage') weltlageBody.scrollTop = 0;
   else if (art === 'wirtschaft') wirtschaftBody.scrollTop = 0;
+  else if (art === 'shop') shopBody.scrollTop = 0;
   else if (art === 'ereignisse') ereignisseBody.scrollTop = 0;
   else if (art === 'meldungen') meldungenBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
@@ -3818,6 +3829,7 @@ function closeOverlay(): void {
   weltlageSheet.hidden = true;
   weltlageBtn.setAttribute('aria-expanded', 'false');
   wirtschaftSheet.hidden = true;
+  shopSheet.hidden = true;
   ereignisseSheet.hidden = true;
   meldungenSheet.hidden = true;
   mehrSheet.hidden = true;
@@ -3874,6 +3886,10 @@ function renderOverlay(): void {
     const scroll = wirtschaftBody.scrollTop;
     renderWirtschaft();
     wirtschaftBody.scrollTop = scroll;
+  } else if (overlay === 'shop') {
+    const scroll = shopBody.scrollTop;
+    renderShop();
+    shopBody.scrollTop = scroll;
   } else if (overlay === 'ereignisse') {
     const scroll = ereignisseBody.scrollTop;
     renderEreignisse();
@@ -5709,6 +5725,71 @@ function renderEreignisse(): void {
   }
 }
 
+// --- Shop (v7.4): dunkles Gold-Panel mit Kaufkarten ---------------------------
+/** Kauft ein Shop-Angebot und zeigt die Meldung sofort in der Ereigniszeile. */
+function kaufeShop(angebotId: string): void {
+  if (!state || !humanNationId) return;
+  const result = kaufeShopAngebot(state, humanNationId, angebotId);
+  panelMessage = {text: result.ok ? result.text ?? 'Gekauft.' : result.reason ?? 'Das geht gerade nicht.', ok: result.ok};
+  if (result.ok) {
+    tonSpielen('muenzen');
+    belohneErfuellteAufgaben(state, humanNationId);
+    erfolgePruefen();
+  } else {
+    tonSpielen('fehler');
+  }
+  aktualisiereAudioLage();
+  persistState();
+  updateHud();
+  renderPanel();
+  renderOverlay();
+}
+
+function renderShop(): void {
+  shopBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation) return;
+  const lage = shopLage(gameState, nation.id);
+  shopGeld.textContent = `${formatNumber(nation.money)} Gold`;
+  shopMacht.textContent = `${formatNumber(nation.politicalPower)} / ${formatNumber(lage.machtMax)}`;
+  shopVersion.textContent = `Version ${EUROPA_VERSION}`;
+  for (const karte of lage.karten) {
+    const card = el('article', `ek-shop-karte${karte.ausgebaut ? ' is-max' : ''}`, `ek-shop-karte-${karte.id}`);
+    const head = el('div', 'ek-shop-karte-head');
+    const name = el('h3', 'ek-shop-karte-name');
+    name.textContent = karte.name;
+    const stufe = el('span', 'ek-shop-karte-stufe');
+    stufe.textContent = karte.einmalig
+      ? (karte.stufe > 0 ? 'Gekauft' : 'Einmalig')
+      : `Stufe ${karte.stufe}/${karte.maxStufe}`;
+    head.append(name, stufe);
+    const wirkung = el('p', 'ek-shop-karte-wirkung');
+    wirkung.textContent = karte.wirkung;
+    const beschreibung = el('p', 'ek-shop-karte-text');
+    beschreibung.textContent = karte.beschreibung;
+    card.append(head, wirkung, beschreibung);
+    const btn = el('button', 'ek-shop-kauf', `ek-shop-kauf-${karte.id}`);
+    btn.type = 'button';
+    if (karte.ausgebaut) {
+      btn.disabled = true;
+      btn.textContent = karte.einmalig ? 'Schon gekauft' : 'Maximal ausgebaut';
+    } else if (karte.machtVoll) {
+      btn.disabled = true;
+      btn.textContent = 'Politische Macht ist voll';
+    } else if (!karte.genugGeld) {
+      btn.disabled = true;
+      btn.textContent = `zu wenig Gold · ${formatNumber(karte.preis ?? 0)} Gold`;
+    } else {
+      btn.textContent = `Kaufen · ${formatNumber(karte.preis ?? 0)} Gold`;
+      btn.addEventListener('click', () => kaufeShop(karte.id));
+    }
+    if (karte.grund) btn.title = karte.grund;
+    card.appendChild(btn);
+    shopBody.appendChild(card);
+  }
+}
+
 // --- Wirtschaft: Handelsrouten, Häfen, Werte je Land ------------------------
 let wirtschaftVon = '';
 let wirtschaftNach = '';
@@ -5953,6 +6034,7 @@ $('ek-bau-close').addEventListener('click', closeOverlay);
 $('ek-armee-close').addEventListener('click', closeOverlay);
 $('ek-aufgaben-close').addEventListener('click', closeOverlay);
 $('ek-mehr-close').addEventListener('click', closeOverlay);
+$('ek-shop-close').addEventListener('click', closeOverlay);
 
 // Rechte Rail: Einstellungen, Chat, Rangliste, Fokus, Ton.
 function oeffneMehrPanel(art: 'einstellungen' | 'chat' | 'rangliste', btnId: string): void {

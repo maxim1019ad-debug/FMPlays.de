@@ -383,6 +383,54 @@ export const TECHS: readonly TechDef[] = [
 
 export const TECH_BY_ID: Record<string, TechDef> = Object.fromEntries(TECHS.map((tech) => [tech.id, tech]));
 
+/** v7.4: Shop-Upgrades. Sie laufen ueber dasselbe technologies-Feld wie Forschungen,
+ *  stehen aber nicht in TECHS und tauchen daher nicht im Forschungs-Panel auf. */
+export const SHOP_TECHS: readonly TechDef[] = [
+    {
+      id: 'shopWirtschaft',
+      name: 'Wirtschafts-Ausbau',
+      description: '+12 % Gold pro Tag',
+      cost: 0,
+      researchTicks: 0,
+      effect: {incomePct: 12},
+    },
+    {
+      id: 'shopAngriff',
+      name: 'Stärkere Truppen',
+      description: '+10 % Angriff',
+      cost: 0,
+      researchTicks: 0,
+      effect: {attackPct: 10},
+    },
+    {
+      id: 'shopRekrutierung',
+      name: 'Schnellere Rekrutierung',
+      description: '+25 % Bautempo',
+      cost: 0,
+      researchTicks: 0,
+      effect: {buildSpeedPct: 25},
+    },
+    {
+      id: 'shopVerteidigung',
+      name: 'Mehr Verteidigung',
+      description: '+15 % Verteidigung',
+      cost: 0,
+      researchTicks: 0,
+      effect: {defensePct: 15},
+    },
+    {
+      id: 'shopGoldMacht',
+      name: 'Gold gegen Macht',
+      description: 'Sofort +50 Politische Macht',
+      cost: 0,
+      researchTicks: 0,
+      effect: {},
+    }
+];
+
+export const SHOP_TECH_BY_ID: Record<string, TechDef> = Object.fromEntries(SHOP_TECHS.map((tech) => [tech.id, tech]));
+
+
 /** v5.16: Technologien, die im Militaer-Panel zum Erforschen angeboten werden. */
 export const MILITAER_TECH_IDS: readonly string[] = [
   'veteranInfantry',
@@ -624,7 +672,7 @@ export function cityDefenseBonusPct(defenseLevel: number, cityLevel: number): nu
 export function techTotal(technologies: readonly string[], ...keys: (keyof TechEffect)[]): number {
   let sum = 0;
   for (const techId of technologies) {
-    const tech = TECH_BY_ID[techId];
+    const tech = TECH_BY_ID[techId] ?? SHOP_TECH_BY_ID[techId];
     if (!tech) {
       continue;
     }

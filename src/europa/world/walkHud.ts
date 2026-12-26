@@ -66,8 +66,6 @@ export interface WalkHud {
   setzeInfo(text: string): void;
   /** v7.2: Obere Leiste mit Flagge, Land, Geld, Mannstärke, Macht-Säule und Datum füllen. */
   setzeDaten(daten: WalkHudDaten): void;
-  /** v7.2: Kurzes Panel für Attrappen-Knöpfe (Name + "Kommt bald"). */
-  zeigeBald(titel: string): void;
   setzeTicker(text: string): void;
   setzeOffen(offen: boolean): void;
   istOffen(): boolean;
@@ -367,24 +365,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   meta.append(xpEl, serverEl);
   linksBox.appendChild(meta);
 
-  // v7.2: Kurzes Panel für Attrappen-Knöpfe (Name + "Kommt bald").
-  const bald = document.createElement('div');
-  bald.className = 'ekw-bald';
-  bald.dataset.testid = 'ek-walk-bald';
-  bald.setAttribute('role', 'status');
-  bald.hidden = true;
-  const baldTitel = document.createElement('strong');
-  baldTitel.className = 'ekw-bald-titel';
-  const baldText = document.createElement('span');
-  baldText.className = 'ekw-bald-text';
-  baldText.textContent = 'Kommt bald';
-  const baldZu = document.createElement('button');
-  baldZu.type = 'button';
-  baldZu.className = 'ekw-bald-zu';
-  baldZu.setAttribute('aria-label', 'Hinweis schließen');
-  baldZu.textContent = '✕';
-  bald.append(baldTitel, baldText, baldZu);
-
   // News-Ticker unten (28 bis 34 px hoch).
   const ticker = document.createElement('div');
   ticker.className = 'ekw-ticker';
@@ -394,26 +374,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   tickerText.className = 'ekw-ticker-text';
   ticker.appendChild(tickerText);
   el.appendChild(ticker);
-  el.appendChild(bald);
-
-  let baldTimer: number | null = null;
-  const versteckeBald = (): void => {
-    bald.hidden = true;
-    if (baldTimer !== null) {
-      window.clearTimeout(baldTimer);
-      baldTimer = null;
-    }
-  };
-  const zeigeBald = (titel: string): void => {
-    if (baldTimer !== null) window.clearTimeout(baldTimer);
-    baldTitel.textContent = titel;
-    bald.hidden = false;
-    baldTimer = window.setTimeout(() => {
-      bald.hidden = true;
-      baldTimer = null;
-    }, 2600);
-  };
-  baldZu.addEventListener('click', versteckeBald);
 
   let menueOffen = false;
   let kartenModus = false;
@@ -478,7 +438,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
       machtWert.box.title = `Politische Macht: ${zahl(daten.macht)} von ${zahl(max)}`;
       datumWert.box.title = `Datum: ${walkDatumText(daten.tag)} (Tag ${Math.max(1, Math.round(daten.tag))})`;
     },
-    zeigeBald,
     setzeTicker(text: string): void {
       if (tickerText.textContent !== text) tickerText.textContent = text;
     },
@@ -491,8 +450,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     setzeGrafik,
     setzeKartenModus,
     entfernen(): void {
-      if (baldTimer !== null) window.clearTimeout(baldTimer);
-      baldTimer = null;
       el.remove();
     },
   };

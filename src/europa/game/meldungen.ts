@@ -67,6 +67,9 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
       return beteiligt ? 'wichtig' : 'normal';
     case 'ereignis':
       return actor ? 'wichtig' : 'normal';
+    case 'economy':
+      // v7.4: eigener Shop-Kauf erscheint in der Ereigniszeile.
+      return actor && text.startsWith('Shop:') ? 'wichtig' : 'normal';
     case 'info':
       return actor && text.includes('keine Truppen mehr') ? 'wichtig' : 'normal';
     case 'movement':

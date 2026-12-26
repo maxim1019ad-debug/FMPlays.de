@@ -46,8 +46,10 @@ describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
     expect(quelle).not.toContain('strategiekarte');
     expect(quelle).not.toContain('Strategiekarte');
     expect(quelle).toContain('Schulterblick: ');
+    // v7.4: Attrappe "Kommt bald" ist weg, der Shop ist echt.
+    expect(quelle).not.toContain('Kommt bald');
+    expect(quelle).not.toContain('zeigeBald');
     // Links 4, rechts 3 Seitenknöpfe.
-    expect(quelle).toContain("'Kommt bald'");
     const links = quelle.slice(quelle.indexOf('const LINKE_KNOEPFE'), quelle.indexOf('const RECHTE_KNOEPFE'));
     const rechts = quelle.slice(quelle.indexOf('const RECHTE_KNOEPFE'), quelle.indexOf('interface MenueEintrag'));
     expect((links.match(/ziel:/g) ?? []).length).toBe(4);

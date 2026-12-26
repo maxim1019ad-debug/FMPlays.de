@@ -79,8 +79,10 @@ export function forschungsLage(state: GameState, nationId: string): ForschungsLa
       reason: moeglich.reason,
     };
   });
+  // v7.4: Shop-Kaeufe stehen ebenfalls in technologies, gehoeren aber nicht zur Forschungsliste.
   const erforscht = nation.technologies
-    .map((id) => TECH_BY_ID[id]?.name ?? id);
+    .filter((id) => Boolean(TECH_BY_ID[id]))
+    .map((id) => TECH_BY_ID[id].name);
   return {laufend, techniken, erforscht};
 }
 
