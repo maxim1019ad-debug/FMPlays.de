@@ -30,7 +30,8 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {EROBERT_RAND_FARBE, baueBrett, baueErobertRaender, setzeLandFarben as setzeBrettFarben, type BrettLand} from './brett';
+import {EROBERT_RAND_FARBE, baueErobertRaender, baueGleichfarbenGrenzen, baueBrett, setzeLandFarben as setzeBrettFarben, type BrettLand} from './brett';
+import {gleichfarbigeNachbarn} from './landFarben';
 import {type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {bodenPunktAusBildschirm, landUnterBildschirm} from './landtreffer';
@@ -136,9 +137,9 @@ export interface Laufwelt {
   /** v5.15: Lage der Figur (Fuesse, Bodenhoehe, Land/Wasser) fuer Pruefung und Doku. */
   figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number};
   /** v5.16: Landfarben nach Besitz setzen (Erobererfarbe mit Muster/Rand) oder null fuer Kartenfarben. */
-  setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void;
-  /** v5.16: Aktuelle Landfarben und Erobert-Kennzeichen auf dem Brett (fuer Pruefung und Doku). */
-  landFarben(): {id: string; farbe: string; erobert: boolean}[];
+  setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void;
+  /** v5.16/v7.5: Aktuelle Landfarben, Erobert-Kennzeichen und Besitzer auf dem Brett. */
+  landFarben(): {id: string; farbe: string; erobert: boolean; besitzer?: string | null}[];
   /**
    * v6.5: Landweg zwischen zwei Orten (Meter in Weltkoordinaten wird hier uebernommen).
    * Liefert Stuetzpunkte von Start bis Ziel nur ueber Land; null, wenn Wasser dazwischen liegt.
@@ -1032,6 +1033,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   erobertGrenzenMesh.visible = false;
   erobertGrenzenMesh.userData.keinSchatten = true;
   plattformGruppe.add(erobertGrenzenMesh);
+  // v7.5: Helle, gestrichelte Trennlinie zwischen gleichfarbigen Nachbarn.
+  const gleichfarbenMaterial = new THREE.MeshBasicMaterial({color: EROBERT_RAND_FARBE, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false, side: THREE.DoubleSide});
+  plattformMaterialien.push(gleichfarbenMaterial);
+  let gleichfarbenGrenzen = new THREE.BufferGeometry();
+  const gleichfarbenGrenzenMesh = new THREE.Mesh(gleichfarbenGrenzen, gleichfarbenMaterial);
+  gleichfarbenGrenzenMesh.name = 'gleichfarbenGrenzen';
+  gleichfarbenGrenzenMesh.renderOrder = 5;
+  gleichfarbenGrenzenMesh.visible = false;
+  gleichfarbenGrenzenMesh.userData.keinSchatten = true;
+  plattformGruppe.add(gleichfarbenGrenzenMesh);
 
   // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
   // in Karte und Laufansicht sichtbar (nur wenige Dreiecke, ein Zeichenaufruf).
@@ -1684,20 +1695,22 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   };
   bildId = requestAnimationFrame(neuesBild);
 
-  // v5.16: Landfarben nach Besitz (Erobererfarbe, Streifenmuster, heller Rand um eroberte Gebiete).
+  // v5.16/v7.5: Landfarben nach Besitz (Erobererfarbe, Streifenmuster, heller Rand um eroberte Gebiete,
+  // gestrichelte Trennlinie zwischen gleichfarbigen Nachbarn).
   let erobertSignatur = '';
-  let landFarbenJetzt: {id: string; farbe: string; erobert: boolean}[] = [];
-  const wendeLandFarbenAn = (besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void => {
-    const farben: Record<string, {farbe: string; erobert: boolean}> = {};
+  let gleichfarbenSignatur = '';
+  let landFarbenJetzt: {id: string; farbe: string; erobert: boolean; besitzer: string | null}[] = [];
+  const wendeLandFarbenAn = (besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void => {
+    const farben: Record<string, {farbe: string; erobert: boolean; besitzer?: string | null}> = {};
     const erobert = new Set<string>();
     for (const land of EUROPA_MAP.countries) {
       const id = normalisiereLandId(land.id);
       const e = besitz ? besitz[id] ?? besitz[land.id] ?? besitz[id.toLowerCase()] : undefined;
       if (e) {
-        farben[land.id] = {farbe: e.farbe, erobert: Boolean(e.erobert)};
+        farben[land.id] = {farbe: e.farbe, erobert: Boolean(e.erobert), besitzer: e.besitzer ?? null};
         if (e.erobert) erobert.add(land.id);
       } else {
-        farben[land.id] = {farbe: landPaletteFarbe(land.id), erobert: false};
+        farben[land.id] = {farbe: landPaletteFarbe(land.id), erobert: false, besitzer: null};
       }
     }
     setzeBrettFarben(brett, farben);
@@ -1705,6 +1718,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       id: l.id,
       farbe: farben[l.id]?.farbe ?? landPaletteFarbe(l.id),
       erobert: Boolean(farben[l.id]?.erobert),
+      besitzer: farben[l.id]?.besitzer ?? null,
     }));
     const sig = [...erobert].sort().join(',');
     if (sig !== erobertSignatur) {
@@ -1713,6 +1727,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       erobertGrenzen = baueErobertRaender(brettFlaechen, erobert);
       erobertGrenzenMesh.geometry = erobertGrenzen;
       erobertGrenzenMesh.visible = erobert.size > 0;
+      alt.dispose();
+    }
+    const gleichfarbenIds = new Set(gleichfarbigeNachbarn(farben));
+    const gsig = [...gleichfarbenIds].sort().join(',');
+    if (gsig !== gleichfarbenSignatur) {
+      gleichfarbenSignatur = gsig;
+      const alt = gleichfarbenGrenzen;
+      gleichfarbenGrenzen = baueGleichfarbenGrenzen(brettFlaechen, gleichfarbenIds);
+      gleichfarbenGrenzenMesh.geometry = gleichfarbenGrenzen;
+      gleichfarbenGrenzenMesh.visible = gleichfarbenIds.size > 0;
       alt.dispose();
     }
   };
@@ -1731,6 +1755,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       physik.entferne();
       for (const g of plattformGeos) g.dispose();
       erobertGrenzen.dispose();
+      gleichfarbenGrenzen.dispose();
       for (const m of plattformMaterialien) m.dispose();
       landnamen?.entsorgen();
       modellBeendet = true;
@@ -1769,11 +1794,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       container.style.position = vorherPosition;
     },
 
-    setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void {
+    setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void {
       wendeLandFarbenAn(besitz);
     },
 
-    landFarben(): {id: string; farbe: string; erobert: boolean}[] {
+    landFarben(): {id: string; farbe: string; erobert: boolean; besitzer?: string | null}[] {
       return landFarbenJetzt.map((e) => ({...e}));
     },
 

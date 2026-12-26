@@ -23,10 +23,10 @@ import {
   figurHoeheUeberBoden,
   figurSkalierung,
   figurenFarbe,
-  figurenPaare,
-  stadtFigurenVersatz,
+  truppFiguren,
+  truppGruppeVersatz,
   truppenKlammer,
-  verteileFiguren,
+  TRUPPEN_JE_PAAR,
 } from './staedteTruppen';
 import {
   LABEL_FUSS_ABSTAND,
@@ -252,13 +252,13 @@ function erstelleLayout(daten: StadtAnzeige[], hoeheBei?: (x: number, z: number)
     const haeuser: {k: BauteilInstanz[]; d: BauteilInstanz[]} = {k: [], d: []};
     hausJeStadt.push(haeuser);
 
-    // Figuren-Paare der Truppen: je 100 Mann ein Paar, hoechstens 6 Paare je Stadt.
-    // Weit weg (ab 40 m) und in der Karte stehen dafuer nur ein billiges Farbklecks-Band.
-    // v5.16: Die Plaetze werden auf die vorhandenen Truppenarten verteilt (eigene Geometrie je Art).
-    const paare = figurenPaare(stadt.maenner ?? 0);
+    // v7.5: Ein Trupp-Symbol je Stadt: eine kleine Figur-Gruppe (hoechstens 3 Figuren)
+    // mit der Truppenzahl im Stadtschild statt vieler einzelner Figuren-Paare.
+    // Weit weg (ab 40 m) und in der Karte bleibt dafuer das billige Farbklecks-Band.
+    const hatTruppen = (stadt.truppen ?? 0) > 0 || (stadt.maenner ?? 0) >= TRUPPEN_JE_PAAR;
+    const artenListe = truppFiguren(stadt.einheiten, hatTruppen);
+    const versatzListe = truppGruppeVersatz(artenListe.length);
     const figurStart = figuren.length;
-    const versatzListe = stadtFigurenVersatz(paare);
-    const artenListe = verteileFiguren(stadt.einheiten, versatzListe.length);
     for (let i = 0; i < versatzListe.length; i++) {
       const v = versatzListe[i];
       const art: UnitType = artenListe[i] ?? 'infantry';
@@ -272,16 +272,15 @@ function erstelleLayout(daten: StadtAnzeige[], hoeheBei?: (x: number, z: number)
       });
     }
     let bandIndex = -1;
-    if (paare > 0) {
+    if (hatTruppen) {
       figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe), art: 'infantry', y: basis + FIGUR_BODEN_Y, skala: FIGUR_HOEHE_M});
       bandIndex = figurenBand.length - 1;
     }
     figurStaedte.push({start: figurStart, anzahl: figuren.length - figurStart, band: bandIndex});
 
-    // v5.0: Einheiten stehen auf einer weißen Platte (mit Truppenzahl im Stadtschild).
-    if (paare > 0) {
-      const reihen = Math.floor((paare - 1) / 3); // 1 Reihe bis 3 Paare, 2 Reihen bis 6 Paare
-      platten.push({x: pos.x, y: basis, z: pos.z + 0.62 + reihen * 0.17, w: 1.5, d: 1.08 + reihen * 0.34});
+    // v5.0/v7.5: Einheiten stehen auf einer weißen Platte (mit Truppenzahl im Stadtschild).
+    if (hatTruppen) {
+      platten.push({x: pos.x, y: basis, z: pos.z + 0.62, w: 1.5, d: 1.08});
     }
 
     // v5.7: kein Baustellen-Gerüst mehr an Städten.
@@ -1028,8 +1027,8 @@ export function erstelleStaedte3d(daten: {
         hoehe: e.hoehePx,
         wichtigkeit: a.wichtigkeit,
       });
-      // In der Karte: Fassung mit Farbpunkt und Truppenzahl (nur wenn Platz ist).
-      const t = karteAktiv ? labelAtlas?.eintraegeTruppen[i] ?? null : null;
+      // v7.5: Fassung mit Farbpunkt und Truppenzahl immer zuerst versuchen (Lauf und Karte).
+      const t = labelAtlas?.eintraegeTruppen[i] ?? null;
       if (t && t.rechtsPx > 0) {
         kandidatenTruppen.push({
           index: i,
@@ -1062,8 +1061,8 @@ export function erstelleStaedte3d(daten: {
     let auswahl: {index: number; truppen: boolean}[];
     // v5.7: Schilder, die sich sonst überlappen würden, dürfen eine Schildhöhe nach oben rücken.
     const versatz = new Map<number, number>();
-    if (karteAktiv && kandidatenTruppen.length > 0) {
-      // Erst die Fassung mit Truppenzahl setzen; wer keinen Platz mehr findet, bekommt das normale Schild.
+    if (kandidatenTruppen.length > 0) {
+      // v7.5: Erst die Fassung mit Truppenzahl setzen; wer keinen Platz mehr findet, bekommt das normale Schild.
       const belegt: LabelFlaeche[] = [];
       const mit = waehleSichtbareLabels(kandidatenTruppen, flaeche, maxAnzahl, belegt, bevorzugt);
       const mitSet = new Set(mit);

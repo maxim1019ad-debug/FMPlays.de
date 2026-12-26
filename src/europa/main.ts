@@ -100,6 +100,14 @@ import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt, truppenAnzah
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
 import {einsatzLage, einsatzTicks} from './game/einsatz';
+import {
+  TRUPP_FREMD_HINWEIS,
+  truppAnzahl,
+  truppEinheitWaehlen,
+  truppQuelleWaehlen,
+  truppStartErlaubt,
+  type TruppQuelle,
+} from './game/truppWahl';
 import {autoAngriffLage, setzeLandwegPruefer} from './game/autoAngriff';
 import {
   MELDUNGEN_VERLAUF_ANZAHL,
@@ -508,6 +516,8 @@ const shopBody = $<HTMLDivElement>('ek-shop-body');
 const shopGeld = $<HTMLSpanElement>('ek-shop-geld');
 const shopMacht = $<HTMLSpanElement>('ek-shop-macht');
 const shopVersion = $<HTMLSpanElement>('ek-shop-version');
+const truppSheet = $<HTMLDivElement>('ek-trupp');
+const truppBody = $<HTMLDivElement>('ek-trupp-body');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const diploMeldungen = $<HTMLDivElement>('ek-diplo-meldungen');
@@ -668,6 +678,17 @@ let spielstufe: Spielstufe = ladeSpielstufe(storage);
 /** KI-Stufe je Land (kleine Anzeige im Spiel). */
 let kiAnzeigen: Record<string, KIAnzeige> = {};
 /** Aktive Zielwahl beim Truppen-Schicken (Quelle + gewählte Einheiten). */
+/** v7.5: Truppenfenster per Karten-Tipp (Quelle, Art, Anzahl, Ziel). */
+interface TruppWahl {
+  fromCityId: string;
+  unit: UnitType;
+  anzahl: number;
+  zielCityId: string | null;
+  hinweis: string | null;
+  zielWaehlen: boolean;
+}
+let truppWahl: TruppWahl | null = null;
+let truppZielBanner: HTMLDivElement | null = null;
 let truppenModus: {fromCityId: string; auswahl: UnitCount; gruppe?: string} | null = null;
 /** v5.14: Truppenwahl und Ziel-Hinweis im Lauf-Modus (Fliese antippen). */
 let walkTruppenKarte: HTMLDivElement | null = null;
@@ -1017,6 +1038,380 @@ function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityI
 function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
   if (!truppenModus || !humanNationId) return;
   truppenZielAusfuehren(gameState, truppenModus.fromCityId, toCityId, {...truppenModus.auswahl});
+}
+
+// --- v7.5: Truppen auf der Karte selbst verschicken (eigenes/verbuendetes Land antippen) ---
+/** Eigene Staedte mit Weltkoordinaten als moegliche Startorte fuer einen Trupp. */
+function eigeneTruppQuellen(): TruppQuelle[] {
+  if (!state || !humanNationId) return [];
+  const aus: TruppQuelle[] = [];
+  for (const stadt of Object.values(state.cities)) {
+    if (stadt.ownerId !== humanNationId) continue;
+    const karte = cityById.get(stadt.id);
+    if (!karte) continue;
+    const w = lonLatZuWelt(karte.lon, karte.lat);
+    aus.push({id: stadt.id, countryId: stadt.countryId, x: w.x, z: w.z});
+  }
+  return aus;
+}
+
+function schliesseTruppWahl(): void {
+  truppWahl = null;
+  truppSheet.hidden = true;
+  truppZielBanner?.remove();
+  truppZielBanner = null;
+}
+
+function truppHinweisZeigen(): void {
+  panelMessage = {text: TRUPP_FREMD_HINWEIS, ok: false};
+  zeigeWalkMeldung(TRUPP_FREMD_HINWEIS, 3800);
+  zeigeToast(TRUPP_FREMD_HINWEIS, false);
+}
+
+/** Oeffnet das Truppenfenster fuer eine eigene Startstadt. */
+function oeffneTruppWahl(fromCityId: string): void {
+  if (mode !== 'game' || !state || !humanNationId) return;
+  const city = state.cities[fromCityId];
+  if (!city || city.ownerId !== humanNationId) return;
+  const wahl = truppEinheitWaehlen(city, null);
+  truppWahl = {
+    fromCityId,
+    unit: wahl.unit,
+    anzahl: wahl.max > 0 ? 1 : 0,
+    zielCityId: null,
+    hinweis: null,
+    zielWaehlen: false,
+  };
+  beendeWalkTruppenModus();
+  if (walkSpawnModus) beendeWalkSpawnModus();
+  if (landAktion) schliesseLandAktion();
+  if (selectedCityId) selectCity(null);
+  walkStadtPanel?.verstecke();
+  truppZielBanner?.remove();
+  truppZielBanner = null;
+  renderTruppWahl();
+  truppSheet.hidden = false;
+  syncWalkUi();
+  walkHud?.setzeOffen(false);
+}
+
+/** Zielwahl ueber die Karte: Fenster zu, Banner an, naechster Tipp waehlt die Zielstadt. */
+function starteTruppZielWahl(): void {
+  if (!truppWahl || !state) return;
+  truppWahl.zielWaehlen = true;
+  truppWahl.hinweis = null;
+  truppSheet.hidden = true;
+  if (!truppZielBanner) {
+    truppZielBanner = document.createElement('div');
+    truppZielBanner.className = 'ekw-truppen-banner ek-trupp-banner';
+    truppZielBanner.dataset.ekUi = 'trupp';
+    truppZielBanner.dataset.testid = 'ek-trupp-ziel-banner';
+    const text = document.createElement('span');
+    text.className = 'ekw-truppen-banner-text';
+    text.dataset.testid = 'ek-trupp-ziel-hinweis';
+    text.textContent = 'Ziel auf der Karte antippen (eigene Stadt = Verstärkung, fremde Stadt im Krieg = Angriff)';
+    const zurueck = document.createElement('button');
+    zurueck.type = 'button';
+    zurueck.className = 'ekw-truppen-banner-btn';
+    zurueck.dataset.testid = 'ek-trupp-ziel-cancel';
+    zurueck.textContent = 'Zurück';
+    zurueck.addEventListener('click', () => {
+      if (truppWahl) truppWahl.zielWaehlen = false;
+      truppZielBanner?.remove();
+      truppZielBanner = null;
+      if (truppWahl) {
+        renderTruppWahl();
+        truppSheet.hidden = false;
+      }
+      syncWalkUi();
+    });
+    truppZielBanner.append(text, zurueck);
+    walkHost.appendChild(truppZielBanner);
+  }
+  syncWalkUi();
+  walkHud?.setzeOffen(false);
+}
+
+function setzeTruppZielHinweis(text: string): void {
+  const elText = truppZielBanner?.querySelector<HTMLElement>('.ekw-truppen-banner-text');
+  if (elText) elText.textContent = text;
+}
+
+/** Zielstadt unter dem Finger: Stadt direkt oder naechste Stadt im angetippten Land. */
+function truppZielStadtUnter(
+  laufwelt: Laufwelt,
+  staedte: Staedte3d,
+  lx: number,
+  ly: number,
+  breite: number,
+  hoehe: number,
+  touch: boolean,
+): {stadtId: string; x: number; z: number; art: 'eigen' | 'feind' | 'neutral'} | null {
+  if (!state || !humanNationId) return null;
+  const treffer = staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
+  if (treffer && state.cities[treffer]) {
+    const feld = state.cities[treffer];
+    const karte = cityById.get(treffer);
+    const w = karte ? lonLatZuWelt(karte.lon, karte.lat) : {x: 0, z: 0};
+    const art = feld.ownerId === humanNationId ? 'eigen' : areAllied(state, humanNationId, feld.ownerId) ? 'neutral' : 'feind';
+    return {stadtId: treffer, x: w.x, z: w.z, art};
+  }
+  const punkt = bodenPunktAusBildschirm(lx, ly, breite, hoehe, laufwelt.kamera);
+  if (!punkt) return null;
+  const radius = touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS;
+  const landId = laufwelt.landUnter(lx, ly, breite, hoehe, radius);
+  if (!landId) return null;
+  const gameState = state;
+  const imLand = mapData.cities.filter((c) => c.country === landId && gameState.cities[c.id]);
+  if (imLand.length === 0) return null;
+  let beste = imLand[0];
+  let besterAbstand = Infinity;
+  for (const c of imLand) {
+    const w = lonLatZuWelt(c.lon, c.lat);
+    const d = (w.x - punkt.x) * (w.x - punkt.x) + (w.z - punkt.z) * (w.z - punkt.z);
+    if (d < besterAbstand) {
+      besterAbstand = d;
+      beste = c;
+    }
+  }
+  const feld = gameState.cities[beste.id];
+  const art = feld.ownerId === humanNationId ? 'eigen' : areAllied(gameState, humanNationId, feld.ownerId) ? 'neutral' : 'feind';
+  return {stadtId: beste.id, x: punkt.x, z: punkt.z, art};
+}
+
+/** Zeichnet das Truppenfenster (Art, Anzahl mit Regler und +/−, Ziel, Losschicken). */
+function renderTruppWahl(): void {
+  if (!truppWahl || !state || !humanNationId) {
+    schliesseTruppWahl();
+    return;
+  }
+  const gameState = state;
+  const nationId = humanNationId;
+  const wahl = truppWahl;
+  const city = gameState.cities[wahl.fromCityId];
+  if (!city || city.ownerId !== nationId) {
+    schliesseTruppWahl();
+    return;
+  }
+  truppBody.replaceChildren();
+
+  const von = el('div', 'ek-trupp-von', 'ek-trupp-von');
+  von.textContent = `Von ${city.name} · ${truppenAnzahl(city.units)} Truppen`;
+  truppBody.appendChild(von);
+
+  // Einheitenart (bestehende Arten, Bestand je Art).
+  const arten = el('div', 'ek-trupp-arten');
+  for (const unit of UNIT_TYPES) {
+    const def = UNIT_DEFS[unit];
+    const bestand = city.units[unit] ?? 0;
+    const btn = el('button', `ek-trupp-art${wahl.unit === unit ? ' is-active' : ''}`.trim(), `ek-trupp-einheit-${unit}`);
+    btn.type = 'button';
+    btn.disabled = bestand <= 0;
+    btn.setAttribute('aria-pressed', wahl.unit === unit ? 'true' : 'false');
+    const name = el('span', 'ek-trupp-art-name');
+    name.textContent = def.name;
+    const zahl = el('span', 'ek-trupp-art-zahl');
+    zahl.textContent = `${bestand}`;
+    btn.append(name, zahl);
+    btn.addEventListener('click', () => {
+      const gewaehlt = truppEinheitWaehlen(city, unit);
+      wahl.unit = gewaehlt.unit;
+      wahl.anzahl = truppAnzahl(gewaehlt.max, wahl.anzahl > 0 ? wahl.anzahl : 1);
+      wahl.hinweis = null;
+      renderTruppWahl();
+    });
+    arten.appendChild(btn);
+  }
+  truppBody.appendChild(arten);
+
+  // Anzahl: −/+ und Schieberegler, Maximum = Bestand der gewaehlten Art.
+  const max = city.units[wahl.unit] ?? 0;
+  wahl.anzahl = truppAnzahl(max, wahl.anzahl);
+  const anzahlBox = el('div', 'ek-trupp-anzahl-box');
+  const label = document.createElement('label');
+  label.className = 'ek-trupp-label';
+  label.htmlFor = 'ek-trupp-anzahl';
+  label.textContent = 'Anzahl';
+  const zeile = el('div', 'ek-trupp-anzahl-zeile');
+  const minus = el('button', 'ek-trupp-step', 'ek-trupp-minus');
+  minus.type = 'button';
+  minus.textContent = '−';
+  minus.setAttribute('aria-label', 'Weniger Truppen');
+  minus.disabled = wahl.anzahl <= 1;
+  const regler = document.createElement('input');
+  regler.type = 'range';
+  regler.className = 'ek-trupp-regler';
+  regler.id = 'ek-trupp-anzahl';
+  regler.dataset.testid = 'ek-trupp-anzahl';
+  regler.min = '1';
+  regler.max = String(Math.max(1, max));
+  regler.step = '1';
+  regler.value = String(Math.max(1, wahl.anzahl));
+  regler.disabled = max <= 0;
+  regler.setAttribute('aria-label', 'Anzahl Truppen');
+  const plus = el('button', 'ek-trupp-step', 'ek-trupp-plus');
+  plus.type = 'button';
+  plus.textContent = '+';
+  plus.setAttribute('aria-label', 'Mehr Truppen');
+  plus.disabled = wahl.anzahl >= max;
+  const wert = el('span', 'ek-trupp-wert', 'ek-trupp-anzahl-wert');
+  wert.textContent = `${wahl.anzahl} / ${max}`;
+  zeile.append(minus, regler, plus, wert);
+  anzahlBox.append(label, zeile);
+  minus.addEventListener('click', () => {
+    wahl.anzahl = truppAnzahl(max, wahl.anzahl - 1);
+    wahl.hinweis = null;
+    renderTruppWahl();
+  });
+  plus.addEventListener('click', () => {
+    wahl.anzahl = truppAnzahl(max, wahl.anzahl + 1);
+    wahl.hinweis = null;
+    renderTruppWahl();
+  });
+  regler.addEventListener('input', () => {
+    wahl.anzahl = truppAnzahl(max, regler.valueAsNumber);
+    wert.textContent = `${wahl.anzahl} / ${max}`;
+    minus.disabled = wahl.anzahl <= 1;
+    plus.disabled = wahl.anzahl >= max;
+    const los = truppBody.querySelector<HTMLButtonElement>('[data-testid="ek-trupp-losschicken"]');
+    if (los) los.disabled = !(wahl.zielCityId && wahl.anzahl > 0);
+  });
+  truppBody.appendChild(anzahlBox);
+
+  // Ziel: Dropdown mit erreichbaren Zielen oder Ziel auf der Karte antippen.
+  const ziele = truppenZiele(gameState, nationId, wahl.fromCityId);
+  zielCache = new Map(ziele.map((ziel) => [ziel.toCityId, ziel]));
+  const zielBox = el('div', 'ek-trupp-ziel-box');
+  const zielLabel = document.createElement('label');
+  zielLabel.className = 'ek-trupp-label';
+  zielLabel.htmlFor = 'ek-trupp-ziel';
+  zielLabel.textContent = 'Ziel';
+  const select = document.createElement('select');
+  select.className = 'ek-trupp-ziel';
+  select.id = 'ek-trupp-ziel';
+  select.dataset.testid = 'ek-trupp-ziel';
+  const leer = document.createElement('option');
+  leer.value = '';
+  leer.textContent = 'Zielstadt wählen …';
+  select.appendChild(leer);
+  let gefunden = false;
+  for (const ziel of ziele) {
+    const opt = document.createElement('option');
+    opt.value = ziel.toCityId;
+    opt.disabled = !ziel.erreichbar;
+    const artText = ziel.art === 'attack' ? 'Angriff' : 'Verstärkung';
+    opt.textContent = `${zielBeschreibung(ziel)} · ${artText}${ziel.erreichbar ? '' : ' (nicht erreichbar)'}`;
+    if (wahl.zielCityId === ziel.toCityId) {
+      opt.selected = true;
+      gefunden = true;
+    }
+    select.appendChild(opt);
+  }
+  if (wahl.zielCityId && !gefunden) {
+    const feld = gameState.cities[wahl.zielCityId];
+    const extra = document.createElement('option');
+    extra.value = wahl.zielCityId;
+    extra.textContent = `${feld?.name ?? wahl.zielCityId} · Ziel auf Karte`;
+    extra.selected = true;
+    select.appendChild(extra);
+  }
+  select.addEventListener('change', () => {
+    wahl.zielCityId = select.value || null;
+    wahl.hinweis = null;
+    renderTruppWahl();
+  });
+  const karteBtn = el('button', 'ek-trupp-karte-btn', 'ek-trupp-ziel-karte');
+  karteBtn.type = 'button';
+  karteBtn.textContent = 'Ziel auf Karte antippen';
+  karteBtn.addEventListener('click', () => starteTruppZielWahl());
+  zielBox.append(zielLabel, select, karteBtn);
+  truppBody.appendChild(zielBox);
+
+  if (wahl.hinweis) {
+    const hinweis = el('p', 'ek-trupp-hinweis', 'ek-trupp-hinweis');
+    hinweis.setAttribute('role', 'status');
+    hinweis.textContent = wahl.hinweis;
+    truppBody.appendChild(hinweis);
+  }
+  const regel = el('p', 'ek-trupp-regel');
+  regel.textContent = 'Eigene Stadt = Verstärkung · fremde Stadt im Krieg = Angriff · Truppen laufen mit Reisedauer.';
+  truppBody.appendChild(regel);
+
+  const fuss = el('div', 'ek-trupp-fuss');
+  const stadtBtn = el('button', 'ek-trupp-stadtinfo', 'ek-trupp-stadtinfo');
+  stadtBtn.type = 'button';
+  stadtBtn.textContent = 'Stadtinfo';
+  stadtBtn.addEventListener('click', () => {
+    const id = wahl.fromCityId;
+    schliesseTruppWahl();
+    zeigeWalkStadt(id);
+    syncWalkUi();
+  });
+  const losschicken = el('button', 'ek-trupp-loss', 'ek-trupp-losschicken');
+  losschicken.type = 'button';
+  losschicken.textContent = 'Losschicken';
+  losschicken.disabled = !(wahl.zielCityId && wahl.anzahl > 0);
+  losschicken.addEventListener('click', () => {
+    if (!truppWahl || !state || !humanNationId) return;
+    const w = truppWahl;
+    const zielId = w.zielCityId;
+    if (!zielId || w.anzahl <= 0) {
+      tonSpielen('fehler');
+      return;
+    }
+    const auswahl = {[w.unit]: w.anzahl} as UnitCount;
+    const res = truppenZielAusfuehren(state, w.fromCityId, zielId, auswahl);
+    if (res.ok) {
+      const text = res.text;
+      schliesseTruppWahl();
+      syncWalkUi();
+      zeigeWalkMeldung(text, 3400);
+      zeigeToast(text, true);
+    } else {
+      w.hinweis = res.text;
+      renderTruppWahl();
+    }
+  });
+  fuss.append(stadtBtn, losschicken);
+  truppBody.appendChild(fuss);
+}
+
+/** Karten-Tipp auf eigenes/verbuendetes Land: passende Startstadt waehlen und Fenster oeffnen. */
+function truppWahlFuerTipp(trefferStadtId: string | null, landId: string | null, punkt: {x: number; z: number} | null): boolean {
+  if (mode !== 'game' || !state || !humanNationId) return false;
+  const nationId = humanNationId;
+  let quelleLand = landId;
+  let quelleStadt: string | null = null;
+  if (trefferStadtId) {
+    const feld = state.cities[trefferStadtId];
+    if (!feld) return false;
+    if (feld.ownerId === nationId) {
+      quelleLand = feld.ownerId;
+      quelleStadt = trefferStadtId;
+    } else if (areAllied(state, nationId, feld.ownerId)) {
+      quelleLand = feld.ownerId;
+    } else {
+      truppHinweisZeigen();
+      return false;
+    }
+  } else if (!quellLandErlaubt(quelleLand)) {
+    truppHinweisZeigen();
+    return false;
+  }
+  const ergebnis = truppQuelleWaehlen(state, nationId, quelleLand, quelleStadt, eigeneTruppQuellen(), punkt);
+  if (!ergebnis.ok) {
+    panelMessage = {text: ergebnis.reason, ok: false};
+    zeigeWalkMeldung(ergebnis.reason, 3400);
+    zeigeToast(ergebnis.reason, false);
+    return false;
+  }
+  oeffneTruppWahl(ergebnis.fromCityId);
+  return true;
+}
+
+function quellLandErlaubt(landId: string | null): boolean {
+  if (!state || !humanNationId) return false;
+  return truppStartErlaubt(state, humanNationId, landId);
 }
 
 // --- v5.14: Truppen per Fliesen-Klick im Lauf-Modus (wie im Vorbild) ---------
@@ -2213,7 +2608,7 @@ function selectCity(cityId: string | null): void {
 function syncWalkUi(): void {
   mapSection.classList.toggle('ek-map--walk', walkMode);
   // Joystick, Sprungknopf und HUD schweigen, solange ein Panel, Menü oder eine Hilfe offen ist.
-  const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen);
+  const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen || Boolean(truppWahl?.zielWaehlen));
   walkHost.classList.toggle('ek-walk--panel', panelOffen);
   // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
   infoBar.hidden = walkMode && !selectedCityId;
@@ -2254,6 +2649,7 @@ function setzeKartenmodus(an: boolean): void {
   if (an) {
     beendeWalkTruppenModus();
     if (walkSpawnModus) beendeWalkSpawnModus();
+    if (truppWahl) schliesseTruppWahl();
   }
   // v4.1/v5.16: In der Karte marschieren keine Figuren, dort wandern Markierungen mit Schild (Art + Anzahl).
   session.bewegungen.gruppe.visible = true;
@@ -2346,6 +2742,7 @@ function zeigeWalkStadt(id: string): void {
 
 /** Menü und Seitenknöpfe im Lauf-HUD: Eintrag ausführen. */
 function walkMenueAktion(ziel: WalkMenueZiel): void {
+  if (truppWahl) schliesseTruppWahl();
   if (truppenModus || walkTruppenKarte || walkTruppenBanner) beendeWalkTruppenModus();
   if (walkSpawnModus) beendeWalkSpawnModus();
   if (ziel === 'karte' || ziel === 'globus') {
@@ -2421,7 +2818,7 @@ function syncWalkBewegungen(): void {
 }
 
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
-function landBesitzJetzt(): Record<string, {farbe: string; erobert: boolean}> | null {
+function landBesitzJetzt(): Record<string, {farbe: string; erobert: boolean; besitzer: string | null}> | null {
   if (mode !== 'game' || !state) return null;
   const staedte = Object.values(state.cities).map((stadt) => ({
     countryId: stadt.countryId,
@@ -2528,6 +2925,26 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     const rect = walkHost.getBoundingClientRect();
     const lx = e.clientX - rect.left;
     const ly = e.clientY - rect.top;
+    // v7.5: Ziel fuer das Truppenfenster auf der Karte antippen.
+    if (truppWahl?.zielWaehlen && state && humanNationId && !overlay && !landAktion && !hilfeOffen) {
+      const f = truppZielStadtUnter(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
+      if (!f) {
+        tonSpielen('fehler');
+        setzeTruppZielHinweis('Bitte auf eine Stadt auf der Karte tippen.');
+        return;
+      }
+      truppWahl.zielCityId = f.stadtId;
+      truppWahl.zielWaehlen = false;
+      truppWahl.hinweis = null;
+      truppZielBanner?.remove();
+      truppZielBanner = null;
+      laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.1);
+      renderTruppWahl();
+      truppSheet.hidden = false;
+      syncWalkUi();
+      tonSpielen('klick');
+      return;
+    }
     // v5.14: Aktive Truppen-Zielwahl: Klick schickt die Truppen genau auf die Fliese darunter.
     if (zielModusAktiv() && truppenModus && state) {
       const modus = truppenModus;
@@ -2599,6 +3016,12 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     // Stadt nur innerhalb von 44 px um den weißen Punkt (sonst gilt das Land).
     const treffer = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
     if (treffer) {
+      const stadtKarte = cityById.get(treffer);
+      const stadtPunkt = stadtKarte ? lonLatZuWelt(stadtKarte.lon, stadtKarte.lat) : null;
+      if (truppWahlFuerTipp(treffer, stadtKarte?.country ?? null, stadtPunkt ? {x: stadtPunkt.x, z: stadtPunkt.z} : null)) {
+        klickBaldSchlucken();
+        return;
+      }
       zeigeWalkStadt(treffer);
       klickBaldSchlucken();
       return;
@@ -2606,6 +3029,11 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     // Länder-Plattform antippen; am Handy großzügig um den Finger herum.
     const landId = laufwelt.landUnter(lx, ly, rect.width, rect.height, s.touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS);
     if (landId) {
+      const punkt = bodenPunktAusBildschirm(lx, ly, rect.width, rect.height, laufwelt.kamera);
+      if (truppWahlFuerTipp(null, landId, punkt ? {x: punkt.x, z: punkt.z} : null)) {
+        klickBaldSchlucken();
+        return;
+      }
       waehleLandPlattform(landId);
       klickBaldSchlucken();
     }
@@ -3767,6 +4195,7 @@ function renderSchwierigkeit(): void {
 function openOverlay(art: OverlayArt): void {
   if (mode !== 'game' || !state) return;
   if (walkSpawnModus) beendeWalkSpawnModus();
+  if (truppWahl) schliesseTruppWahl();
   overlay = art;
   if (art === 'diplomatie') diplomatieZielId = null;
   diplomacySheet.hidden = art !== 'diplomatie';
@@ -6035,6 +6464,16 @@ $('ek-armee-close').addEventListener('click', closeOverlay);
 $('ek-aufgaben-close').addEventListener('click', closeOverlay);
 $('ek-mehr-close').addEventListener('click', closeOverlay);
 $('ek-shop-close').addEventListener('click', closeOverlay);
+$('ek-trupp-close').addEventListener('click', () => {
+  schliesseTruppWahl();
+  syncWalkUi();
+});
+truppSheet.addEventListener('click', (e) => {
+  if (e.target === truppSheet) {
+    schliesseTruppWahl();
+    syncWalkUi();
+  }
+});
 
 // Rechte Rail: Einstellungen, Chat, Rangliste, Fokus, Ton.
 function oeffneMehrPanel(art: 'einstellungen' | 'chat' | 'rangliste', btnId: string): void {
@@ -6109,6 +6548,18 @@ helpOverlay.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && hilfeOffen) hilfeSchliessen();
+  if (e.key === 'Escape' && truppWahl) {
+    if (truppWahl.zielWaehlen) {
+      truppWahl.zielWaehlen = false;
+      truppZielBanner?.remove();
+      truppZielBanner = null;
+      renderTruppWahl();
+      truppSheet.hidden = false;
+    } else {
+      schliesseTruppWahl();
+    }
+    syncWalkUi();
+  }
 });
 $('ek-land-aktion-close').addEventListener('click', schliesseLandAktion);
 // Panels schließen per Tippen daneben: Aktionsmenü, schwebende Panels (nicht die Leisten-Knöpfe).

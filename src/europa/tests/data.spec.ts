@@ -155,8 +155,8 @@ describe('Kartendaten Europa-Krone', () => {
     expect(formatPopulation(832)).toBe('832');
   });
 
-  it('Version v7.4 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
-    expect(EUROPA_VERSION).toBe('v7.4');
+  it('Version v7.5 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
+    expect(EUROPA_VERSION).toBe('v7.5');
     const html = fs.readFileSync(path.join(rootDir, 'europa.html'), 'utf8');
     expect(html).toContain('<title>Europa-Krone');
     expect(html).toContain('Europa-Krone');
@@ -168,7 +168,7 @@ describe('Kartendaten Europa-Krone', () => {
     expect(html).toContain('Neuer Server');
     expect(html).toContain('Mit Freunden kommt bald');
     expect(html).not.toContain('ek-winter-deco');
-    expect(html).toContain('data-version>v7.4<');
+    expect(html).toContain('data-version>v7.5<');
     expect(html).toContain('id="ek-shop"');
     expect(html).toContain('id="ek-shop-body"');
     expect(html).not.toContain('ek-walk-bald');

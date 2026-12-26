@@ -26,6 +26,11 @@ export const EROBERT_RAND_Y = 0.052;
 export const EROBERT_RAND_FARBE = '#fff6dc';
 /** v5.16: Dunkler Streifen-Faktor im Muster eroberter Gebiete (0,74 = 26 % dunkler). */
 export const EROBERT_STREIFEN_FAKTOR = 0.74;
+/** v7.5: Helle, gestrichelte Trennlinie zwischen gleichfarbigen Nachbarlaendern. */
+export const GLEICHFARBEN_GRENZE_BREITE = 0.72;
+export const GLEICHFARBEN_GRENZE_Y = 0.058;
+export const GLEICHFARBEN_STRICH_M = 2.4;
+export const GLEICHFARBEN_LUECKE_M = 1.4;
 
 /** Eckpunkt-Bereich eines Landes in einem verschmolzenen Netz (fuer Umfaerben). */
 export interface BrettBereich {
@@ -291,5 +296,53 @@ export function baueErobertRaender(flaechen: readonly BrettLand[], erobertIds: R
   }
   const geo = verschmelzeBaender(baender);
   for (const g of baender) g.dispose();
+  return geo;
+}
+
+/**
+ * v7.5: Gestrichelte helle Trennlinie entlang der Umrisse der uebergebenen Laender
+ * (fuer gleichfarbige Nachbarn, damit die Grenze klar sichtbar ist, auch in der Karte).
+ */
+export function baueGleichfarbenGrenzen(
+  flaechen: readonly BrettLand[],
+  markierteIds: ReadonlySet<string>,
+): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const halb = GLEICHFARBEN_GRENZE_BREITE / 2;
+  const schritt = GLEICHFARBEN_STRICH_M + GLEICHFARBEN_LUECKE_M;
+  const dash = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number): void => {
+    const basis = pos.length / 3;
+    const y = GLEICHFARBEN_GRENZE_Y;
+    pos.push(ax + nx * halb, y, az + nz * halb, ax - nx * halb, y, az - nz * halb);
+    pos.push(bx - nx * halb, y, bz - nz * halb, bx + nx * halb, y, bz + nz * halb);
+    idx.push(basis, basis + 1, basis + 2, basis, basis + 2, basis + 3);
+  };
+  for (const land of flaechen) {
+    if (!markierteIds.has(land.id)) continue;
+    for (const ring of land.ringe) {
+      if (ring.length < 3) continue;
+      for (let i = 0; i < ring.length; i++) {
+        const p1 = ring[i];
+        const p2 = ring[(i + 1) % ring.length];
+        const dx = p2.x - p1.x;
+        const dz = p2.z - p1.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 1e-4) continue;
+        const ux = dx / len;
+        const uz = dz / len;
+        const nx = -uz;
+        const nz = ux;
+        for (let start = 0; start < len; start += schritt) {
+          const ende = Math.min(len, start + GLEICHFARBEN_STRICH_M);
+          dash(p1.x + ux * start, p1.z + uz * start, p1.x + ux * ende, p1.z + uz * ende, nx, nz);
+        }
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
   return geo;
 }

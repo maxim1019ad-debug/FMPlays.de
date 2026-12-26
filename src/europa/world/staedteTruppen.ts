@@ -227,6 +227,35 @@ export function verteileFiguren(einheiten: UnitCount | null | undefined, anzahl:
   return aus.map((art, i) => ({art, i})).sort((a, b) => rang(a.art) - rang(b.art) || a.i - b.i).map((e) => e.art);
 }
 
+/** v7.5: So viele Figuren hat ein Trupp-Symbol je Stadt hoechstens (eine kleine Gruppe). */
+export const TRUPP_GRUPPE_MAX = 3;
+
+/** v7.5: Ein Trupp-Symbol je Stadt: hoechstens 3 Figuren als eine Gruppe statt vieler Paare. */
+export function truppFiguren(einheiten: UnitCount | null | undefined, vorhanden: boolean): UnitType[] {
+  if (!vorhanden) return [];
+  let arten = 0;
+  for (const art of EINHEIT_ARTEN) {
+    if ((einheiten?.[art] ?? 0) > 0) arten += 1;
+  }
+  const anzahl = Math.max(1, Math.min(TRUPP_GRUPPE_MAX, arten));
+  return verteileFiguren(einheiten, anzahl);
+}
+
+/** v7.5: Versatz der kompakten Trupp-Gruppe (1 bis 3 Figuren) eng an der Stadt.
+ *  Eine Figur steht mittig, zwei nebeneinander, drei als kleines Dreieck. */
+export function truppGruppeVersatz(anzahl: number): FigurVersatz[] {
+  const n = Math.max(0, Math.min(TRUPP_GRUPPE_MAX, Math.floor(Number.isFinite(anzahl) ? anzahl : 0)));
+  const z = PAAR_REIHE_Z_M;
+  if (n === 0) return [];
+  if (n === 1) return [{dx: 0, dz: z}];
+  if (n === 2) return [{dx: -PAAR_ABSTAND_M, dz: z}, {dx: PAAR_ABSTAND_M, dz: z}];
+  return [
+    {dx: -PAAR_ABSTAND_M * 1.6, dz: z},
+    {dx: PAAR_ABSTAND_M * 1.6, dz: z},
+    {dx: 0, dz: z + PAAR_ABSTAND_M * 1.3},
+  ];
+}
+
 /** Truppenzahl in Klammern fuer das Schild in der Karte, z. B. "(6)" oder "(50k)"; null bei 0 oder ohne Angabe. */
 export function truppenKlammer(truppen: number | undefined | null): string | null {
   if (typeof truppen !== 'number' || !Number.isFinite(truppen) || truppen <= 0) return null;

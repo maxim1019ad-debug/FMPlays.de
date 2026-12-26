@@ -2,6 +2,7 @@
 // Erobertes Land nimmt die Farbe des Eroberers an und wird als erobert markiert
 // (sichtbares Muster und heller Rand auf dem Brett). Ohne Besitzer bleibt die Kartenfarbe.
 import {landPaletteFarbe, normalisiereLandId, pruefeFarbe} from './welt';
+import {getLandNeighbors} from '../data/adjacency';
 
 export interface LandStadtBesitz {
   /** Urspruengliches Land der Stadt (Karten-ID, z. B. "FR"). */
@@ -79,4 +80,29 @@ export function besitzFuerLaender(
     aus[id] = {id, besitzer: besitzerId, farbe: kartenFarbe(nationFarbe), erobert: besitzerId !== id};
   }
   return aus;
+}
+
+/**
+ * v7.5: Laender, die ein gleichfarbiges Nachbarland haben (gleicher Besitzer).
+ * Fuer sie zeichnet das Brett eine helle, gestrichelte Trennlinie, damit die Grenze
+ * zwischen gleichfarbigen Gebieten klar sichtbar bleibt.
+ */
+export function gleichfarbigeNachbarn(
+  besitz: Readonly<Record<string, {besitzer?: string | null}>>,
+): string[] {
+  const treffer = new Set<string>();
+  const ids = Object.keys(besitz);
+  for (const id of ids) {
+    const eigen = besitz[id]?.besitzer;
+    if (!eigen) continue;
+    for (const nachbar of getLandNeighbors(id.toLowerCase())) {
+      const nachbarId = nachbar.toUpperCase();
+      const anderer = besitz[nachbarId] ?? besitz[nachbar];
+      if (anderer && anderer.besitzer === eigen) {
+        treffer.add(id);
+        treffer.add(nachbarId);
+      }
+    }
+  }
+  return [...treffer].sort();
 }
