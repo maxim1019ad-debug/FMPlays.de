@@ -22,6 +22,7 @@ import {
   SPIELSTUFEN,
   ladeSpielstufe,
   spielstufeAusState,
+  startgeldFuerSpielstufe,
   spielstufeRegeln,
   speichereSpielstufe,
   wendeStartgeldAn,
@@ -450,6 +451,8 @@ const serverList = $<HTMLDivElement>('ek-server-list');
 const serverPicked = $<HTMLSpanElement>('ek-server-picked');
 const serverIdInput = $<HTMLInputElement>('ek-server-id');
 const serverMsg = $<HTMLParagraphElement>('ek-server-msg');
+const startPick = $<HTMLSpanElement>('ek-start-pick');
+const startPlayBtn = $<HTMLButtonElement>('ek-start-play');
 const topFlag = $<HTMLSpanElement>('ek-top-flag');
 const newsBar = $<HTMLDivElement>('ek-news');
 const newsText = $<HTMLSpanElement>('ek-news-text');
@@ -3450,6 +3453,25 @@ function zeigeServerMeldung(text: string, ok: boolean): void {
   serverMsg.classList.toggle('is-ok', ok);
 }
 
+/** v7.3: Kurze Info je Land für die Auswahl (Städte und Startgeld der aktuellen Spielstufe). */
+function landInfoText(id: string): string {
+  const anzahl = mapData.cities.filter((c) => c.country === id).length;
+  const geld = startgeldFuerSpielstufe(spielstufe);
+  return `${anzahl} ${anzahl === 1 ? 'Stadt' : 'Städte'} · ${geld.toLocaleString('de-DE')} Geld`;
+}
+
+/** v7.3: Auswahl-Zeile, Server-Kopf und alle Länderkarten auf die aktuelle Spielstufe bringen. */
+function aktualisiereLaenderInfo(): void {
+  for (const node of selectList.querySelectorAll<HTMLElement>('.ek-country-card')) {
+    const id = node.dataset.country ?? '';
+    const info = node.querySelector<HTMLElement>('.ek-country-info');
+    if (info) info.textContent = landInfoText(id);
+  }
+  const land = getCountry(mapData, startLandId);
+  startPick.textContent = `${land?.name ?? startLandId} · ${landInfoText(startLandId)}`;
+  serverPicked.textContent = `Land: ${land?.name ?? startLandId}`;
+}
+
 function waehleStartLand(id: string): void {
   startLandId = id;
   for (const node of selectList.querySelectorAll<HTMLElement>('.ek-country-card')) {
@@ -3457,8 +3479,7 @@ function waehleStartLand(id: string): void {
     node.classList.toggle('is-active', aktiv);
     node.setAttribute('aria-pressed', aktiv ? 'true' : 'false');
   }
-  const land = getCountry(mapData, id);
-  serverPicked.textContent = `Land: ${land?.name ?? id}`;
+  aktualisiereLaenderInfo();
 }
 
 for (const country of mapData.countries) {
@@ -3483,10 +3504,15 @@ for (const country of mapData.countries) {
   } else {
     flagWrap.textContent = flagEmoji(country.id);
   }
+  const textWrap = el('span', 'ek-option-text');
   const name = el('strong', 'ek-option-name');
   name.textContent = country.name;
-  // v5.13: keine losen Farblinien mehr – die Flagge sitzt als runde Plakette auf der Karte.
-  btn.append(flagWrap, name);
+  // v7.3: kurze Info (Städte, Startgeld) direkt auf der Länderkarte.
+  const info = el('span', 'ek-country-info');
+  info.dataset.countryInfo = country.id;
+  info.textContent = landInfoText(country.id);
+  textWrap.append(name, info);
+  btn.append(flagWrap, textWrap);
   btn.addEventListener('click', () => waehleStartLand(country.id));
   selectList.appendChild(btn);
 }
@@ -3499,7 +3525,7 @@ function befuelleServerListe(): void {
     const idEl = el('span', 'ek-server-id');
     idEl.textContent = eintrag.id;
     const meta = el('span', 'ek-server-meta');
-    meta.textContent = `Alter ${eintrag.alter}`;
+    meta.textContent = `vor ${eintrag.alter}`;
     const spieler = el('span', 'ek-server-players');
     const punkt = el('span', 'ek-server-green');
     punkt.setAttribute('aria-hidden', 'true');
@@ -3703,6 +3729,7 @@ function renderSpielstufe(): void {
       spielstufe = id;
       speichereSpielstufe(storage, id);
       renderSpielstufe();
+      aktualisiereLaenderInfo();
     });
     spielstufeOptions.appendChild(btn);
   }
@@ -5884,8 +5911,8 @@ function togglePause(): void {
   updateHud();
 }
 
-// „Neues Spiel“ im Startmenü: mit vorhandenem Spielstand einmal nachfragen, ob er überschrieben werden darf.
-$('ek-new-game-btn').addEventListener('click', () => {
+// „Spiel starten“ im Startmenü: mit vorhandenem Spielstand einmal nachfragen, ob er überschrieben werden darf.
+function starteNeuesSpielMitFrage(): void {
   const info =
     savedGameInfo ?? (savedGame ? {nationId: '', landName: '', tag: savedGame.tick + 1, gespeichertAm: null} : null);
   const frage = neuesSpielFrage(info);
@@ -5896,14 +5923,15 @@ $('ek-new-game-btn').addEventListener('click', () => {
   startNeuFrageText.textContent = frage;
   startNeuFrage.hidden = false;
   $<HTMLButtonElement>('ek-start-neu-nein').focus();
-});
+}
+startPlayBtn.addEventListener('click', starteNeuesSpielMitFrage);
 $('ek-start-neu-ja').addEventListener('click', () => {
   startNeuFrageSchliessen();
   startNewGame(startLandId);
 });
 $('ek-start-neu-nein').addEventListener('click', () => {
   startNeuFrageSchliessen();
-  $<HTMLButtonElement>('ek-new-game-btn').focus();
+  startPlayBtn.focus();
 });
 continueBtn.addEventListener('click', continueGame);
 diplomacyBtn.addEventListener('click', () => {

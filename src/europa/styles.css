@@ -63,24 +63,6 @@ body {
   display: none;
 }
 
-/* Hintergrund-Leuchten: eigener Rahmen mit overflow hidden, damit nichts seitlich überläuft. */
-.ek-start-bg {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.ek-start-glow {
-  position: absolute;
-  width: min(520px, 120vw);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(199, 154, 59, 0.16) 0%, transparent 65%);
-  top: -18%;
-  right: -22%;
-}
-
 .ek-start-card {
   position: relative;
   width: min(460px, 100%);
@@ -490,31 +472,6 @@ body {
   align-content: start;
   gap: 8px;
   padding: 2px 2px 10px;
-}
-
-.ek-country-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 8px 10px;
-  border-radius: 14px;
-  border: 1px solid var(--ek-border);
-  background: rgba(250, 245, 232, 0.78);
-  color: var(--ek-text);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.ek-country-option:active {
-  background: rgba(31, 77, 54, 0.22);
-}
-
-.ek-country-option:focus-visible {
-  outline: 3px solid var(--ek-gold);
-  outline-offset: 2px;
 }
 
 .ek-option-flag {
@@ -970,11 +927,6 @@ body {
   .ek-select-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
-  }
-
-  .ek-country-option {
-    gap: 7px;
-    padding: 7px 8px;
   }
 
   .ek-option-name {
@@ -2282,14 +2234,6 @@ body {
   font-weight: 800;
   line-height: 1.2;
   overflow-wrap: anywhere;
-}
-
-.ek-option-stripe {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 4px;
 }
 
 /* Serverliste */
@@ -5337,19 +5281,6 @@ body {
   text-align: center;
 }
 
-.ek-winter-deco {
-  display: block;
-  width: min(240px, 72vw);
-  color: #1f4d36;
-  margin-bottom: 2px;
-}
-
-.ek-winter-deco svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 .ek-start .ek-kicker {
   margin: 0;
   font-size: 11px;
@@ -5403,17 +5334,6 @@ body {
 .ek-start-card .ek-btn--primary:active {
   transform: translateY(1px);
   background: linear-gradient(180deg, #23553c 0%, #163a2a 100%);
-}
-
-.ek-start-actions #ek-new-game-btn {
-  background: linear-gradient(180deg, #b23a47 0%, #8a2431 100%);
-  border-color: #6f1a25;
-  color: #fffaf0;
-  box-shadow: 0 10px 22px rgba(160, 44, 57, 0.28);
-}
-
-.ek-start-actions #ek-new-game-btn:active {
-  background: linear-gradient(180deg, #9d3340 0%, #76202b 100%);
 }
 
 .ek-continue-main {
@@ -5587,10 +5507,6 @@ body {
   font-size: 12.5px;
   font-weight: 800;
   color: var(--ek-ink);
-}
-
-.ek-option-stripe {
-  display: none !important;
 }
 
 .ek-start-pane--server {
@@ -6351,10 +6267,6 @@ body {
   max-width: 980px;
   padding: 16px 18px 12px;
   gap: 9px;
-}
-
-.ek-winter-deco {
-  width: min(210px, 70vw);
 }
 
 .ek-start .ek-title {
@@ -7666,3 +7578,656 @@ body {
     font-size: 9px;
   }
 }
+
+/* ==========================================================================
+   v7.3: Startbildschirm als Serverbrowser
+   Dunkler Grund, goldene Akzente, runde Ecken; Länder links, Server rechts.
+   ========================================================================== */
+.ek-start {
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(10px + var(--ek-safe-top)) 10px calc(10px + var(--ek-safe-bottom));
+  background:
+    radial-gradient(circle at 50% 0%, rgba(46, 98, 72, 0.5) 0%, transparent 55%),
+    radial-gradient(circle at 85% 92%, rgba(199, 154, 59, 0.14) 0%, transparent 45%),
+    linear-gradient(180deg, #14231b 0%, #0b1410 100%);
+  color: #f6eedb;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ek-start-card {
+  width: min(960px, 100%);
+  max-width: 960px;
+  padding: 14px 14px 10px;
+  gap: 8px;
+  border-radius: 22px;
+  border: 1.5px solid rgba(231, 204, 138, 0.55);
+  background: linear-gradient(180deg, rgba(23, 38, 30, 0.98) 0%, rgba(14, 24, 19, 0.99) 100%);
+  color: #f6eedb;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.ek-start-card::before {
+  height: 5px;
+  background: linear-gradient(90deg, #c79a3b, #e7cc8a 35%, #1f4d36 70%, #c79a3b);
+}
+
+.ek-start-head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+
+.ek-start-brand {
+  align-items: flex-start;
+  gap: 0;
+  text-align: left;
+}
+
+.ek-start .ek-kicker {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #e7cc8a;
+}
+
+.ek-start .ek-title {
+  margin: 1px 0 0;
+  font-size: clamp(28px, 4.6vw, 40px);
+  line-height: 1.05;
+  text-align: left;
+  color: #fff4d9;
+  -webkit-text-fill-color: #fff4d9;
+}
+
+.ek-start-tagline {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #b9c8bc;
+}
+
+.ek-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: auto;
+}
+
+.ek-start-card .ek-btn {
+  min-height: 46px;
+  padding: 8px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(231, 204, 138, 0.7);
+  background: linear-gradient(180deg, #2a5a41 0%, #1a3b2b 100%);
+  color: #fff7e4;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+.ek-start-card .ek-btn--primary {
+  border-color: #e7cc8a;
+  background: linear-gradient(180deg, #2f6a4b 0%, #1c4432 100%);
+  color: #fff7e4;
+}
+
+.ek-start-card .ek-btn--ghost {
+  border: 1.5px solid rgba(231, 204, 138, 0.45);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f6eedb;
+}
+
+.ek-continue-main {
+  font-size: 15px;
+}
+
+.ek-continue-sub {
+  font-size: 11px;
+  color: #f1e2bd;
+}
+
+.ek-start-tab {
+  min-height: 44px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(231, 204, 138, 0.32);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d8e2d8;
+  font: 800 13px inherit;
+}
+
+.ek-start-tab.is-active {
+  border-color: #e7cc8a;
+  background: linear-gradient(180deg, #2c6146 0%, #1c4432 100%);
+  color: #fff7e4;
+}
+
+.ek-start-pane {
+  gap: 7px;
+}
+
+.ek-start-pane-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #e7cc8a;
+}
+
+.ek-start-search {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(231, 204, 138, 0.32);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6eedb;
+  font: 600 14px inherit;
+}
+
+.ek-start-search::placeholder {
+  color: #93a497;
+}
+
+.ek-start-search:focus {
+  border-color: #e7cc8a;
+  box-shadow: 0 0 0 3px rgba(231, 204, 138, 0.18);
+}
+
+.ek-difficulty--start {
+  gap: 4px 6px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(231, 204, 138, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ek-difficulty--start .ek-difficulty-title {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #e7cc8a;
+}
+
+.ek-difficulty--start .ek-diff-btn {
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(231, 204, 138, 0.26);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6efe6;
+  font: 800 11.5px inherit;
+}
+
+.ek-difficulty--start .ek-diff-btn.is-active {
+  border-color: #e7cc8a;
+  background: linear-gradient(180deg, #2c6146 0%, #1c4432 100%);
+  color: #fff7e4;
+}
+
+.ek-start-grid {
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 7px;
+  max-height: clamp(140px, 26dvh, 240px);
+  padding: 2px 3px 4px 2px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(231, 204, 138, 0.45) transparent;
+}
+
+.ek-start-grid::-webkit-scrollbar,
+.ek-server-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ek-start-grid::-webkit-scrollbar-thumb,
+.ek-server-list::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: rgba(231, 204, 138, 0.42);
+}
+
+.ek-country-card {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 9px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(231, 204, 138, 0.24);
+  background: linear-gradient(180deg, rgba(32, 52, 41, 0.92) 0%, rgba(20, 34, 27, 0.95) 100%);
+  color: #f6eedb;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+.ek-country-card:hover {
+  border-color: rgba(231, 204, 138, 0.72);
+  background: linear-gradient(180deg, rgba(38, 64, 50, 0.96) 0%, rgba(24, 42, 33, 0.98) 100%);
+}
+
+.ek-country-card.is-active {
+  border: 2px solid #e7cc8a;
+  padding: 7px 8px;
+  background: linear-gradient(180deg, rgba(44, 97, 70, 0.96) 0%, rgba(24, 56, 41, 0.98) 100%);
+  box-shadow: 0 0 0 2px rgba(231, 204, 138, 0.22), 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.ek-country-card.is-active::after {
+  content: '✓';
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #e7cc8a;
+  color: #14231b;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.ek-country-card .ek-option-flag {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(231, 204, 138, 0.7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  font-size: 19px;
+}
+
+.ek-country-card .ek-option-flag-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.ek-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.ek-country-card .ek-option-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #fff7e4;
+  overflow-wrap: anywhere;
+}
+
+.ek-country-info {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #b7c7ba;
+  overflow-wrap: anywhere;
+}
+
+/* Gewähltes Land + "Spiel starten" */
+.ek-start-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(231, 204, 138, 0.3);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ek-start-pick-text {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f1e2bd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ek-start-play {
+  width: 100%;
+  min-height: 48px;
+  border: 1.5px solid #e7cc8a;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #d8b25e 0%, #b98c33 100%);
+  color: #1c1608;
+  font: 900 16px inherit;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-start-play:active {
+  transform: translateY(1px);
+  background: linear-gradient(180deg, #cba650 0%, #a87e2d 100%);
+}
+
+.ek-start-play:focus-visible {
+  outline: 2px solid #fff4d9;
+  outline-offset: 2px;
+}
+
+/* Serverliste rechts */
+.ek-start-pane--server {
+  padding: 10px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(231, 204, 138, 0.22);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.ek-server-head {
+  font-size: 13px;
+  color: #e7cc8a;
+}
+
+.ek-server-picked {
+  font-size: 11px;
+  color: #f1e2bd;
+}
+
+.ek-server-hinweis {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: #a9bdae;
+}
+
+.ek-server-list {
+  gap: 6px;
+  max-height: clamp(110px, 22dvh, 180px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(231, 204, 138, 0.45) transparent;
+}
+
+.ek-server-row {
+  height: 54px;
+  gap: 7px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(231, 204, 138, 0.22);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ek-server-id {
+  min-width: 58px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f0cd7a;
+}
+
+.ek-server-meta {
+  font-size: 10.5px;
+  color: #b7c7ba;
+}
+
+.ek-server-players {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f6eedb;
+}
+
+.ek-server-green {
+  background: #5ad18a;
+  box-shadow: 0 0 6px rgba(90, 209, 138, 0.7);
+}
+
+.ek-server-beitreten {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1.5px solid rgba(231, 204, 138, 0.55);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2f6a4b 0%, #1c4432 100%);
+  color: #fff7e4;
+  font: 800 11.5px inherit;
+  cursor: pointer;
+}
+
+.ek-server-join {
+  gap: 6px;
+}
+
+.ek-server-join .ek-start-search {
+  min-width: 0;
+}
+
+.ek-server-join-btn {
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1.5px solid rgba(231, 204, 138, 0.6);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f6eedb;
+  font: 800 11.5px inherit;
+}
+
+.ek-server-create {
+  height: 46px;
+  border: 1.5px solid #e7cc8a;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2f6a4b 0%, #1c4432 100%);
+  color: #fff7e4;
+  font: 800 14px inherit;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+.ek-server-msg {
+  color: #ffb3bd;
+}
+
+.ek-server-msg.is-ok {
+  color: #9fe0b5;
+}
+
+.ek-start-foot {
+  gap: 6px;
+}
+
+.ek-start-foot .ek-btn--ghost {
+  min-height: 42px;
+  border: 1.5px solid rgba(231, 204, 138, 0.35);
+  border-radius: 12px;
+  background: transparent;
+  color: #e7dcc2;
+  font-size: 12.5px;
+}
+
+.ek-start-foot .ek-btn--ghost:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ek-start-download {
+  color: #e7cc8a;
+}
+
+.ek-start-card .ek-foot {
+  margin: 0;
+  font-size: 10.5px;
+  color: #8fa093;
+}
+
+.ek-save-hint {
+  color: #f1e2bd;
+}
+
+.ek-start-neu-frage {
+  border: 1.5px solid rgba(231, 204, 138, 0.45);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6eedb;
+}
+
+.ek-start-neu-frage .ek-teil-frage-text {
+  color: #f6eedb;
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .ek-start {
+    align-items: flex-start;
+    padding: calc(8px + var(--ek-safe-top)) 8px calc(8px + var(--ek-safe-bottom));
+  }
+
+  .ek-start-card {
+    width: 100%;
+    padding: 12px 10px 8px;
+    gap: 7px;
+    border-radius: 18px;
+  }
+
+  .ek-start-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    /* Platz fuer den Ton-Knopf oben rechts, damit nichts ueberlappt. */
+    padding-top: 36px;
+  }
+
+  .ek-start-brand {
+    align-items: center;
+    text-align: center;
+  }
+
+  .ek-start .ek-title {
+    text-align: center;
+    font-size: 30px;
+  }
+
+  .ek-start-tagline {
+    font-size: 11.5px;
+  }
+
+  .ek-start-actions {
+    width: 100%;
+  }
+
+  .ek-start-card .ek-btn {
+    min-height: 48px;
+    font-size: 14px;
+  }
+
+  .ek-start-search {
+    height: 40px;
+  }
+
+  .ek-difficulty--start {
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 4px 5px;
+  }
+
+  .ek-difficulty--start .ek-difficulty-title {
+    flex: 0 0 auto;
+    font-size: 8px;
+  }
+
+  .ek-difficulty--start .ek-difficulty-options {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .ek-difficulty--start .ek-diff-btn {
+    min-height: 38px;
+    padding: 2px 3px;
+    font-size: 10px;
+    line-height: 1.05;
+    white-space: normal;
+  }
+
+  .ek-start-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    max-height: clamp(110px, calc(100dvh - 648px), 320px);
+  }
+
+  .ek-country-card {
+    min-height: 56px;
+    gap: 6px;
+    padding: 7px;
+    border-radius: 12px;
+  }
+
+  .ek-country-card.is-active {
+    padding: 6px;
+  }
+
+  .ek-country-card .ek-option-flag {
+    width: 30px;
+    height: 30px;
+    font-size: 16px;
+  }
+
+  .ek-option-text {
+    padding-right: 8px;
+  }
+
+  .ek-country-card .ek-option-name {
+    font-size: 11.5px;
+  }
+
+  .ek-country-info {
+    font-size: 9px;
+  }
+
+  .ek-start-pick {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .ek-start-play {
+    min-height: 46px;
+    font-size: 15px;
+  }
+
+  .ek-server-list {
+    max-height: clamp(110px, calc(100dvh - 540px), 300px);
+  }
+
+  .ek-start-foot .ek-btn--ghost {
+    min-height: 40px;
+  }
+
+  .ek-start-card .ek-foot {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .ek-start-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ek-server-row {
+    gap: 5px;
+    padding: 0 6px;
+  }
+
+  .ek-server-id {
+    min-width: 52px;
+    font-size: 12px;
+  }
+
+  .ek-server-meta {
+    font-size: 10px;
+  }
+
+  .ek-server-join {
+    flex-wrap: wrap;
+  }
+
+  .ek-server-join .ek-start-search {
+    min-width: 120px;
+  }
+} 

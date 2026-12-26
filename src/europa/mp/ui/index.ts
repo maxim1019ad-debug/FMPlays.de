@@ -1439,18 +1439,8 @@ export function starteMehrspielerUi(): void {
     const openBtn = button('Mit Freunden spielen', 'ek-btn ek-btn--primary ek-mp-start-btn', 'ek-mp-open-btn');
     openBtn.id = 'ek-mp-open-btn';
     if (!konfig.bereit || !client) {
-      openBtn.disabled = true;
-      openBtn.setAttribute('aria-disabled', 'true');
-      const note = el('p', 'ek-save-hint ek-mp-start-note', 'ek-mp-konfig-hinweis');
-      note.setAttribute('role', 'status');
-      note.textContent = konfigMeldung ?? 'Mehrspieler ist gerade nicht verfügbar.';
-      const anchor = karte.querySelector('.ek-start-foot');
-      if (anchor && anchor.parentNode === karte) {
-        karte.insertBefore(openBtn, anchor);
-        karte.insertBefore(note, anchor);
-      } else {
-        karte.append(openBtn, note);
-      }
+      // v7.3: Kein grosser ausgegrauter Knopf mehr im Startmenue; der Hinweis
+      // "Mit Freunden kommt bald" steht direkt im Server-Bereich.
     } else {
       openBtn.addEventListener('click', () => steuerung.formularOeffnen());
       const anchor = karte.querySelector('.ek-start-foot');
