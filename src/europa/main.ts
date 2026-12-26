@@ -101,7 +101,6 @@ import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
 import {einsatzLage, einsatzTicks} from './game/einsatz';
 import {
-  TRUPP_FREMD_HINWEIS,
   truppAnzahl,
   truppEinheitWaehlen,
   truppQuelleWaehlen,
@@ -109,6 +108,7 @@ import {
   type TruppQuelle,
 } from './game/truppWahl';
 import {autoAngriffLage, setzeLandwegPruefer} from './game/autoAngriff';
+import {angriffVorschau, kriegsstrafeLage, stadtVerteidigung} from './game/kriegslage';
 import {
   MELDUNGEN_VERLAUF_ANZAHL,
   erstelleVerlauf,
@@ -1062,12 +1062,6 @@ function schliesseTruppWahl(): void {
   truppZielBanner = null;
 }
 
-function truppHinweisZeigen(): void {
-  panelMessage = {text: TRUPP_FREMD_HINWEIS, ok: false};
-  zeigeWalkMeldung(TRUPP_FREMD_HINWEIS, 3800);
-  zeigeToast(TRUPP_FREMD_HINWEIS, false);
-}
-
 /** Oeffnet das Truppenfenster fuer eine eigene Startstadt. */
 function oeffneTruppWahl(fromCityId: string): void {
   if (mode !== 'game' || !state || !humanNationId) return;
@@ -1391,11 +1385,10 @@ function truppWahlFuerTipp(trefferStadtId: string | null, landId: string | null,
     } else if (areAllied(state, nationId, feld.ownerId)) {
       quelleLand = feld.ownerId;
     } else {
-      truppHinweisZeigen();
+      // v7.6: Fremde Stadt/Land öffnet Stadtpanel bzw. Aktionsmenü (Krieg erklären/Angreifen) – kein Fehler-Toast.
       return false;
     }
   } else if (!quellLandErlaubt(quelleLand)) {
-    truppHinweisZeigen();
     return false;
   }
   const ergebnis = truppQuelleWaehlen(state, nationId, quelleLand, quelleStadt, eigeneTruppQuellen(), punkt);
@@ -2105,9 +2098,17 @@ function renderGamePanel(): void {
   trustValue.textContent = String(city.vertrauen);
   trustRow.append(trustLabel, trustBar, trustValue);
   stats.appendChild(trustRow);
-  addStatRow(stats, 'Verteidigung', `${city.defense} (+${summary.defenseBonusPct} %)`, 'ek-city-defense');
+  const vert = stadtVerteidigung(gameState, city.ownerId, city.id);
+  const verteidigungsBonus = vert ? vert.gesamtPct : summary.defenseBonusPct;
+  addStatRow(stats, 'Verteidigung', `${city.defense} (+${verteidigungsBonus} %)`, 'ek-city-defense');
   addStatRow(stats, 'Truppen', describeUnits(city.units), 'ek-city-units');
   panel.appendChild(stats);
+  if (vert) {
+    // v7.6: Sichtbar, wie stark die Stadt wirklich verteidigt wird (Einheiten + Bonus inkl. Forschung/Shop).
+    const vNote = el('p', 'ek-panel-note ek-panel-verteidigung', 'ek-city-verteidigung');
+    vNote.textContent = `${formatNumber(vert.staerke)} Verteidigungskraft · ${describeUnits(vert.einheiten)} · Bonus +${vert.gesamtPct} % (Heimvorteil/Stufe ${vert.basisPct} %${vert.techPct > 0 ? `, Forschung/Shop +${vert.techPct} %` : ''})`;
+    panel.appendChild(vNote);
+  }
 
   const battle = gameState.battles.find((entry) => entry.cityId === city.id);
   if (battle) {
@@ -2700,6 +2701,10 @@ function walkStadtInhalt(id: string, mitAngriff = true): WalkStadtInhalt {
   zeilen.push(`Einwohner: ${Math.round(einwohner).toLocaleString('de-DE')}`);
   if (mode === 'game' && state) {
     zeilen.push(gameCity ? `Truppen: ${truppenAnzahl(gameCity.units)}` : 'Nicht im Spiel');
+    if (gameCity && humanNationId) {
+      const vert = stadtVerteidigung(state, humanNationId, gameCity.id);
+      if (vert) zeilen.push(`Verteidigung: ${formatNumber(vert.staerke)} · +${vert.gesamtPct} % Bonus`);
+    }
   } else {
     zeilen.push(stadt?.capital ? 'Hauptstadt' : 'Stadt');
   }
@@ -3229,9 +3234,58 @@ function renderLandAktion(): void {
     }
   };
 
-  option('krieg', 'Krieg erklären (30 Macht)', info.krieg, () =>
-    befehl(kriegBefehl(landId), `Krieg gegen ${info.name} erklärt.`),
+  option(
+    'krieg',
+    'Krieg erklären (30 Macht)',
+    info.krieg,
+    () => befehl(kriegBefehl(landId), `Krieg gegen ${info.name} erklärt.`),
+    info.krieg.enabled ? 'ek-sheet-btn ek-sheet-btn--primary' : 'ek-sheet-btn',
   );
+  const strafe = kriegsstrafeLage(gameState, eigeneId, landId);
+  const strafeNote = el('p', 'ek-sheet-note ek-land-kriegsstrafe', 'ek-land-kriegsstrafe');
+  strafeNote.textContent = strafe.text;
+  landAktionBody.appendChild(strafeNote);
+
+  // v7.6: Angreifen direkt und klar im Aktionsmenue; ohne Krieg gesperrt mit Grund und Angriffschance.
+  const angriff = angriffAufLand(gameState, eigeneId, landId);
+  const imKrieg = info.status === 'war';
+  const vorschau = angriffVorschau(gameState, eigeneId, landId);
+  let angriffInfo: string | null = null;
+  if ('grund' in angriff) {
+    let grund = angriff.grund;
+    if (!imKrieg && !grund.includes('Krieg')) grund = `Kein Krieg mit ${info.name}. Zuerst Krieg erklären.`;
+    option('angriff', 'Angreifen', {enabled: false, reason: grund}, () => {});
+    if (vorschau) {
+      angriffInfo = `Möglicher Angriff nach Kriegserklärung: ${vorschau.fromName} gegen ${vorschau.toName} · Verhältnis ${vorschau.verhaeltnisText} (${formatNumber(vorschau.meineStaerke)} gegen ${formatNumber(vorschau.gegnerStaerke)} inkl. Verteidigungs-Bonus).`;
+    }
+  } else {
+    const vonName = gameState.cities[angriff.fromCityId]?.name ?? 'eigener Stadt';
+    const nachName = gameState.cities[angriff.toCityId]?.name ?? 'Zielstadt';
+    option(
+      'angriff',
+      `Angreifen: ${nachName} von ${vonName} (${angriff.ticks} ${angriff.ticks === 1 ? 'Tag' : 'Tage'})`,
+      {enabled: true, reason: null},
+      () => {
+        truppenModus = {fromCityId: angriff.fromCityId, auswahl: {...angriff.auswahl}};
+        schliesseLandAktion();
+        selectCity(angriff.fromCityId);
+      },
+      'ek-sheet-btn ek-sheet-btn--primary',
+    );
+    const stadtAngriff = angriffAufStadt(gameState, eigeneId, angriff.toCityId);
+    if (stadtAngriff.ok) {
+      const a = stadtAngriff.angriff;
+      angriffInfo = `Angriff: ${vonName} gegen ${nachName} · Verhältnis ${a.verhaeltnisText} (${formatNumber(a.meineStaerke)} gegen ${formatNumber(a.gegnerStaerke)} inkl. Verteidigungs-Bonus).`;
+    } else if (vorschau) {
+      angriffInfo = `Möglicher Angriff: ${vorschau.fromName} gegen ${vorschau.toName} · Verhältnis ${vorschau.verhaeltnisText} (${formatNumber(vorschau.meineStaerke)} gegen ${formatNumber(vorschau.gegnerStaerke)} inkl. Verteidigungs-Bonus).`;
+    }
+  }
+  if (angriffInfo) {
+    const angriffNote = el('p', 'ek-sheet-note ek-land-angriff-info', 'ek-land-angriff-info');
+    angriffNote.textContent = angriffInfo;
+    landAktionBody.appendChild(angriffNote);
+  }
+
   const pct = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Math.round(friedensRegler[landId] ?? 0)));
   option('frieden', `Frieden anbieten (${pct} %, 10 Macht)`, friedenMoeglichkeit(gameState, eigeneId, landId, pct), () =>
     befehl(friedensBefehl(landId, pct), `Frieden angeboten: ${pct} % Reparationen.`),
@@ -3272,26 +3326,6 @@ function renderLandAktion(): void {
       renderLandAktion();
     },
   );
-
-  // Angreifen: vorhandene Truppen-Zielwahl weiterbenutzen (nur wenn Truppen in Reichweite).
-  const angriff = angriffAufLand(gameState, eigeneId, landId);
-  if ('grund' in angriff) {
-    option('angriff', 'Angreifen', {enabled: false, reason: angriff.grund}, () => {});
-  } else {
-    const vonName = gameState.cities[angriff.fromCityId]?.name ?? 'eigener Stadt';
-    const nachName = gameState.cities[angriff.toCityId]?.name ?? 'Zielstadt';
-    option(
-      'angriff',
-      `Angreifen: ${nachName} von ${vonName} (${angriff.ticks} ${angriff.ticks === 1 ? 'Tag' : 'Tage'})`,
-      {enabled: true, reason: null},
-      () => {
-        truppenModus = {fromCityId: angriff.fromCityId, auswahl: {...angriff.auswahl}};
-        schliesseLandAktion();
-        selectCity(angriff.fromCityId);
-      },
-      'ek-sheet-btn ek-sheet-btn--primary',
-    );
-  }
 
   const mehr = el('button', 'ek-sheet-btn ek-sheet-btn--ghost', 'ek-land-mehr');
   mehr.type = 'button';
