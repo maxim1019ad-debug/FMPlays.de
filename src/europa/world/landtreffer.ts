@@ -7,7 +7,7 @@ import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
 import {weltZuLonLat} from './welt';
 
 /** Standard-Trefferradius am Handy (Pixel) um den Fingerspitzenpunkt. */
-export const LAND_TREFFER_RADIUS_TOUCH = 30;
+export const LAND_TREFFER_RADIUS_TOUCH = 44;
 /** Trefferradius mit der Maus (Pixel). */
 export const LAND_TREFFER_RADIUS_MAUS = 8;
 

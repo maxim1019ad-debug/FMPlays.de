@@ -56,6 +56,16 @@ export interface BewegungsZahl {
   z: number;
 }
 
+/** v9.0: Vorschau der Truppen-Linie, sobald ein Ziel gewaehlt ist (vor dem Losschicken). */
+export interface BewegungsVorschau {
+  von: BewegungsPunkt;
+  nach: BewegungsPunkt;
+  pfad?: readonly BewegungsPunkt[] | null;
+  anzahl: number;
+  einheit: UnitType;
+  farbe: string;
+}
+
 export interface BewegungsEbene {
   gruppe: THREE.Group;
   /** Zeichnet die uebergebenen Bewegungen neu (max. 120, neueste zuerst behalten). v6.5: mit Landwegen. */
@@ -64,6 +74,10 @@ export interface BewegungsEbene {
     staedte: Readonly<Record<string, BewegungsStadt>>,
     wege?: Readonly<Record<string, readonly BewegungsPunkt[] | null | undefined>>,
   ): void;
+  /** v9.0: Zeigt/entfernt die Vorschau-Linie (Start -> Ziel, Pfeil, Zielring, Menge) vor dem Losschicken. */
+  setzeVorschau(vorschau: BewegungsVorschau | null): void;
+  /** v9.0: Lage der Weg-Linien fuer Anzeige und Browser-Test. */
+  wegeLage(): {linienDreiecke: number; zielringe: number; vorschauAktiv: boolean};
   /** Anzahl der gerade gezeichneten Bewegungen. */
   anzahl(): number;
   /** Anzahl der Figuren, die gerade auf dem Brett marschieren (0 = alle als Farbklecks/Markierung). */
@@ -288,12 +302,170 @@ export function erstelleBewegungsEbene(
   const versatz = bewegungGruppenVersatz();
   const weltVektor = new THREE.Vector3();
   let strecken: BewegungsStrecke[] = [];
+  let vorschau: BewegungsVorschau | null = null;
   let gezeichnet = 0;
   let figurAnzahl = 0;
   let klecksAnzahl = 0;
   let markerAnzahl = 0;
+  let linienDreiecke = 0;
+  let zielringe = 0;
   let bild = 0;
   let aktiv = true;
+
+  // v9.0: Sichtbare Weg-Linien (breites helles Band + Farbband), Pfeil in Laufrichtung und Zielring.
+  const MAX_WEG_VERTEXE = (MAX_BEWEGUNGEN_3D + 1) * 900;
+  const linienPos = new Float32Array(MAX_WEG_VERTEXE * 3);
+  const linienCol = new Float32Array(MAX_WEG_VERTEXE * 3);
+  const linienGeo = new THREE.BufferGeometry();
+  linienGeo.setAttribute('position', new THREE.BufferAttribute(linienPos, 3));
+  linienGeo.setAttribute('color', new THREE.BufferAttribute(linienCol, 3));
+  linienGeo.setDrawRange(0, 0);
+  const linienMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -6,
+  });
+  const linienMesh = new THREE.Mesh(linienGeo, linienMat);
+  linienMesh.name = 'bewegungsWegLinien';
+  linienMesh.frustumCulled = false;
+  linienMesh.renderOrder = 4;
+  linienMesh.visible = true;
+  gruppe.add(linienMesh);
+  let linienVertex = 0;
+  let vorschauSprite: {sprite: THREE.Sprite; material: THREE.SpriteMaterial; key: string} | null = null;
+  const linienFarbe = new THREE.Color();
+  const WEISS = new THREE.Color('#fff8e8');
+  const GOLD = new THREE.Color('#ffe08a');
+  const setzeLinienFarbe = (c: THREE.Color): void => {
+    linienFarbe.copy(c);
+  };
+  const pushLinienVertex = (x: number, y: number, z: number, c: THREE.Color): void => {
+    if (linienVertex >= MAX_WEG_VERTEXE) return;
+    const i = linienVertex * 3;
+    linienPos[i] = x;
+    linienPos[i + 1] = y;
+    linienPos[i + 2] = z;
+    linienCol[i] = c.r;
+    linienCol[i + 1] = c.g;
+    linienCol[i + 2] = c.b;
+    linienVertex += 1;
+  };
+  const pushLinienDreieck = (
+    ax: number, az: number,
+    bx: number, bz: number,
+    cx: number, cz: number,
+    y: number,
+    c: THREE.Color,
+  ): void => {
+    pushLinienVertex(ax, y, az, c);
+    pushLinienVertex(bx, y, bz, c);
+    pushLinienVertex(cx, y, cz, c);
+  };
+  const wegPunkt = (p: BewegungsPunkt): {x: number; z: number} => lonLatZuWelt(p.lon, p.lat);
+  /** Malt ein Band entlang des Wegs (Breite in Metern) und einen Zielring. */
+  const zeichneWeg = (
+    von: BewegungsPunkt,
+    nach: BewegungsPunkt,
+    pfad: readonly BewegungsPunkt[] | null | undefined,
+    farbeWeg: THREE.Color,
+    fortschritt: number,
+    mitRing: boolean,
+  ): void => {
+    const schritte = 26;
+    const punkte: {x: number; z: number}[] = [];
+    for (let i = 0; i < schritte; i++) {
+      const q = punktAufWeg(von, nach, pfad, i / (schritte - 1));
+      punkte.push(wegPunkt(q));
+    }
+    // Breites helles Band als Umrandung, darueber das schmale Farbband.
+    for (const [breite, y, c] of [
+      [1.7, 0.085, WEISS],
+      [1.0, 0.1, farbeWeg],
+    ] as const) {
+      const halb = breite / 2;
+      for (let i = 0; i < punkte.length - 1; i++) {
+        const a = punkte[i];
+        const b = punkte[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 1e-4) continue;
+        const nx = (-dz / len) * halb;
+        const nz = (dx / len) * halb;
+        const a1x = a.x + nx, a1z = a.z + nz;
+        const a2x = a.x - nx, a2z = a.z - nz;
+        const b1x = b.x + nx, b1z = b.z + nz;
+        const b2x = b.x - nx, b2z = b.z - nz;
+        pushLinienDreieck(a1x, a1z, b1x, b1z, b2x, b2z, y, c);
+        pushLinienDreieck(a1x, a1z, b2x, b2z, a2x, a2z, y, c);
+      }
+    }
+    if (mitRing) {
+      // Zielmarkierung: heller Aussenring + Farbring am Ziel.
+      const ziel = wegPunkt(nach);
+      const segmente = 24;
+      const ring = (rInnen: number, rAussen: number, y: number, c: THREE.Color): void => {
+        for (let i = 0; i < segmente; i++) {
+          const a0 = (i / segmente) * Math.PI * 2;
+          const a1 = ((i + 1) / segmente) * Math.PI * 2;
+          const c0 = Math.cos(a0), s0 = Math.sin(a0);
+          const c1 = Math.cos(a1), s1 = Math.sin(a1);
+          const ix0 = ziel.x + c0 * rInnen, iz0 = ziel.z + s0 * rInnen;
+          const ix1 = ziel.x + c1 * rInnen, iz1 = ziel.z + s1 * rInnen;
+          const ox0 = ziel.x + c0 * rAussen, oz0 = ziel.z + s0 * rAussen;
+          const ox1 = ziel.x + c1 * rAussen, oz1 = ziel.z + s1 * rAussen;
+          pushLinienDreieck(ix0, iz0, ox0, oz0, ox1, oz1, y, c);
+          pushLinienDreieck(ix0, iz0, ox1, oz1, ix1, iz1, y, c);
+        }
+      };
+      ring(2.1, 2.8, 0.12, WEISS);
+      ring(1.25, 2.1, 0.13, farbeWeg);
+    }
+    // Pfeil an der aktuellen Position des Trupps in Laufrichtung.
+    const f = Math.max(0, Math.min(1, fortschritt));
+    const p0 = wegPunkt(punktAufWeg(von, nach, pfad, f));
+    const p1 = wegPunkt(punktAufWeg(von, nach, pfad, Math.min(1, f + 0.02)));
+    const pZurueck = f > 0.98 ? wegPunkt(punktAufWeg(von, nach, pfad, 0.96)) : null;
+    let dx = p1.x - p0.x;
+    let dz = p1.z - p0.z;
+    if (Math.hypot(dx, dz) < 0.05 && pZurueck) {
+      dx = p0.x - pZurueck.x;
+      dz = p0.z - pZurueck.z;
+    }
+    if (Math.hypot(dx, dz) < 0.05) {
+      const ziel = wegPunkt(nach);
+      dx = ziel.x - p0.x;
+      dz = ziel.z - p0.z;
+    }
+    const dlen = Math.hypot(dx, dz);
+    if (dlen > 1e-4) {
+      const ux = dx / dlen;
+      const uz = dz / dlen;
+      const px = -uz;
+      const pz = ux;
+      const spitzeX = p0.x + ux * 3.3;
+      const spitzeZ = p0.z + uz * 3.3;
+      const linksX = p0.x - ux * 1.1 + px * 1.95;
+      const linksZ = p0.z - uz * 1.1 + pz * 1.95;
+      const rechtsX = p0.x - ux * 1.1 - px * 1.95;
+      const rechtsZ = p0.z - uz * 1.1 - pz * 1.95;
+      // Heller Rand etwas groesser, dann Farbpfeil darueber.
+      const randSpitzeX = p0.x + ux * 4.05;
+      const randSpitzeZ = p0.z + uz * 4.05;
+      const randLinksX = p0.x - ux * 1.55 + px * 2.5;
+      const randLinksZ = p0.z - uz * 1.55 + pz * 2.5;
+      const randRechtsX = p0.x - ux * 1.55 - px * 2.5;
+      const randRechtsZ = p0.z - uz * 1.55 - pz * 2.5;
+      pushLinienDreieck(randSpitzeX, randSpitzeZ, randLinksX, randLinksZ, randRechtsX, randRechtsZ, 0.16, WEISS);
+      pushLinienDreieck(spitzeX, spitzeZ, linksX, linksZ, rechtsX, rechtsZ, 0.175, farbeWeg);
+    }
+    zielringe += 1;
+  };
 
   // v5.15/v5.16: Anzahl-Schilder (Sprites mit fester Bildschirmgroesse, zeigen Art und kompakte Zahl).
   const zahlTexturen = new Map<string, THREE.CanvasTexture>();
@@ -346,7 +518,7 @@ export function erstelleBewegungsEbene(
     const persp = kamera as THREE.PerspectiveCamera | undefined;
     const kameraPos = kamera?.position;
     const {w: breitePx, h: hoehePx} = bildGroesse();
-    const signH = Math.max(24, Math.min(44, Math.round(hoehePx * 0.042)));
+    const signH = Math.max(30, Math.min(52, Math.round(hoehePx * 0.055)));
     const signW = signH * BEWEGUNG_SCHILD_SEITEN;
     const tanFov = persp && Number.isFinite(persp.fov) && persp.fov > 0 ? Math.tan((persp.fov * Math.PI) / 360) : 1;
     const spriteScaleY = (signH * 2 * tanFov) / hoehePx;
@@ -357,6 +529,8 @@ export function erstelleBewegungsEbene(
     let ki = 0;
     let mi = 0;
     zahlAnzeigen = [];
+    linienVertex = 0;
+    zielringe = 0;
 
     type Kandidat = {strecke: BewegungsStrecke; art: UnitType; gemischt: boolean; p: {x: number; z: number}; zahlY: number; sichtX: number; sichtY: number; sichtbar: boolean; wichtig: number};
     const kandidaten: Kandidat[] = [];
@@ -366,6 +540,9 @@ export function erstelleBewegungsEbene(
       const pWeg = punktAufWeg(strecke.von, strecke.nach, strecke.pfad, f);
       const p = lonLatZuWelt(pWeg.lon, pWeg.lat);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+      // v9.0: Linie vom Start zum Ziel, Pfeil am Trupp und Zielring – nur für eigene Truppen,
+      // damit fremde Märsche die Karte nicht mit blauen Linien und Ringen zupflastern.
+      if (strecke.anzahl > 0 && strecke.eigen) zeichneWeg(strecke.von, strecke.nach, strecke.pfad, linienFarbe.set(figurenFarbe(strecke.farbe)), f, true);
       const art: UnitType = strecke.einheit ?? 'infantry';
       const gemischt = strecke.einheiten.length > 1;
       farbe.set(figurenFarbe(strecke.farbe));
@@ -427,6 +604,16 @@ export function erstelleBewegungsEbene(
       }
     }
 
+    // v9.0: Vorschau-Linie (Ziel gewaehlt, noch nicht losgeschickt).
+    if (vorschau && vorschau.anzahl > 0) {
+      zeichneWeg(vorschau.von, vorschau.nach, vorschau.pfad, linienFarbe.set(figurenFarbe(vorschau.farbe)), 0.85, true);
+    }
+    linienGeo.setDrawRange(0, linienVertex);
+    (linienGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (linienGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    linienMesh.visible = linienVertex > 0;
+    linienDreiecke = Math.floor(linienVertex / 3);
+
     // Schilder ueberlappungsfrei waehlen (eigene und grosse Trupps zuerst).
     const schildKandidaten: SchildKandidat[] = kandidaten
       .filter((k) => k.strecke.anzahl > 0)
@@ -467,6 +654,33 @@ export function erstelleBewegungsEbene(
     }
     // Nicht mehr benoetigte Schilder (hintere Indizes) ausblenden.
     for (let i = zi; i < zahlSprites.length; i++) zahlSprites[i].sprite.visible = false;
+
+    // v9.0: Mengenschild der Vorschau (Art + Anzahl) an der Vorschau-Linie.
+    if (vorschau && vorschau.anzahl > 0) {
+      if (!vorschauSprite) {
+        const material = new THREE.SpriteMaterial({transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false});
+        material.toneMapped = false;
+        const sprite = new THREE.Sprite(material);
+        sprite.name = 'bewegungsVorschauZahl';
+        sprite.renderOrder = 10;
+        sprite.center.set(0.5, 0);
+        gruppe.add(sprite);
+        vorschauSprite = {sprite, material, key: ''};
+      }
+      const key = `${vorschau.einheit}:${vorschau.anzahl}:0`;
+      if (vorschauSprite.key !== key) {
+        vorschauSprite.key = key;
+        vorschauSprite.material.map = holeZahlTextur(vorschau.anzahl, vorschau.einheit, false);
+        vorschauSprite.material.needsUpdate = true;
+      }
+      const mitteWeg = punktAufWeg(vorschau.von, vorschau.nach, vorschau.pfad, 0.55);
+      const mitte = lonLatZuWelt(mitteWeg.lon, mitteWeg.lat);
+      vorschauSprite.sprite.position.set(mitte.x, 1.1, mitte.z);
+      vorschauSprite.sprite.scale.set(spriteScaleX, spriteScaleY, 1);
+      vorschauSprite.sprite.visible = true;
+    } else if (vorschauSprite) {
+      vorschauSprite.sprite.visible = false;
+    }
 
     figurAnzahl = 0;
     for (const art of EINHEIT_ARTEN) {
@@ -511,7 +725,7 @@ export function erstelleBewegungsEbene(
     if (!aktiv) return;
     bild = requestAnimationFrame(schleife);
     const anteil = aktuellerAnteil();
-    if (!gruppe.visible || strecken.length === 0) return;
+    if (!gruppe.visible || (strecken.length === 0 && !vorschau)) return;
     schreibe(anteil);
   };
 
@@ -532,6 +746,22 @@ export function erstelleBewegungsEbene(
   return {
     gruppe,
     aktualisiere,
+    setzeVorschau(neu: BewegungsVorschau | null): void {
+      vorschau = neu
+        ? {
+            von: {...neu.von},
+            nach: {...neu.nach},
+            pfad: neu.pfad ? neu.pfad.map((p) => ({...p})) : null,
+            anzahl: Math.max(0, Math.round(neu.anzahl)),
+            einheit: neu.einheit,
+            farbe: neu.farbe,
+          }
+        : null;
+      schreibe(aktuellerAnteil());
+    },
+    wegeLage(): {linienDreiecke: number; zielringe: number; vorschauAktiv: boolean} {
+      return {linienDreiecke, zielringe, vorschauAktiv: Boolean(vorschau)};
+    },
     anzahl(): number {
       return gezeichnet;
     },
@@ -551,6 +781,14 @@ export function erstelleBewegungsEbene(
       for (const textur of zahlTexturen.values()) textur.dispose();
       zahlTexturen.clear();
       zahlSprites.length = 0;
+      if (vorschauSprite) {
+        gruppe.remove(vorschauSprite.sprite);
+        vorschauSprite.material.dispose();
+        vorschauSprite = null;
+      }
+      linienGeo.dispose();
+      linienMat.dispose();
+      gruppe.remove(linienMesh);
       for (const art of EINHEIT_ARTEN) {
         const eintrag = figurenMeshes.get(art);
         if (eintrag) gruppe.remove(eintrag.mesh, eintrag.rand);

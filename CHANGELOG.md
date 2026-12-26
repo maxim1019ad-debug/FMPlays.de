@@ -1,5 +1,18 @@
 # Changelog – FMPlays / Europa-Krone
 
+## Europa-Krone v9.0 – Spielgefühl repariert
+- **Spawnen:** Neues Spawn-Fenster `#ek-spawn` mit Einheiten-Karten, Menge als großer Zahl, `−`/`+`/„Alle“ und großem Knopf „Aufstellen: N Art“; erreichbar über HUD-Knopf „Truppen“, Stadtpanel und Menü. Kosten und Dauer werden gezeigt.
+- **Figur:** Modell schaut immer in Laufrichtung (`halter.rotation.y = 0`, Blick folgt der Bewegung, auch beim Drehen/Zurücklaufen); Armhaltung des Menschenmodells korrigiert.
+- **Höhe:** Figur steht direkt auf der Oberfläche (`standHoehe = standHoeheFuer`), kein Einsinken/Nachziehen; Berge und Hügel sind keine Physik-Blocker mehr, Häuser bleiben Hindernisse.
+- **Knöpfe:** Chat öffnet den Spielbericht, Rangliste die echte Rangliste, Fokus wechselt aus der Karte in die Laufansicht, Globus schaltet Karte/Laufen, Truppen öffnet das Spawn-Fenster; alle sichtbaren Knöpfe sind belegt.
+- **Truppen-Weg:** Ab Zielwahl sofort Vorschau-Pfeil mit Zielring; beim Marsch dicke Linie Start→Ziel (außen weiß, innen farbig), größerer Pfeil, Ring am Ziel und Mengenschild. Nur eigene Truppen zeigen Linien.
+- **Springen:** Sprungknopf aus dem Lauf-HUD entfernt (8 Seitenknöpfe + Menü, 4 links/4 rechts); `willSpringen()` bleibt aus Kompatibilitätsgründen `false`.
+- **Touch:** Karte 40 px um den Stadtpunkt plus Label-Rechteck, Stadt in der Laufansicht 38 px, Land 44 px, Tipp-Toleranz Touch 18 px (Maus 10 px).
+- **Handel:** Abschluss bringt +20 Gold sofort und weiter +10 Gold/Tag für 5 Tage; HUD-Badge „Handelsweg mit X: +10 Gold/Tag · noch N Tage“. Binnenwasser-Linien („blaue Linie“) werden nicht mehr gezeichnet, Seen/Fjorde bleiben.
+- **Bündnis:** Annehmen/Ablehnen, grüner Rand um verbündete Länder auf der Karte, KI-Verbündeter greift Spielerfeinde automatisch mit an, Bündnis sofort kündbar (ohne 60-Tage-Wartezustand).
+- **Vorbild:** Abgleich mit Control Europe (Spawn Army mit Einheit + Menge, Zielpfeil, direkte Städteauswahl, Allianzfarbe/-eintritt) dokumentiert in `docs/europa-test/v9.0-spieltest.md`, inklusive Knopf→Funktion-Liste.
+- Version v9.0 in Anzeige, `package.json`, `package-lock.json` und hier.
+
 ## Europa-Krone v8.2 – Handy-Bedienung
 - Stadttreffer: Mit dem Finger gilt in der Karte wieder ein größerer Trefferbereich (24 px um den Stadtpunkt, nächste Stadt). Mit der Maus bleibt der kleine Treffer (8 px), damit freie Fläche weiter das Land-Menü öffnet.
 - Startmenü: Die Karte passt in jede Höhe (auch Handy quer und kleine Laptop-Bildschirme). Länderliste und Server-Bereich scrollen innen; die Starten-Leiste unten bleibt sichtbar (klebend).

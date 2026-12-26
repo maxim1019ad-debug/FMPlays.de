@@ -19,6 +19,7 @@ import {
   PP_COST_OFFER_ALLIANCE,
   TRADE_DURATION_TICKS,
   TRADE_GOLD_PER_DAY,
+  TRADE_SIGNING_GOLD,
   TRUCE_TICKS,
 } from './balance';
 import {nationIncome} from './economy';
@@ -66,9 +67,16 @@ test('v7.8: Handelsangebot annehmen bringt 5 Tage lang +10 Gold pro Tag und laeu
   const rel = getRelation(state, 'DE', 'FR');
   assert.ok(rel.tradeOffer);
   assert.equal(rel.tradeOffer?.goldPerDay, TRADE_GOLD_PER_DAY);
+  // v9.0: Der Abschluss zahlt sofort Gold an beide Seiten aus (sichtbarer Effekt).
+  const deVorher = state.nations.DE.money;
+  const frVorher = state.nations.FR.money;
   assert.equal(respondTrade(state, 'FR', 'DE', true).ok, true);
+  assert.equal(state.nations.DE.money, deVorher + TRADE_SIGNING_GOLD);
+  assert.equal(state.nations.FR.money, frVorher + TRADE_SIGNING_GOLD);
+  assert.equal(TRADE_SIGNING_GOLD, 20);
   assert.ok(rel.tradeDeal);
   assert.equal(rel.tradeDeal?.endsTick, 5 + TRADE_DURATION_TICKS);
+  assert.ok(state.events.some((event) => event.text.includes('Gold sofort')));
   const ohne = createTestGame();
   const basis = nationIncome(ohne, 'DE');
   assert.equal(nationIncome(state, 'DE'), basis + TRADE_GOLD_PER_DAY);

@@ -1,15 +1,15 @@
 // HUD für den 3D-Lauf-Modus von "Europa-Krone" (v7.2, Vorbild-Optik):
 // Oben eine Leiste mit Flagge + Landesname, Geld, Mannstärke, Politischer Macht (Säule) und Datum.
 // Links 4 runde Knöpfe mit Beschriftung (Shop, Globus, Pokal, Zahnrad), dazu XP und Server-ID.
-// Rechts 3 runde Knöpfe (Parlament, Support, Technik). Dazu der Sprungknopf (eingabe.ts)
-// und der Menü-Knopf oben rechts. Unten ein News-Ticker (28 bis 34 px hoch).
+// Rechts 4 runde Knöpfe (Truppen, Parlament, Support, Technik). Dazu der Menü-Knopf oben
+// rechts. v9.0: kein Sprungknopf mehr. Unten ein News-Ticker (28 bis 34 px hoch).
 // Die alten Bereiche (Stadt, Militär, Wirtschaft, Weltlage, Diplomatie, Folgen,
 // Einstellungen, Pause, Karte / Zu Fuss, Schulterblick) liegen im aufklappbaren Menü.
 import {GRAFIK_NAMEN, type GrafikStufe} from './grafik';
 import {getFlag, getFlagEmoji, hasFlagSvg} from '../data/flags';
 
-/** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 7 Seitenknöpfe + Sprung + Menü. */
-export const WALK_HUD_KNOPFBAR = 8;
+/** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 8 Seitenknöpfe (4 links, 4 rechts) + Menü. */
+export const WALK_HUD_KNOPFBAR = 9;
 /** Höchstzahl der HUD-Elemente im Lauf-Modus (Joystick, Wischfläche, Leiste, Ticker, Knöpfe). */
 export const WALK_HUD_ELEMENTE = 8;
 
@@ -29,7 +29,8 @@ export type WalkMenueZiel =
   | 'pokal'
   | 'parlament'
   | 'support'
-  | 'technik';
+  | 'technik'
+  | 'truppen';
 
 export interface WalkHudOptionen {
   container: HTMLElement;
@@ -127,6 +128,7 @@ const SEITEN_ICONS: Record<string, string> = {
   zahnrad: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
   einstellungen: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
   parlament: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5z M5 10v8M9.5 10v8M14.5 10v8M19 10v8 M3 20h18"/></svg>',
+  truppen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.2-2.8 7.6-7 9-4.2-1.4-7-4.8-7-9V6z M12 8v6M9 11h6"/></svg>',
   support: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13a7 7 0 0 1 14 0v2a2 2 0 0 1-2 2h-1v-5h3 M5 13v2a2 2 0 0 0 2 2h1v-5H5 M12 21h1a3 3 0 0 0 3-3"/></svg>',
   technik: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
 };
@@ -139,8 +141,9 @@ const LINKE_KNOEPFE: readonly KnopfEintrag[] = [
   {ziel: 'einstellungen', text: 'Zahnrad', titel: 'Einstellungen öffnen', testId: 'ek-walk-einstellungen'},
 ];
 
-/** Rechte Seitenknöpfe (über dem Sprungknopf): Parlament, Support, Technik (Blitz). */
+/** Rechte Seitenknöpfe (untereinander): Truppen, Parlament, Support, Technik (Blitz). */
 const RECHTE_KNOEPFE: readonly KnopfEintrag[] = [
+  {ziel: 'truppen', text: 'Truppen', titel: 'Truppen aufstellen', testId: 'ek-walk-truppen'},
   {ziel: 'parlament', text: 'Parlament', titel: 'Parlament (Diplomatie) öffnen', testId: 'ek-walk-parlament'},
   {ziel: 'support', text: 'Support', titel: 'Support und Hilfe öffnen', testId: 'ek-walk-support'},
   {ziel: 'technik', text: 'Technik', titel: 'Technik (Forschung) öffnen', testId: 'ek-walk-technik'},
@@ -521,7 +524,8 @@ export function erstelleWalkStadtPanel(opt: {
   const el = document.createElement('div');
   el.className = 'ekw-stadt';
   el.dataset.ekUi = 'walk-stadt';
-  el.dataset.testid = 'ek-walk-stadt';
+  // v9.0: eigener Test-ID (der Menüeintrag "Stadt" heißt ek-walk-stadt).
+  el.dataset.testid = 'ek-walk-stadtpanel';
   el.hidden = true;
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Stadt');

@@ -15,6 +15,7 @@ import {
   TRADE_COOLDOWN_TICKS,
   TRADE_DURATION_TICKS,
   TRADE_GOLD_PER_DAY,
+  TRADE_SIGNING_GOLD,
   TRADE_OFFER_EXPIRE_TICKS,
   type AiStaerke,
   ALLIANCE_BETRAYAL_WAR_TICKS,
@@ -588,7 +589,7 @@ export function offerTrade(state: GameState, nationId: string, targetNationId: s
   pushEvent(
     state,
     'economy',
-    `${nation.name} bietet ${target.name} ein Handelsabkommen an: +${TRADE_GOLD_PER_DAY} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
+    `${nation.name} bietet ${target.name} ein Handelsabkommen an: +${TRADE_SIGNING_GOLD} Gold sofort und +${TRADE_GOLD_PER_DAY} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
     {actorId: nationId, targetId: targetNationId, wichtigkeit: 'mittel'},
   );
   return {ok: true};
@@ -633,11 +634,14 @@ export function respondTrade(state: GameState, nationId: string, fromNationId: s
     createdTick: state.tick,
     endsTick: state.tick + TRADE_DURATION_TICKS,
   };
+  // v9.0: Der Handel wirkt sofort – beide Seiten bekommen das Handelsgold für den ersten Tag gutgeschrieben.
+  from.money += TRADE_SIGNING_GOLD;
+  nation.money += TRADE_SIGNING_GOLD;
   relation.tradeCooldownUntilTick = state.tick + TRADE_COOLDOWN_TICKS;
   pushEvent(
     state,
     'economy',
-    `${from.name} und ${nation.name} schließen ein Handelsabkommen: +${offer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
+    `${from.name} und ${nation.name} schließen ein Handelsabkommen: +${TRADE_SIGNING_GOLD} Gold sofort und +${offer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
     {actorId: fromNationId, targetId: nationId, wichtigkeit: 'hoch'},
   );
   return {ok: true};
@@ -714,11 +718,18 @@ export function breakAlliance(state: GameState, nationId: string, targetNationId
     return {ok: false, reason: `Nicht genug politische Macht (${PP_COST_BREAK_ALLIANCE} nötig).`};
   }
   nation.politicalPower -= PP_COST_BREAK_ALLIANCE;
-  relation.betrayal = {
-    byNationId: nationId,
-    startedTick: state.tick,
-    endsTick: state.tick + ALLIANCE_BREAK_PREP_TICKS,
-  };
+  // v9.0: Bündnis kündigen wirkt sofort und sichtbar: Bündnis endet, Verbündeter hilft nicht mehr,
+  // Handel mit ihm endet, Vertrauen und Ruf sinken. Kein 60-Tage-Wartezustand mehr.
+  relation.status = 'peace';
+  relation.sinceTick = state.tick;
+  relation.warStartTick = null;
+  relation.betrayal = null;
+  relation.allianceOffer = null;
+  relation.truceUntilTick = 0;
+  relation.helpRequestedBy = null;
+  relation.helpRequestedUntilTick = 0;
+  relation.tradeOffer = null;
+  relation.tradeDeal = null;
   addTrust(relation, TRUST_ON_BREAK_ALLIANCE);
   changeReputation(state, nationId, REPUTATION_ON_BREAK_ALLIANCE);
   // Strafe: alle anderen Nationen misstrauen dem Bündnisbrecher.
@@ -734,7 +745,7 @@ export function breakAlliance(state: GameState, nationId: string, targetNationId
   pushEvent(
     state,
     'betrayal',
-    `${nation.name} bereitet den Bruch des Bündnisses mit ${target.name} vor (${ALLIANCE_BREAK_PREP_TICKS} Ticks).`,
+    `${nation.name} kündigt das Bündnis mit ${target.name} mit sofortiger Wirkung.`,
     {actorId: nationId, targetId: targetNationId},
   );
   return {ok: true};
@@ -951,6 +962,7 @@ export function stepDiplomacy(state: GameState): void {
       const betrayer = relation.betrayal.byNationId;
       relation.betrayal = null;
       if (relation.status === 'allied') {
+        // Nur noch für alte Spielstände mit laufendem Bündnisbruch: Der Bruch wird jetzt sofort vollzogen.
         const target = otherNation(relation, betrayer);
         const betrayerNation = state.nations[betrayer];
         const targetNation = state.nations[target];

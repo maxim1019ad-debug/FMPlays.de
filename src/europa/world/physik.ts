@@ -179,8 +179,6 @@ export class CharakterPhysik {
     const neu = beschleunigeGeschwindigkeit(this.geschwindigkeit, {x: vxZiel, z: vzZiel}, dtS, luftFaktor);
     this.geschwindigkeit.x = neu.x;
     this.geschwindigkeit.z = neu.z;
-    const tempo = Math.hypot(neu.x, neu.z);
-    if (tempo > 0.4) this.blickYaw = Math.atan2(neu.x, neu.z);
 
     if (springen && this.stehend) {
       this.vy = sprungGeschwindigkeit();
@@ -221,6 +219,14 @@ export class CharakterPhysik {
     }
     if (amBoden && this.vy < 0) this.vy = 0;
     this.stehend = amBoden;
+
+    // v9.0: Blickrichtung folgt der tatsächlich gelaufenen Strecke (auch wenn die Küste bremst).
+    // So schaut die Figur immer dorthin, wohin sie sich bewegt – vorwärts wie rückwärts.
+    const gelaufenX = nx - vorX;
+    const gelaufenZ = nz - vorZ;
+    if (Math.hypot(gelaufenX, gelaufenZ) > 0.0008) {
+      this.blickYaw = Math.atan2(gelaufenX, gelaufenZ);
+    }
 
     // Füße sauber auf den Boden setzen (der Controller lässt nach dem Landen einen kleinen Spalt).
     // Nur kleine Korrekturen: ein Autostep hebt die Figur an, das darf nicht zurückgezogen werden.

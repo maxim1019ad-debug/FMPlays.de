@@ -269,13 +269,19 @@ export interface GewaesserNetz {
  * Baut EIN Netz für alle Flüsse, Seen und Fjorde (Wasserflächen bei GEWAESSER_Y).
  * Flüsse werden mit `istLand` auf Landstücke begrenzt; Seen und Fjorde liegen fest.
  */
-export function baueGewaesserNetz(istLand?: (x: number, z: number) => boolean): GewaesserNetz {
+export function baueGewaesserNetz(
+  istLand?: (x: number, z: number) => boolean,
+  optionen: {ohneFluesse?: boolean} = {},
+): GewaesserNetz {
   const ziel = {pos: [] as number[], uv: [] as number[], idx: [] as number[]};
   let fluesse = 0;
   let seen = 0;
   let fjorde = 0;
 
+  // v9.0: Flusslinien werden nicht mehr gezeichnet – sie wirkten auf der Karte wie
+  // eine blaue Handelslinie. Flüsse bleiben für Landwege (Flussnähe) erhalten, Seen und Fjorde bleiben sichtbar.
   for (const fluss of KARTEN_FLUESSE) {
+    if (optionen.ohneFluesse) break;
     const roh = glaetteLinie(lonLatPunkte(fluss.punkte), 1.5);
     const runs = istLand ? nurAufLand(roh, istLand) : [roh];
     let gezeichnet = false;

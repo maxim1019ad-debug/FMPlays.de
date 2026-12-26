@@ -30,7 +30,17 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {EROBERT_RAND_FARBE, baueErobertRaender, baueGleichfarbenGrenzen, baueBrett, setzeLandFarben as setzeBrettFarben, type BrettLand} from './brett';
+import {
+  EROBERT_RAND_FARBE,
+  VERBUENDET_RAND_FARBE,
+  VERBUENDET_RAND_M,
+  VERBUENDET_RAND_Y,
+  baueErobertRaender,
+  baueGleichfarbenGrenzen,
+  baueBrett,
+  setzeLandFarben as setzeBrettFarben,
+  type BrettLand,
+} from './brett';
 import {gleichfarbigeNachbarn} from './landFarben';
 import {type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
@@ -139,6 +149,10 @@ export interface Laufwelt {
   figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number};
   /** v5.16: Landfarben nach Besitz setzen (Erobererfarbe mit Muster/Rand) oder null fuer Kartenfarben. */
   setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void;
+  /** v9.0: Verbündete Länder bekommen einen kräftig grünen Rand auf der Karte. */
+  setzeVerbuendete(ids: readonly string[]): void;
+  /** v9.0: Aktuell markierte verbündete Länder (für Prüfung und Doku). */
+  verbuendete(): string[];
   /** v5.16/v7.5: Aktuelle Landfarben, Erobert-Kennzeichen und Besitzer auf dem Brett. */
   landFarben(): {id: string; farbe: string; erobert: boolean; besitzer?: string | null}[];
   /**
@@ -1034,6 +1048,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   erobertGrenzenMesh.visible = false;
   erobertGrenzenMesh.userData.keinSchatten = true;
   plattformGruppe.add(erobertGrenzenMesh);
+  // v9.0: Grüner Rand um verbündete Länder – so ist ein Bündnis auf der Karte sofort sichtbar.
+  const verbuendetMaterial = new THREE.MeshBasicMaterial({color: VERBUENDET_RAND_FARBE, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, depthWrite: false});
+  plattformMaterialien.push(verbuendetMaterial);
+  let verbuendetGrenzen = new THREE.BufferGeometry();
+  const verbuendetGrenzenMesh = new THREE.Mesh(verbuendetGrenzen, verbuendetMaterial);
+  verbuendetGrenzenMesh.name = 'verbuendetRaender';
+  verbuendetGrenzenMesh.renderOrder = 5;
+  verbuendetGrenzenMesh.visible = false;
+  verbuendetGrenzenMesh.userData.keinSchatten = true;
+  plattformGruppe.add(verbuendetGrenzenMesh);
   // v7.5: Helle, gestrichelte Trennlinie zwischen gleichfarbigen Nachbarn.
   const gleichfarbenMaterial = new THREE.MeshBasicMaterial({color: EROBERT_RAND_FARBE, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false, side: THREE.DoubleSide});
   plattformMaterialien.push(gleichfarbenMaterial);
@@ -1129,7 +1153,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   let landwegNetz: LandwegNetz | null = null;
 
   // v5.14: Flüsse, Seen und Fjorde nutzen dasselbe prozedurale Wasser (ohne Schaumkante).
-  const gewaesser = baueGewaesserNetz(landPruefer);
+  // v9.0: ohne Flusslinien (sie sahen wie blaue Handelslinien aus); Seen und Fjorde bleiben.
+  const gewaesser = baueGewaesserNetz(landPruefer, {ohneFluesse: true});
   const gewaesserMat = erstelleWasserMaterial({
     abstand: abstandsTextur,
     kuesteAktiv: false,
@@ -1156,12 +1181,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     z: p.z,
     r: p.radius * (p.art === 'berg' ? 0.78 : 0.62),
     h: p.hoehe,
-  }));
-  const reliefPhysik = relief.punkte.map((p) => ({
-    x: p.x,
-    z: p.z,
-    r: p.radius * (p.art === 'berg' ? 0.5 : 0.42),
-    h: p.hoehe * (p.art === 'berg' ? 0.75 : 0.9),
   }));
   // v7.1: eine gemeinsame Höhenfunktion terrainY für alle Requisiten (Bäume, Namen, Städte, Figur).
   const bodenHoehe = (x: number, z: number): number => terrainY(x, z, relief.punkte);
@@ -1211,7 +1230,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Rapier-Charakter-Controller ------------------------------------------
   const physik = new CharakterPhysik({
-    hindernisse: reliefPhysik,
+    // v9.0: Berge und Hügel sind keine unsichtbaren Blocker mehr – die Figur läuft über die
+    // Oberfläche (Höhe folgt terrainY), bleibt also an Hängen nicht mehr stecken. Häuser blocken weiter.
+    hindernisse: [],
     // v8.0: Die Figur darf über Wasser laufen; nur der äußere Kartenrand blockt.
     istErlaubt: (x, z) => istAufKartenFlaeche(x, z, 1),
     start: {x: startFrei.x, y: 0, z: startFrei.z},
@@ -1628,16 +1649,15 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       wolken.mesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Bewegung relativ zur Kamera über den Rapier-Charakter-Controller.
+    // Bewegung relativ zur Kamera über den Rapier-Charakter-Controller (v9.0: kein Springen mehr).
     const eingabeWert: EingabeVektor = eingabe.liesBewegung();
-    const springen = eingabe.willSpringen();
-    const schritt = physik.schritt(eingabeWert, kameraZustand.yaw, dt, springen);
-    // Sanft auf die Wasserfläche absinken bzw. aufs Land steigen (v5.5).
-    standHoehe += (standHoeheFuer(schritt.x, schritt.z) - standHoehe) * Math.min(1, dt * 14);
+    const schritt = physik.schritt(eingabeWert, kameraZustand.yaw, dt, false);
+    // v9.0: Höhe exakt auf die Oberfläche setzen (Land oder Wasser) – kein Nachziehen, kein Einsinken.
+    standHoehe = standHoeheFuer(schritt.x, schritt.z);
     setzeFigurPosition();
 
-    // Figur: Lauf-Animation und Blickrichtung (dreht mit 10 rad/s).
-    const laeuft = schritt.strecke > 0.0004 || physik.tempo() > 0.25;
+    // Figur: Lauf-Animation und Blickrichtung folgen der tatsächlichen Bewegung.
+    const laeuft = schritt.strecke > 0.0008;
     avatar.aktualisiere(dt, laeuft, schritt.amBoden, laeuft ? physik.blick() : null);
 
     // Sonne folgt der Figur, damit der Schatten scharf bleibt.
@@ -1700,6 +1720,31 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // gestrichelte Trennlinie zwischen gleichfarbigen Nachbarn).
   let erobertSignatur = '';
   let gleichfarbenSignatur = '';
+  let verbuendetSignatur = '';
+  let verbuendetJetzt: string[] = [];
+  const wendeVerbuendeteAn = (ids: readonly string[]): void => {
+    const bekannt = new Set(EUROPA_MAP.countries.map((l) => l.id));
+    const sauber: string[] = [];
+    const menge = new Set<string>();
+    for (const roh of ids) {
+      const id = normalisiereLandId(roh);
+      const treffer = bekannt.has(id) ? id : [...bekannt].find((k) => k.toLowerCase() === roh.toLowerCase());
+      if (treffer && !menge.has(treffer)) {
+        menge.add(treffer);
+        sauber.push(treffer);
+      }
+    }
+    sauber.sort();
+    const sig = sauber.join(',');
+    verbuendetJetzt = sauber;
+    if (sig === verbuendetSignatur) return;
+    verbuendetSignatur = sig;
+    const alt = verbuendetGrenzen;
+    verbuendetGrenzen = baueErobertRaender(brettFlaechen, menge, VERBUENDET_RAND_M, VERBUENDET_RAND_Y);
+    verbuendetGrenzenMesh.geometry = verbuendetGrenzen;
+    verbuendetGrenzenMesh.visible = menge.size > 0;
+    alt.dispose();
+  };
   let landFarbenJetzt: {id: string; farbe: string; erobert: boolean; besitzer: string | null}[] = [];
   const wendeLandFarbenAn = (besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void => {
     const farben: Record<string, {farbe: string; erobert: boolean; besitzer?: string | null}> = {};
@@ -1756,6 +1801,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       physik.entferne();
       for (const g of plattformGeos) g.dispose();
       erobertGrenzen.dispose();
+      verbuendetGrenzen.dispose();
       gleichfarbenGrenzen.dispose();
       for (const m of plattformMaterialien) m.dispose();
       landnamen?.entsorgen();
@@ -1797,6 +1843,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
     setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean; besitzer?: string | null}>> | null): void {
       wendeLandFarbenAn(besitz);
+    },
+
+    setzeVerbuendete(ids: readonly string[]): void {
+      wendeVerbuendeteAn(ids);
+    },
+
+    verbuendete(): string[] {
+      return [...verbuendetJetzt];
     },
 
     landFarben(): {id: string; farbe: string; erobert: boolean; besitzer?: string | null}[] {
@@ -1861,7 +1915,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
     setzeHindernisse(hindernisse: readonly KameraHindernis[]): void {
       hausHindernisse = Array.isArray(hindernisse) ? hindernisse : [];
-      physik.setzeHindernisse([...reliefPhysik, ...hausHindernisse]);
+      physik.setzeHindernisse(hausHindernisse);
       // Steckt die Figur in einem neuen Hindernis (z. B. Haus direkt am Start), nach außen schieben.
       const p = physik.position();
       for (const h of hausHindernisse) {

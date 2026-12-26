@@ -23,10 +23,14 @@ export const BRETT_GRENZE_Y = 0.06;
 /** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */
 export const KUESTE_BREITE_M = 0;
 export const KUESTE_Y = 0;
-/** v5.16: Erobertes Land bekommt einen hellen Rand um den Umriss (Breite, Hoehe, Farbe). */
+/** v5.16: Heller Rand um eroberte Gebiete (Breite, Hoehe, Farbe). */
 export const EROBERT_RAND_M = 0.5;
 export const EROBERT_RAND_Y = 0.052;
 export const EROBERT_RAND_FARBE = '#fff6dc';
+/** v9.0: Kraeftig gruener Rand um verbuendete Laender (auf der Karte sofort erkennbar). */
+export const VERBUENDET_RAND_FARBE = '#4dff96';
+export const VERBUENDET_RAND_M = 0.9;
+export const VERBUENDET_RAND_Y = 0.056;
 /** v5.16: Dunkler Streifen-Faktor im Muster eroberter Gebiete (0,74 = 26 % dunkler). */
 export const EROBERT_STREIFEN_FAKTOR = 0.74;
 /** v7.5: Helle, gestrichelte Trennlinie zwischen gleichfarbigen Nachbarlaendern. */
@@ -366,12 +370,17 @@ export function setzeLandFarben(
 }
 
 /** v5.16: Heller Rand um eroberte Gebiete (breites Band entlang der Umrisse der uebergebenen Laender). */
-export function baueErobertRaender(flaechen: readonly BrettLand[], erobertIds: ReadonlySet<string>): THREE.BufferGeometry {
+export function baueErobertRaender(
+  flaechen: readonly BrettLand[],
+  erobertIds: ReadonlySet<string>,
+  breiteM: number = EROBERT_RAND_M,
+  y: number = EROBERT_RAND_Y,
+): THREE.BufferGeometry {
   const baender: THREE.BufferGeometry[] = [];
   for (const land of flaechen) {
     if (!erobertIds.has(land.id)) continue;
     for (const ring of land.ringe) {
-      if (ring.length >= 3) baender.push(baueBand(ring, EROBERT_RAND_M, EROBERT_RAND_Y));
+      if (ring.length >= 3) baender.push(baueBand(ring, breiteM, y));
     }
   }
   const geo = verschmelzeBaender(baender);

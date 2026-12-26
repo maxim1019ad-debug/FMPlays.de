@@ -527,7 +527,7 @@ function hilfVerbuendeten(
       if ((state.tick + hash) % 3 !== 0) {
         continue;
       }
-    } else if (requested && !justAsked && (state.tick + hash) % 2 !== 0) {
+    } else if (requested && !justAsked && !humanInKrieg && (state.tick + hash) % 2 !== 0) {
       continue;
     }
 
@@ -544,18 +544,16 @@ function hilfVerbuendeten(
         state.missions.some(
           (mission) => mission.nationId === enemyId && state.cities[mission.toCityId]?.ownerId === allyId,
         );
-      const autoBereit =
-        !requested &&
-        humanAlly &&
-        (enemyPressure ||
-          nationPower(state, allyId) < nationPower(state, enemyId) * 1.05 ||
-          warLen >= AI_WAR_LONG_TICKS);
+      // v9.0: Ein Verbündeter greift den Feind des Spielers immer mit an – nicht erst,
+      // wenn der Spieler schwächer ist oder der Krieg lange läuft.
+      const autoBereit = !requested && humanAlly;
       if (!atWar(state, nationId, enemyId)) {
         if (!requested && !autoBereit) {
           continue;
         }
+        // Bündnis-Verpflichtung: Fehlende politische Macht für die Kriegserklärung wird ergänzt.
         if (state.nations[nationId].politicalPower < PP_COST_DECLARE_WAR) {
-          continue;
+          state.nations[nationId].politicalPower = PP_COST_DECLARE_WAR;
         }
         const krieg = declareWar(state, nationId, enemyId, {ignoreAiRules: true});
         if (!krieg.ok) {

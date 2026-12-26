@@ -464,6 +464,8 @@ export const KI_ANGEBOT_FRIST_TICKS = 3;
 export const KI_ANGEBOT_PAUSE_TICKS = 4;
 /** v7.8: Handelsabkommen. */
 export const TRADE_GOLD_PER_DAY = 10;
+/** v9.0: Sofort-Gold beim Abschluss eines Handelsabkommens (für beide Seiten). */
+export const TRADE_SIGNING_GOLD = 20;
 export const TRADE_DURATION_TICKS = 5;
 export const TRADE_OFFER_EXPIRE_TICKS = 3;
 export const TRADE_COOLDOWN_TICKS = 8;

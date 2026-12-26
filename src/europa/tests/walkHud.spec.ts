@@ -10,20 +10,16 @@ import {
   walkServerId,
   walkStadtPanelPosition,
 } from '../world/walkHud';
-import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, SPRUNG_GROESSE, SPRUNG_TREFFERZONE} from '../world/eingabe';
+import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE} from '../world/eingabe';
 
 const rootDir = path.resolve(__dirname, '../../..');
 
 describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
-  it('hat höchstens 8 Elemente, 8 Knöpfe: 7 Seitenknöpfe + Sprung + Menü', () => {
+  it('hat höchstens 8 Elemente, 9 Knöpfe: 8 Seitenknöpfe + Menü (v9.0 ohne Sprungknopf)', () => {
     expect(WALK_HUD_ELEMENTE).toBe(8);
-    expect(WALK_HUD_KNOPFBAR).toBe(8);
+    expect(WALK_HUD_KNOPFBAR).toBe(9);
     expect(JOYSTICK_RADIUS).toBe(60);
     expect(JOYSTICK_TOTZONE).toBeCloseTo(0.12, 6);
-    expect(SPRUNG_GROESSE).toBeGreaterThanOrEqual(64);
-    expect(SPRUNG_GROESSE).toBeLessThanOrEqual(72);
-    expect(SPRUNG_TREFFERZONE).toBeGreaterThanOrEqual(88);
-    expect(SPRUNG_TREFFERZONE).toBeLessThanOrEqual(130);
   });
 
   it('Infozeile ist kurz und einzeilig', () => {
@@ -40,7 +36,7 @@ describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
       expect(quelle).toContain(`'${text}'`);
     }
     // v7.2: neue runde Knöpfe mit Beschriftung wie im Vorbild.
-    for (const text of ['Shop', 'Globus', 'Pokal', 'Zahnrad', 'Parlament', 'Support', 'Technik']) {
+    for (const text of ['Shop', 'Globus', 'Pokal', 'Zahnrad', 'Truppen', 'Parlament', 'Support', 'Technik']) {
       expect(quelle).toContain(`'${text}'`);
     }
     expect(quelle).not.toContain('strategiekarte');
@@ -49,11 +45,11 @@ describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
     // v7.4: Attrappe "Kommt bald" ist weg, der Shop ist echt.
     expect(quelle).not.toContain('Kommt bald');
     expect(quelle).not.toContain('zeigeBald');
-    // Links 4, rechts 3 Seitenknöpfe.
+    // Links 4, rechts 4 Seitenknöpfe (v9.0: Truppen ergänzt).
     const links = quelle.slice(quelle.indexOf('const LINKE_KNOEPFE'), quelle.indexOf('const RECHTE_KNOEPFE'));
     const rechts = quelle.slice(quelle.indexOf('const RECHTE_KNOEPFE'), quelle.indexOf('interface MenueEintrag'));
     expect((links.match(/ziel:/g) ?? []).length).toBe(4);
-    expect((rechts.match(/ziel:/g) ?? []).length).toBe(3);
+    expect((rechts.match(/ziel:/g) ?? []).length).toBe(4);
   });
 
   it('v7.2: Datum und Server-ID für die obere Leiste', () => {
@@ -66,7 +62,7 @@ describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
     expect(walkServerId('')).toMatch(/^EU-\d{4}$/);
   });
 
-  it('CSS: Pille 44 bis 52 px, Ticker 28 bis 34 px, runde Seitenknöpfe 44 bis 52 px, Sprung 64 bis 72 px, kein backdrop-filter', () => {
+  it('CSS: Pille 44 bis 52 px, Ticker 28 bis 34 px, runde Seitenknöpfe 44 bis 52 px, kein Sprungknopf, kein backdrop-filter', () => {
     const css = readFileSync(path.join(rootDir, 'src/europa/styles.css'), 'utf8');
     const block = css.slice(css.indexOf('v4.0: Optik und HUD naeher ans Vorbild'));
     expect(block.length).toBeGreaterThan(1000);
@@ -118,10 +114,11 @@ describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
     expect(hudQuelle).toContain("'Angreifen'");
     expect(hudQuelle).toContain('ek-walk-stadt-angriff');
     expect(hudQuelle).toContain('ek-walk-stadt-kraefte');
-    // Sprungknopf 64 bis 72 px, Trefferzone 88 bis 130 px.
+    // v9.0: Sprungknopf ist entfernt (Laufen und Kämpfen sind wichtiger).
     const eingabe = readFileSync(path.join(rootDir, 'src/europa/world/eingabe.ts'), 'utf8');
-    expect(eingabe).toMatch(/\.ekw-sprung\s*\{[^}]*width:\s*68px;[^}]*height:\s*68px;/s);
-    expect(eingabe).toMatch(/\.ekw-sprung::after\s*\{[^}]*inset:\s*-20px;/s);
+    expect(eingabe).not.toContain('ekw-sprung');
+    expect(eingabe).not.toContain("'Springen'");
+    expect(eingabe).toContain('willSpringen(): boolean {');
     // 100dvh, viewport-fit=cover, ResizeObserver und visualViewport.
     expect(css).toContain('height: 100dvh;');
     const html = readFileSync(path.join(rootDir, 'europa.html'), 'utf8');

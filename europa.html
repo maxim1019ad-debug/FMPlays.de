@@ -210,6 +210,7 @@
         </nav>
 
         <div id="ek-diplo-meldungen" class="ek-diplo-meldungen" data-testid="ek-diplo-meldungen" hidden></div>
+        <div id="ek-handel-badge" class="ek-handel-badge" data-testid="ek-handel-badge" hidden></div>
 
         <footer id="ek-info" class="ek-info" data-testid="ek-info" aria-live="polite">
           <p class="ek-info-empty">Tippe auf ein Land oder eine Stadt, um mehr zu sehen.</p>
@@ -370,7 +371,7 @@
             <header class="ek-shop-head">
               <div class="ek-shop-head-text">
                 <h2 id="ek-shop-title" class="ek-shop-title">Shop</h2>
-                <span id="ek-shop-version" class="ek-shop-version">Version v8.2</span>
+                <span id="ek-shop-version" class="ek-shop-version">Version v9.0</span>
               </div>
               <button id="ek-shop-close" class="ek-shop-close" type="button" aria-label="Shop schließen" data-testid="ek-shop-close">
                 ✕
@@ -392,11 +393,25 @@
             <header class="ek-trupp-head">
               <div class="ek-trupp-head-text">
                 <h2 id="ek-trupp-title" class="ek-trupp-title">Truppen losschicken</h2>
-                <span class="ek-trupp-version" data-version>v8.2</span>
+                <span class="ek-trupp-version" data-version>v9.0</span>
               </div>
               <button id="ek-trupp-close" class="ek-trupp-close" type="button" aria-label="Truppenfenster schließen" data-testid="ek-trupp-close">✕</button>
             </header>
             <div id="ek-trupp-body" class="ek-trupp-body" data-testid="ek-trupp-body"></div>
+          </div>
+        </div>
+
+        <!-- v9.0: Truppen aufstellen (Art + Menge gross, +/−, Alle, grosser Knopf) -->
+        <div id="ek-spawn" class="ek-trupp ek-spawn" data-testid="ek-spawn" data-ek-ui="spawn" hidden>
+          <div class="ek-trupp-card ek-spawn-card" role="dialog" aria-modal="true" aria-labelledby="ek-spawn-title">
+            <header class="ek-trupp-head">
+              <div class="ek-trupp-head-text">
+                <h2 id="ek-spawn-title" class="ek-trupp-title">Truppen aufstellen</h2>
+                <span class="ek-trupp-version" data-version>v9.0</span>
+              </div>
+              <button id="ek-spawn-close" class="ek-trupp-close" type="button" aria-label="Truppenfenster schließen" data-testid="ek-spawn-close">✕</button>
+            </header>
+            <div id="ek-spawn-body" class="ek-trupp-body ek-spawn-body" data-testid="ek-spawn-body"></div>
           </div>
         </div>
 
@@ -558,7 +573,7 @@
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
             <a class="ek-start-download" href="/downloads" data-testid="ek-start-download">Download</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v8.2</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v9.0</span></p>        </div>
       </section>
     </div>
 

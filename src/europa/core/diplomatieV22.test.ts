@@ -140,8 +140,8 @@ test('Nichtangriffspakt brechen kostet Macht und Ruf; Kriegserklaerung bricht ih
   assert.equal(getRelation(arm, 'DE', 'PL').status, 'pact');
 });
 
-test('Bündnis: Verbuendeter greift nicht an, wen der Spieler angreift, hilft aber bei gemeinsamen Feinden und auf Bitte', () => {
-  // 1) Verbuendeter greift den Spieler-Kriegsgegner nicht an (auch wenn er es koennte).
+test('Bündnis (v9.0): Verbuendeter greift den Kriegsgegner des Spielers automatisch mit an, hilft bei gemeinsamen Feinden und auf Bitte', () => {
+  // 1) v9.0: Verbuendeter greift den Spieler-Kriegsgegner von sich aus an.
   const state = createTestGame();
   setzeKiStaerke(state, 'PL', 'stark');
   state.nations.PL.politicalPower = 200;
@@ -161,8 +161,12 @@ test('Bündnis: Verbuendeter greift nicht an, wen der Spieler angreift, hilft ab
   relDePl.sinceTick = 5;
   state.events = [];
   stepAiRegeln(state);
-  assert.equal(atWar(state, 'PL', 'FR'), false, 'Verbuendeter greift den Spieler-Kriegsgegner nicht an');
-  assert.equal(getRelation(state, 'PL', 'FR').status, 'peace');
+  assert.equal(atWar(state, 'PL', 'FR'), true, 'Verbuendeter greift den Spieler-Kriegsgegner automatisch an');
+  assert.equal(getRelation(state, 'PL', 'FR').status, 'war');
+  assert.ok(
+    state.events.some((event) => event.type === 'war' && event.text === 'Polen greift Frankreich an.' && event.fuerNationId === 'DE'),
+    'sichtbare Meldung an den Spieler',
+  );
 
   // 2) Gemeinsamer Feind: Verbuendeter schickt ab und zu Truppen (Bewegung in Verbuendeten-Stadt).
   const gemeinsam = createTestGame();

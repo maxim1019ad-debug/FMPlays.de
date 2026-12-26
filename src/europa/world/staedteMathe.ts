@@ -57,8 +57,10 @@ export function stadtMitHaeusern(karteAktiv: boolean, abstand: number): boolean 
 export const TREFFER_RADIUS_PX = 22;
 /** v8.1: In der Kartenansicht sind die Staedte klein und dicht: nur der Punkt selbst (8 px) trifft eine Stadt. */
 export const KARTE_STADT_TREFFER_PX = 8;
-/** v8.2: Mit dem Finger trifft in der Karte die naechste Stadt im Umkreis von 24 px (Maus bleibt bei 8 px). */
-export const KARTE_STADT_TREFFER_TOUCH_PX = 24;
+/** v9.0: Mit dem Finger trifft in der Karte die naechste Stadt im Umkreis von 40 px (Maus bleibt bei 8 px). */
+export const KARTE_STADT_TREFFER_TOUCH_PX = 40;
+/** v9.0: Touch-Treffer im Laufmodus (Finger deckt mehr ab als die Maus; Maus bleibt bei 22 px). */
+export const TREFFER_RADIUS_TOUCH_PX = 38;
 /** Bildschirm-Rechteck eines sichtbaren Stadtschilds (Pille inkl. Versatz). */
 export interface SchildFlaeche {
   id: string;

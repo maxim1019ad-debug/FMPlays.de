@@ -13,7 +13,7 @@ import {rangliste as weltlageBerechnen} from './game/rangliste';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
 import {kaufeShopAngebot, shopLage} from './shop/shop';
-import {MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, TRADE_DURATION_TICKS, TRADE_GOLD_PER_DAY, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
+import {MAX_BUILD_COUNT, MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, TRADE_DURATION_TICKS, TRADE_GOLD_PER_DAY, TRADE_SIGNING_GOLD, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
 import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
 import {aktiveHandelsabkommen, areAllied, rufText} from './core/diplomacy';
@@ -101,7 +101,7 @@ import {
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt, truppenAnzahl} from './game/laufweltModel';
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
-import {einsatzLage, einsatzTicks} from './game/einsatz';
+import {einsatzLage, einsatzPruefung, einsatzTicks} from './game/einsatz';
 import {
   stadtInBildmitte,
   truppAnzahl,
@@ -181,6 +181,7 @@ import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/ge
 import type {TonArt} from './audio/toene';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH, bodenPunktAusBildschirm} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
+import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {erstelleLandPruefer as erstelleWalkLandPruefer} from './world/welt';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
@@ -532,9 +533,12 @@ const shopMacht = $<HTMLSpanElement>('ek-shop-macht');
 const shopVersion = $<HTMLSpanElement>('ek-shop-version');
 const truppSheet = $<HTMLDivElement>('ek-trupp');
 const truppBody = $<HTMLDivElement>('ek-trupp-body');
+const spawnSheet = $<HTMLDivElement>('ek-spawn');
+const spawnBody = $<HTMLDivElement>('ek-spawn-body');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const diploMeldungen = $<HTMLDivElement>('ek-diplo-meldungen');
+const handelBadge = $<HTMLDivElement>('ek-handel-badge');
 const researchSheet = $<HTMLDivElement>('ek-forschung');
 const researchBody = $<HTMLDivElement>('ek-forschung-body');
 const bauSheet = $<HTMLDivElement>('ek-bau');
@@ -710,6 +714,14 @@ interface TruppWahl {
 }
 let truppWahl: TruppWahl | null = null;
 let truppZielBanner: HTMLDivElement | null = null;
+/** v9.0: Truppen aufstellen (Art, Menge, Stadt) – klares Fenster wie im Vorbild. */
+interface SpawnWahl {
+  unit: UnitType;
+  anzahl: number;
+  cityId: string;
+  hinweis: string | null;
+}
+let spawnWahl: SpawnWahl | null = null;
 /** v7.7: Kurze Meldung nach einer Eroberung mit zwei direkten Knoepfen. */
 let erobertHinweis: HTMLDivElement | null = null;
 let erobertTimer: number | null = null;
@@ -1084,6 +1096,7 @@ function schliesseTruppWahl(): void {
   truppSheet.hidden = true;
   truppZielBanner?.remove();
   truppZielBanner = null;
+  walkSession?.bewegungen.setzeVorschau(null);
 }
 
 /** v7.7: Eroberungs-Meldung ausblenden (Timer und DOM aufraeumen). */
@@ -1201,6 +1214,284 @@ function zeigeErobertHinweis(cityId: string): void {
   }, 15000);
 }
 
+// --- v9.0: Truppen aufstellen (klares Fenster: Art, grosse Menge, +/−, Alle, grosser Knopf) ---
+/** Groesste moegliche Stueckzahl fuer diese Stadt und Art (0 = gerade nicht moeglich). */
+function spawnMaxFuer(cityId: string, unit: UnitType): {max: number; grund: string | null} {
+  if (!state || !humanNationId) return {max: 0, grund: 'Kein Spiel.'};
+  const eins = einsatzPruefung(state, humanNationId, cityId, unit, 1);
+  if (!eins.ok) return {max: 0, grund: eins.reason};
+  let lo = 1;
+  let hi = MAX_BUILD_COUNT;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (einsatzPruefung(state, humanNationId, cityId, unit, mid).ok) lo = mid;
+    else hi = mid - 1;
+  }
+  return {max: lo, grund: null};
+}
+
+/** Eigene Staedte fuer die Auswahl (Hauptstadt zuerst). */
+function eigeneSpawnStaedte(): CityState[] {
+  if (!state || !humanNationId) return [];
+  const cap = state.nations[humanNationId]?.capitalCityId ?? null;
+  return Object.values(state.cities)
+    .filter((c) => c.ownerId === humanNationId)
+    .sort((a, b) => Number(b.id === cap) - Number(a.id === cap) || a.name.localeCompare(b.name, 'de'));
+}
+
+function schliesseSpawnWahl(): void {
+  if (!spawnWahl && spawnSheet.hidden) return;
+  spawnWahl = null;
+  spawnSheet.hidden = true;
+  if (walkMode) syncWalkUi();
+}
+
+/** Oeffnet das Truppen-auftstellen-Fenster (optional mit vorgewaehlter Art). */
+function oeffneSpawnWahl(unit: UnitType = 'infantry'): void {
+  if (mode !== 'game' || !state || !humanNationId) return;
+  const staedte = eigeneSpawnStaedte();
+  if (staedte.length === 0) {
+    zeigeToast('Keine eigene Stadt vorhanden.', false);
+    return;
+  }
+  // Bevorzugt eine Stadt, in der die gewaehlte Art gerade moeglich ist.
+  const stadt = staedte.find((c) => spawnMaxFuer(c.id, unit).max > 0) ?? staedte[0];
+  if (truppWahl) schliesseTruppWahl();
+  if (overlay) closeOverlay();
+  if (landAktion) schliesseLandAktion();
+  if (selectedCityId) selectCity(null);
+  walkStadtPanel?.verstecke();
+  spawnWahl = {unit, anzahl: 1, cityId: stadt.id, hinweis: null};
+  renderSpawnWahl();
+  spawnSheet.hidden = false;
+  syncWalkUi();
+  walkHud?.setzeOffen(false);
+}
+
+/** Zeichnet das Truppen-auftstellen-Fenster. */
+function renderSpawnWahl(): void {
+  if (!spawnWahl || !state || !humanNationId) {
+    schliesseSpawnWahl();
+    return;
+  }
+  const gameState = state;
+  const nationId = humanNationId;
+  const wahl = spawnWahl;
+  const nation = gameState.nations[nationId];
+  const staedte = eigeneSpawnStaedte();
+  if (!nation || staedte.length === 0) {
+    schliesseSpawnWahl();
+    return;
+  }
+  if (!staedte.some((c) => c.id === wahl.cityId)) wahl.cityId = staedte[0].id;
+  const stadt = gameState.cities[wahl.cityId];
+  if (!stadt) {
+    schliesseSpawnWahl();
+    return;
+  }
+  spawnBody.replaceChildren();
+
+  const kopf = el('p', 'ek-trupp-von', 'ek-spawn-vorrat');
+  kopf.textContent = `Geld: ${formatNumber(Math.floor(nation.money))} · Mannstärke: ${formatNumber(Math.floor(nation.manpower))}`;
+  spawnBody.appendChild(kopf);
+
+  // Stadt, in der die Truppen entstehen.
+  const stadtBox = el('div', 'ek-trupp-ziel-box');
+  const stadtLabel = document.createElement('label');
+  stadtLabel.className = 'ek-trupp-label';
+  stadtLabel.htmlFor = 'ek-spawn-stadt';
+  stadtLabel.textContent = 'Stadt';
+  const stadtSelect = document.createElement('select');
+  stadtSelect.className = 'ek-trupp-ziel';
+  stadtSelect.id = 'ek-spawn-stadt';
+  stadtSelect.dataset.testid = 'ek-spawn-stadt';
+  for (const c of staedte) {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    const cap = gameState.nations[nationId]?.capitalCityId === c.id;
+    opt.textContent = `${c.name}${cap ? ' · Hauptstadt' : ''} · ${formatNumber(truppenAnzahl(c.units))} Truppen`;
+    if (c.id === wahl.cityId) opt.selected = true;
+    stadtSelect.appendChild(opt);
+  }
+  stadtSelect.addEventListener('change', () => {
+    if (!spawnWahl) return;
+    spawnWahl.cityId = stadtSelect.value;
+    spawnWahl.hinweis = null;
+    renderSpawnWahl();
+  });
+  stadtBox.append(stadtLabel, stadtSelect);
+  spawnBody.appendChild(stadtBox);
+
+  // Einheitenart waehlen (Art + Kosten pro Stueck).
+  const artLabel = el('span', 'ek-trupp-label');
+  artLabel.textContent = 'Einheitenart';
+  spawnBody.appendChild(artLabel);
+  const arten = el('div', 'ek-trupp-arten ek-spawn-arten', 'ek-spawn-arten');
+  for (const unit of UNIT_TYPES) {
+    const def = UNIT_DEFS[unit];
+    const kosten = unitCost(nation.technologies, unit);
+    const btn = el('button', `ek-trupp-art${wahl.unit === unit ? ' is-active' : ''}`.trim(), `ek-spawn-einheit-${unit}`);
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', wahl.unit === unit ? 'true' : 'false');
+    const name = el('span', 'ek-trupp-art-name');
+    name.textContent = def.name;
+    const zahl = el('span', 'ek-trupp-art-zahl');
+    zahl.textContent = `${kosten.money} G`;
+    btn.append(name, zahl);
+    btn.addEventListener('click', () => {
+      if (!spawnWahl) return;
+      spawnWahl.unit = unit;
+      spawnWahl.hinweis = null;
+      const max = spawnMaxFuer(spawnWahl.cityId, unit).max;
+      spawnWahl.anzahl = max > 0 ? Math.min(Math.max(1, spawnWahl.anzahl), max) : 0;
+      renderSpawnWahl();
+    });
+    arten.appendChild(btn);
+  }
+  spawnBody.appendChild(arten);
+
+  const def = UNIT_DEFS[wahl.unit];
+  const maxInfo = spawnMaxFuer(wahl.cityId, wahl.unit);
+  const max = maxInfo.max;
+  wahl.anzahl = max > 0 ? Math.min(Math.max(1, wahl.anzahl), max) : 0;
+  const kosten = unitCost(nation.technologies, wahl.unit);
+  const ticks = einsatzTicks(gameState, nationId, wahl.unit);
+
+  // Grosse Zahl: welche Art und wie viele auf einmal.
+  const anzahlBox = el('div', 'ek-trupp-anzahl-box ek-spawn-anzahl-box');
+  const grossBox = el('div', 'ek-spawn-gross-box');
+  const gross = el('div', 'ek-spawn-gross');
+  const grossZahl = el('strong', 'ek-spawn-zahl', 'ek-spawn-anzahl');
+  grossZahl.textContent = String(wahl.anzahl);
+  const grossArt = el('span', 'ek-spawn-art');
+  grossArt.textContent = def.name;
+  gross.append(grossZahl, grossArt);
+  const vonZeile = el('span', 'ek-spawn-max', 'ek-spawn-max');
+  vonZeile.textContent = max > 0 ? `von höchstens ${max} · ${kosten.money} Geld und ${formatNumber(kosten.manpower)} Mann je Stück` : 'gerade nicht verfügbar';
+  grossBox.append(gross, vonZeile);
+  anzahlBox.appendChild(grossBox);
+
+  const zeile = el('div', 'ek-trupp-anzahl-zeile ek-spawn-zeile');
+  const minus = el('button', 'ek-trupp-step ek-spawn-step', 'ek-spawn-minus');
+  minus.type = 'button';
+  minus.textContent = '−';
+  minus.setAttribute('aria-label', 'Weniger Truppen');
+  const regler = document.createElement('input');
+  regler.type = 'range';
+  regler.className = 'ek-trupp-regler';
+  regler.id = 'ek-spawn-regler';
+  regler.dataset.testid = 'ek-spawn-anzahl';
+  regler.min = '1';
+  regler.max = String(Math.max(1, max));
+  regler.step = '1';
+  regler.value = String(Math.max(1, wahl.anzahl));
+  regler.disabled = max <= 0;
+  regler.setAttribute('aria-label', 'Anzahl Truppen');
+  const plus = el('button', 'ek-trupp-step ek-spawn-step', 'ek-spawn-plus');
+  plus.type = 'button';
+  plus.textContent = '+';
+  plus.setAttribute('aria-label', 'Mehr Truppen');
+  const alle = el('button', 'ek-spawn-alle', 'ek-spawn-alle');
+  alle.type = 'button';
+  alle.textContent = 'Alle';
+  zeile.append(minus, regler, plus, alle);
+  anzahlBox.appendChild(zeile);
+  spawnBody.appendChild(anzahlBox);
+
+  const kostenZeile = el('p', 'ek-spawn-kosten', 'ek-spawn-kosten');
+  const setzeKosten = (): void => {
+    if (!spawnWahl) return;
+    const n = spawnWahl.anzahl;
+    kostenZeile.textContent = max > 0
+      ? `Kosten: ${formatNumber(kosten.money * n)} Geld · ${formatNumber(kosten.manpower * n)} Mann · fertig in ${ticks} ${ticks === 1 ? 'Tag' : 'Tagen'}`
+      : 'Für diese Art fehlt gerade Geld, Mannstärke oder ein nötiger Hafen/Flughafen.';
+  };
+  const start = el('button', 'ek-trupp-loss ek-spawn-loss', 'ek-spawn-start');
+  start.type = 'button';
+  const sync = (): void => {
+    if (!spawnWahl) return;
+    const n = spawnWahl.anzahl;
+    grossZahl.textContent = String(n);
+    regler.value = String(Math.max(1, n));
+    minus.disabled = n <= 1;
+    plus.disabled = n >= max;
+    alle.disabled = max <= 0 || n >= max;
+    regler.disabled = max <= 0;
+    start.disabled = !(n > 0 && max > 0);
+    start.textContent = n > 0 && max > 0 ? `Aufstellen: ${n} ${def.name}` : `${def.name} aufstellen`;
+    setzeKosten();
+  };
+  minus.addEventListener('click', () => {
+    if (!spawnWahl) return;
+    spawnWahl.anzahl = Math.max(1, spawnWahl.anzahl - 1);
+    spawnWahl.hinweis = null;
+    sync();
+  });
+  plus.addEventListener('click', () => {
+    if (!spawnWahl) return;
+    spawnWahl.anzahl = Math.min(max, spawnWahl.anzahl + 1);
+    spawnWahl.hinweis = null;
+    sync();
+  });
+  alle.addEventListener('click', () => {
+    if (!spawnWahl) return;
+    spawnWahl.anzahl = max;
+    spawnWahl.hinweis = null;
+    sync();
+  });
+  regler.addEventListener('input', () => {
+    if (!spawnWahl) return;
+    spawnWahl.anzahl = Math.max(1, Math.min(max, Math.round(regler.valueAsNumber) || 1));
+    spawnWahl.hinweis = null;
+    sync();
+  });
+
+  if (max <= 0 && maxInfo.grund) {
+    const grund = el('p', 'ek-trupp-hinweis', 'ek-spawn-grund');
+    grund.setAttribute('role', 'status');
+    grund.textContent = maxInfo.grund;
+    spawnBody.appendChild(grund);
+  }
+  if (wahl.hinweis) {
+    const hinweis = el('p', 'ek-trupp-hinweis', 'ek-spawn-hinweis');
+    hinweis.setAttribute('role', 'status');
+    hinweis.textContent = wahl.hinweis;
+    spawnBody.appendChild(hinweis);
+  }
+
+  const regel = el('p', 'ek-trupp-regel');
+  regel.textContent = 'Die Truppen entstehen in der gewählten Stadt nach der Wartezeit. Kosten werden sofort abgezogen.';
+  spawnBody.append(kostenZeile, regel, start);
+  sync();
+
+  start.addEventListener('click', () => {
+    if (!spawnWahl || !state || !humanNationId) return;
+    const w = spawnWahl;
+    const ziel = state.cities[w.cityId];
+    if (!ziel || w.anzahl <= 0) {
+      tonSpielen('fehler');
+      return;
+    }
+    const n = w.anzahl;
+    const art = UNIT_DEFS[w.unit].name;
+    const dauer = einsatzTicks(state, humanNationId, w.unit);
+    const res = doCommand(
+      {type: 'spawnUnit', cityId: w.cityId, unit: w.unit, count: n},
+      `${n} ${art} nach ${ziel.name} entsandt – fertig in ${dauer} ${dauer === 1 ? 'Tag' : 'Tagen'}.`,
+    );
+    if (res.ok) {
+      const text = panelMessage?.text ?? `${n} ${art} nach ${ziel.name} entsandt.`;
+      schliesseSpawnWahl();
+      syncWalkUi();
+      zeigeWalkMeldung(text, 3400);
+      zeigeToast(text, true);
+    } else {
+      w.hinweis = panelMessage?.text ?? 'Das geht gerade nicht.';
+      renderSpawnWahl();
+    }
+  });
+}
+
 /** Oeffnet das Truppenfenster fuer eine eigene Startstadt (optional mit vorgewaehltem Ziel). */
 function oeffneTruppWahl(fromCityId: string, zielCityId: string | null = null): void {
   if (mode !== 'game' || !state || !humanNationId) return;
@@ -1217,6 +1508,7 @@ function oeffneTruppWahl(fromCityId: string, zielCityId: string | null = null): 
     zielWaehlen: false,
   };
   versteckeErobertHinweis();
+  if (spawnWahl) schliesseSpawnWahl();
   beendeWalkTruppenModus();
   if (walkSpawnModus) beendeWalkSpawnModus();
   if (landAktion) schliesseLandAktion();
@@ -1236,6 +1528,7 @@ function starteTruppZielWahl(): void {
   truppWahl.zielWaehlen = true;
   truppWahl.hinweis = null;
   truppSheet.hidden = true;
+  walkSession?.bewegungen.setzeVorschau(null);
   if (!truppZielBanner) {
     truppZielBanner = document.createElement('div');
     truppZielBanner.className = 'ekw-truppen-banner ek-trupp-banner';
@@ -1319,7 +1612,36 @@ function truppZielStadtUnter(
   return {stadtId: beste.id, x: w.x, z: w.z, art};
 }
 
-/** Zeichnet das Truppenfenster (Art, Anzahl mit Regler und +/−, Ziel, Losschicken). */
+/** v9.0: Vorschau-Linie Start -> Ziel mit Menge im 3D-Bild (auch bei Zielwahl per Karte). */
+function truppVorschauZeigen(zielOverride?: string | null): void {
+  const ebene = walkSession?.bewegungen;
+  if (!ebene) return;
+  const wahl = truppWahl;
+  const zielId = zielOverride === undefined ? wahl?.zielCityId ?? null : zielOverride;
+  if (!wahl || !state || !humanNationId || !zielId || zielId === wahl.fromCityId || wahl.anzahl <= 0) {
+    ebene.setzeVorschau(null);
+    return;
+  }
+  const from = mapData.cities.find((c) => c.id === wahl.fromCityId);
+  const to = mapData.cities.find((c) => c.id === zielId);
+  if (!from || !to) {
+    ebene.setzeVorschau(null);
+    return;
+  }
+  const def = UNIT_DEFS[wahl.unit];
+  const land = !def.harborToHarbor && !def.needsAirport;
+  const pfad = land ? landwegFuer(from.id, to.id) ?? null : null;
+  ebene.setzeVorschau({
+    von: {lon: from.lon, lat: from.lat},
+    nach: {lon: to.lon, lat: to.lat},
+    pfad,
+    anzahl: wahl.anzahl,
+    einheit: wahl.unit,
+    farbe: nationColors[humanNationId] ?? '#ffd45c',
+  });
+}
+
+/** Zeichnet das Truppenfenster (Art, Anzahl mit Regler und +/−, Alle, Ziel, Losschicken). */
 function renderTruppWahl(): void {
   if (!truppWahl || !state || !humanNationId) {
     schliesseTruppWahl();
@@ -1364,10 +1686,19 @@ function renderTruppWahl(): void {
   }
   truppBody.appendChild(arten);
 
-  // Anzahl: −/+ und Schieberegler, Maximum = Bestand der gewaehlten Art.
+  // Anzahl: grosse Zahl (Art + Menge), −/+ und Schieberegler, "Alle", Maximum = Bestand der gewaehlten Art.
   const max = city.units[wahl.unit] ?? 0;
   wahl.anzahl = truppAnzahl(max, wahl.anzahl);
   const anzahlBox = el('div', 'ek-trupp-anzahl-box');
+  const grossBox = el('div', 'ek-trupp-gross-box');
+  const gross = el('div', 'ek-trupp-gross');
+  const grossZahl = el('strong', 'ek-trupp-gross-zahl', 'ek-trupp-gross');
+  grossZahl.textContent = String(wahl.anzahl);
+  const grossArt = el('span', 'ek-trupp-gross-art');
+  grossArt.textContent = `${UNIT_DEFS[wahl.unit].name} von höchstens ${max}`;
+  gross.append(grossZahl, grossArt);
+  grossBox.appendChild(gross);
+  anzahlBox.appendChild(grossBox);
   const label = document.createElement('label');
   label.className = 'ek-trupp-label';
   label.htmlFor = 'ek-trupp-anzahl';
@@ -1394,9 +1725,14 @@ function renderTruppWahl(): void {
   plus.textContent = '+';
   plus.setAttribute('aria-label', 'Mehr Truppen');
   plus.disabled = wahl.anzahl >= max;
+  const alle = el('button', 'ek-trupp-alle', 'ek-trupp-alle');
+  alle.type = 'button';
+  alle.textContent = 'Alle';
+  alle.disabled = max <= 0 || wahl.anzahl >= max;
+  alle.setAttribute('aria-label', 'Alle Truppen dieser Art wählen');
   const wert = el('span', 'ek-trupp-wert', 'ek-trupp-anzahl-wert');
   wert.textContent = `${wahl.anzahl} / ${max}`;
-  zeile.append(minus, regler, plus, wert);
+  zeile.append(minus, regler, plus, alle, wert);
   anzahlBox.append(label, zeile);
   minus.addEventListener('click', () => {
     wahl.anzahl = truppAnzahl(max, wahl.anzahl - 1);
@@ -1408,13 +1744,24 @@ function renderTruppWahl(): void {
     wahl.hinweis = null;
     renderTruppWahl();
   });
+  alle.addEventListener('click', () => {
+    wahl.anzahl = truppAnzahl(max, max);
+    wahl.hinweis = null;
+    renderTruppWahl();
+  });
   regler.addEventListener('input', () => {
     wahl.anzahl = truppAnzahl(max, regler.valueAsNumber);
     wert.textContent = `${wahl.anzahl} / ${max}`;
+    grossZahl.textContent = String(wahl.anzahl);
     minus.disabled = wahl.anzahl <= 1;
     plus.disabled = wahl.anzahl >= max;
+    alle.disabled = max <= 0 || wahl.anzahl >= max;
     const los = truppBody.querySelector<HTMLButtonElement>('[data-testid="ek-trupp-losschicken"]');
-    if (los) los.disabled = !(wahl.zielCityId && wahl.anzahl > 0);
+    if (los) {
+      los.disabled = !(wahl.zielCityId && wahl.anzahl > 0);
+      los.textContent = `Losschicken (${wahl.anzahl} ${UNIT_DEFS[wahl.unit].name})`;
+    }
+    truppVorschauZeigen();
   });
   truppBody.appendChild(anzahlBox);
 
@@ -1489,7 +1836,7 @@ function renderTruppWahl(): void {
   });
   const losschicken = el('button', 'ek-trupp-loss', 'ek-trupp-losschicken');
   losschicken.type = 'button';
-  losschicken.textContent = 'Losschicken';
+  losschicken.textContent = `Losschicken (${wahl.anzahl} ${UNIT_DEFS[wahl.unit].name})`;
   losschicken.disabled = !(wahl.zielCityId && wahl.anzahl > 0);
   losschicken.addEventListener('click', () => {
     if (!truppWahl || !state || !humanNationId) return;
@@ -1514,6 +1861,7 @@ function renderTruppWahl(): void {
   });
   fuss.append(stadtBtn, losschicken);
   truppBody.appendChild(fuss);
+  truppVorschauZeigen();
 }
 
 /** Karten-Tipp auf eigenes/verbuendetes Land: passende Startstadt waehlen und Fenster oeffnen. */
@@ -1764,38 +2112,9 @@ function setzeWalkSpawnHinweis(text: string): void {
   if (elText) elText.textContent = text;
 }
 
-/** v5.16: Spawn-Modus starten: Einheit gewaehlt, jetzt Feld auf der Karte antippen. */
+/** v9.0: Einheit gewaehlt -> klares Auftstellen-Fenster mit Menge oeffnen (ersetzt den alten 1-Stueck-Spawnmodus). */
 function starteWalkSpawnModus(unit: UnitType): void {
-  if (mode !== 'game' || !state || !humanNationId) return;
-  walkSpawnModus = {unit};
-  beendeWalkTruppenModus();
-  closeOverlay();
-  walkStadtPanel?.verstecke();
-  if (landAktion) schliesseLandAktion();
-  if (selectedCityId) selectCity(null);
-  if (!walkSpawnBanner) {
-    walkSpawnBanner = document.createElement('div');
-    walkSpawnBanner.className = 'ekw-truppen-banner';
-    walkSpawnBanner.dataset.ekUi = 'walk-spawn';
-    walkSpawnBanner.dataset.testid = 'ek-walk-spawn-banner';
-    const text = document.createElement('span');
-    text.className = 'ekw-truppen-banner-text';
-    text.dataset.testid = 'ek-walk-spawn-hinweis';
-    const abbr = document.createElement('button');
-    abbr.type = 'button';
-    abbr.className = 'ekw-truppen-banner-btn';
-    abbr.dataset.testid = 'ek-walk-spawn-cancel';
-    abbr.textContent = 'Abbrechen';
-    abbr.addEventListener('click', () => {
-      beendeWalkSpawnModus();
-      syncWalkUi();
-    });
-    walkSpawnBanner.append(text, abbr);
-    walkHost.appendChild(walkSpawnBanner);
-  }
-  aktualisiereWalkSpawnBanner();
-  syncWalkUi();
-  walkHud?.setzeOffen(false);
+  oeffneSpawnWahl(unit);
 }
 
 /** v6.9: Stadt unter einem sichtbaren Schild (Schild hat Vorrang vor dem Boden). */
@@ -1951,7 +2270,7 @@ function stadtTreffer(
 ): string | null {
   return laufwelt.ansichtAktiv()
     ? staedte.trefferKarte(lx, ly, breite, hoehe, laufwelt.kamera, touch)
-    : staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
+    : staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera, touch);
 }
 
 /** Zeigt die Truppenwahl-Karte (Einheit + Menge) für eine eigene Stadt im Lauf-Modus. */
@@ -2601,11 +2920,31 @@ function updateHud(): void {
   updateNews();
   updateEreignisKnopf();
   renderDiploMeldungen();
+  updateHandelBadge();
   syncWalkHudInfo();
   const topbarBottom = Math.ceil(topbar.getBoundingClientRect().bottom);
   document.documentElement.style.setProperty('--ek-topbar-h', `${topbarBottom}px`);
   document.documentElement.style.setProperty('--ek-tools-bottom', `${topbarBottom}px`);
   measureRailBottom();
+}
+
+/** v9.0: Handels-Badge: zeigt laufende Handelsabkommen mit Gold pro Tag und Resttagen. */
+function updateHandelBadge(): void {
+  if (mode !== 'game' || !state || !humanNationId) {
+    handelBadge.hidden = true;
+    handelBadge.textContent = '';
+    return;
+  }
+  const deals = aktiveHandelsabkommen(state, humanNationId);
+  if (deals.length === 0) {
+    handelBadge.hidden = true;
+    handelBadge.textContent = '';
+    return;
+  }
+  handelBadge.textContent = deals
+    .map((d) => `Handelsweg mit ${d.name}: +${d.goldPerDay} Gold/Tag · noch ${d.restTage} ${d.restTage === 1 ? 'Tag' : 'Tage'}`)
+    .join(' · ');
+  handelBadge.hidden = false;
 }
 
 /** v7.8: Eingehende Angebote (Buendnis, Frieden, Handel) als Meldung mit Annehmen/Ablehnen. */
@@ -2694,11 +3033,11 @@ function renderDiploMeldungen(): void {
           textId: `ek-diplo-meldung-trade-text-${tradeOffer.fromNationId}`,
           acceptId: `ek-meldung-trade-accept-${tradeOffer.fromNationId}`,
           rejectId: `ek-meldung-trade-reject-${tradeOffer.fromNationId}`,
-          titel: `Handelsabkommen: +${tradeOffer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage`,
-          detail: `Angebot von ${from.name} · ${restText(tradeOffer.expiresTick)}`,
+          titel: `Handelsabkommen: +${TRADE_SIGNING_GOLD} Gold sofort + ${tradeOffer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage`,
+          detail: `Angebot von ${from.name} · Handelsweg von ${from.name} zu dir · ${restText(tradeOffer.expiresTick)}`,
           accept: handelAntwortBefehl(tradeOffer.fromNationId, true),
           reject: handelAntwortBefehl(tradeOffer.fromNationId, false),
-          okAccept: `Handelsabkommen mit ${from.name} geschlossen.`,
+          okAccept: `Handelsabkommen mit ${from.name} geschlossen: +${TRADE_SIGNING_GOLD} Gold sofort, +${tradeOffer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
           okReject: `Handelsangebot von ${from.name} abgelehnt.`,
         });
       }
@@ -2870,8 +3209,8 @@ function selectCity(cityId: string | null): void {
 /** Kopfzeile, Panel und Knopfbeschriftung an den Lauf-Modus anpassen. */
 function syncWalkUi(): void {
   mapSection.classList.toggle('ek-map--walk', walkMode);
-  // Joystick, Sprungknopf und HUD schweigen, solange ein Panel, Menü oder eine Hilfe offen ist.
-  const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen || Boolean(truppWahl?.zielWaehlen));
+  // Joystick und HUD schweigen, solange ein Panel, Menü oder eine Hilfe offen ist.
+  const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen || Boolean(truppWahl?.zielWaehlen) || Boolean(spawnWahl));
   walkHost.classList.toggle('ek-walk--panel', panelOffen);
   // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
   infoBar.hidden = walkMode && !selectedCityId;
@@ -2909,10 +3248,11 @@ function setzeKartenmodus(an: boolean): void {
   const session = walkSession;
   if (!session) return;
   session.laufwelt.setzeAnsicht(an);
-  if (an) {
+      if (an) {
     beendeWalkTruppenModus();
     if (walkSpawnModus) beendeWalkSpawnModus();
     if (truppWahl) schliesseTruppWahl();
+    if (spawnWahl) schliesseSpawnWahl();
   }
   // v4.1/v5.16: In der Karte marschieren keine Figuren, dort wandern Markierungen mit Schild (Art + Anzahl).
   session.bewegungen.gruppe.visible = true;
@@ -3012,6 +3352,12 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
   if (truppWahl) schliesseTruppWahl();
   if (truppenModus || walkTruppenKarte || walkTruppenBanner) beendeWalkTruppenModus();
   if (walkSpawnModus) beendeWalkSpawnModus();
+  if (ziel === 'truppen') {
+    // v9.0: grosser HUD-Knopf "Truppen" oeffnet direkt das Truppen-auftstellen-Fenster.
+    if (mode === 'game' && state) oeffneSpawnWahl();
+    return;
+  }
+  if (spawnWahl) schliesseSpawnWahl();
   if (ziel === 'karte' || ziel === 'globus') {
     // Umschalten zwischen Laufen und Kartenansicht "Karte" (ganze Karte von oben).
     const session = walkSession;
@@ -3084,6 +3430,14 @@ function syncWalkBewegungen(): void {
   walkSession.bewegungen.aktualisiere(eintraege, bewegungsStaedte, wege);
 }
 
+/** v9.0: Länder, mit denen der Spieler verbündet ist (für den grünen Rand auf der Karte). */
+function verbundeneLaenderJetzt(): string[] {
+  if (mode !== 'game' || !state || !humanNationId) return [];
+  const ich = humanNationId;
+  const spiel = state;
+  return mapData.countries.map((land) => land.id).filter((id) => areAllied(spiel, ich, id));
+}
+
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
 function landBesitzJetzt(): Record<string, {farbe: string; erobert: boolean; besitzer: string | null}> | null {
   if (mode !== 'game' || !state) return null;
@@ -3103,9 +3457,11 @@ function syncWalkStaedte(): void {
   if (!walkSession) return;
   const daten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
   walkSession.staedte.aktualisiere(daten);
-  walkSession.laufwelt.setzeHindernisse([]);
+  walkSession.laufwelt.setzeHindernisse(hindernisseAusStaedten(daten, (s) => lonLatZuWelt(s.lon, s.lat)));
   // v5.16: Erobertes Land nimmt die Farbe des Eroberers an (mit Muster und Rand).
   walkSession.laufwelt.setzeLandFarben(landBesitzJetzt());
+  // v9.0: Verbündete Länder bekommen einen grünen Rand auf der Karte.
+  walkSession.laufwelt.setzeVerbuendete(verbundeneLaenderJetzt());
   syncWalkBewegungen();
 }
 
@@ -3113,8 +3469,8 @@ function syncWalkStaedte(): void {
  *  Stadt -> Stadtpanel, eigene Plattform -> eigene Stadt, fremde Plattform -> kleines Aktionsmenü. */
 function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
   let start: {id: number; x: number; y: number; touch: boolean; menueOffen: boolean; stadtOffen: boolean; kleinOffen: boolean} | null = null;
-  // Echter Tipp nur unter 10 px Bewegung (Spec v4.0); sonst war es Ziehen für Kamera oder Karte.
-  const toleranz = (): number => 10;
+  // Echter Tipp: mit der Maus unter 10 px Bewegung, mit dem Finger unter 18 px (zittert leicht).
+  const toleranz = (touch: boolean): number => (touch ? 18 : 10);
   // Nach dem Loslassen schickt der Browser gleich einen Klick an denselben Punkt. Weil dort
   // gerade das neue Stadtpanel oder Länder-Menü erscheint, würde der Klick den Knopf treffen,
   // der nun unter dem Finger liegt (z. B. „Krieg erklären“). Diesen einen Klick schlucken.
@@ -3150,6 +3506,12 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const ziel = e.target as Element | null;
     if (ziel?.closest?.('[data-ekw], button, [data-ek-ui], .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
+    // v9.0: Bei der Zielwahl zeigt schon das Aufsetzen des Fingers die Vorschau-Linie.
+    if (truppWahl?.zielWaehlen && state && humanNationId && !overlay && !landAktion && !hilfeOffen) {
+      const rect = walkHost.getBoundingClientRect();
+      const f = truppZielStadtUnter(laufwelt, staedte, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, e.pointerType !== 'mouse');
+      if (f && !('fehler' in f)) truppVorschauZeigen(f.stadtId);
+    }
     start = {
       id: e.pointerId,
       x: e.clientX,
@@ -3168,27 +3530,35 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
   };
   // Maus: Fliese unter dem Zeiger hervorheben (eigen grün, Feind rot, Bündnis gelb).
   const onHover = (e: PointerEvent): void => {
-    if (e.pointerType !== 'mouse' || (!zielModusAktiv() && !spawnModusAktiv())) return;
+    if (e.pointerType !== 'mouse') return;
     const ziel = e.target as Element | null;
     if (ziel?.closest?.('[data-ekw], button, [data-ek-ui], .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
     const rect = walkHost.getBoundingClientRect();
+    if (truppWahl?.zielWaehlen && state && humanNationId && !overlay && !landAktion && !hilfeOffen) {
+      const zf = truppZielStadtUnter(laufwelt, staedte, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, false);
+      if (zf && !('fehler' in zf)) truppVorschauZeigen(zf.stadtId);
+      else truppVorschauZeigen(null);
+      return;
+    }
+    if (!zielModusAktiv() && !spawnModusAktiv()) return;
     const f = feldUnter(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, false);
     if (f) laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art);
     else laufwelt.versteckeFlieseMarkierung();
   };
   const onLeave = (): void => {
     if (zielModusAktiv() || spawnModusAktiv()) laufwelt.versteckeFlieseMarkierung();
+    if (truppWahl?.zielWaehlen) truppVorschauZeigen(null);
   };
   const onMove = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz()) start = null;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz(start.touch)) start = null;
   };
   const onUp = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
     const s = start;
     start = null;
     if (e.type !== 'pointerup') return;
-    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz()) return;
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz(s.touch)) return;
     const rect = walkHost.getBoundingClientRect();
     const lx = e.clientX - rect.left;
     const ly = e.clientY - rect.top;
@@ -3197,6 +3567,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       const f = truppZielStadtUnter(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
       if (!f || 'fehler' in f) {
         tonSpielen('fehler');
+        truppVorschauZeigen(null);
         setzeTruppZielHinweis(!f ? 'Bitte auf eine Stadt auf der Karte tippen.' : f.fehler);
         return;
       }
@@ -3616,6 +3987,8 @@ function beendeLaufwelt(): void {
   const session = walkSession;
   walkSession = null;
   walkMode = false;
+  spawnWahl = null;
+  spawnSheet.hidden = true;
   beendeWalkTruppenModus();
   beendeWalkSpawnModus();
   versteckeErobertHinweis();
@@ -3704,6 +4077,8 @@ async function enterWalk(): Promise<void> {
       // v7.2: Stadtovale, Schilder, Sterne und Flaggen sitzen auf terrainY.
       hoeheBei: (x, z) => Math.max(0, laufwelt.bodenHoehe(x, z)),
     });
+    // v9.0: Haeuser sind echte Hindernisse – die Figur bleibt nicht mehr in Gebaeuden stecken.
+    laufwelt.setzeHindernisse(hindernisseAusStaedten(stadtDaten, (s) => lonLatZuWelt(s.lon, s.lat)));
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
     spielUhrAnschliessen();
     const bewegungen = erstelleBewegungsEbene({
@@ -3841,7 +4216,17 @@ async function enterWalk(): Promise<void> {
       }),
       autoAngriff: () => (state && humanNationId ? autoAngriffLage(state, humanNationId) : []),
       marschZahlen: () => walkSession?.bewegungen.zahlen() ?? [],
+      // v9.0: Weg-Linien, Pfeile, Zielringe und Vorschau-Linie (fuer den Browser-Test).
+      wege: () => walkSession?.bewegungen.wegeLage() ?? null,
+      spawnWahl: () => ({
+        offen: Boolean(spawnWahl) && !spawnSheet.hidden,
+        unit: spawnWahl?.unit ?? null,
+        anzahl: spawnWahl?.anzahl ?? 0,
+        stadt: spawnWahl?.cityId ?? null,
+        max: spawnWahl ? spawnMaxFuer(spawnWahl.cityId, spawnWahl.unit).max : 0,
+      }),
       landFarben: () => walkSession?.laufwelt.landFarben() ?? [],
+      verbuendete: () => walkSession?.laufwelt.verbuendete() ?? [],
       bewegungsMarker: () => {
         const o = walkSession?.laufwelt.ziele[0]?.getObjectByName('bewegungsMarker') as {isInstancedMesh?: boolean; count?: number} | undefined;
         return o && o.isInstancedMesh && typeof o.count === 'number' ? o.count : 0;
@@ -4511,6 +4896,10 @@ function openOverlay(art: OverlayArt): void {
   if (mode !== 'game' || !state) return;
   if (walkSpawnModus) beendeWalkSpawnModus();
   if (truppWahl) schliesseTruppWahl();
+  if (spawnWahl) {
+    spawnWahl = null;
+    spawnSheet.hidden = true;
+  }
   overlay = art;
   if (art === 'diplomatie') diplomatieZielId = null;
   diplomacySheet.hidden = art !== 'diplomatie';
@@ -5529,7 +5918,7 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
   );
   if (info.status === 'allied') {
     const aktiv = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-alliance-active');
-    aktiv.textContent = `Bündnis aktiv: ${info.name} greift dich nicht an und hilft im Krieg gegen deine Feinde.`;
+    aktiv.textContent = `Bündnis aktiv: ${info.name} greift dich nicht an und greift im Krieg deine Feinde mit an. Kündigen beendet das Bündnis sofort.`;
     diplomacyBody.appendChild(aktiv);
     if (info.buendnis.hilftBisTick > 0) {
       const hilft = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-help-active');
@@ -5540,7 +5929,7 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
       doCommand(hilfeBefehl(zielId), `${info.name} um Hilfe gebeten.`),
     );
     sheetAction(diplomacyBody, 'Bündnis kündigen (50 Macht)', 'ek-diplo-alliance-break', info.buendnis.bricht, false, () =>
-      doCommand(buendnisBruchBefehl(zielId), `Bündnisbruch mit ${info.name} eingeleitet.`),
+      doCommand(buendnisBruchBefehl(zielId), `Bündnis mit ${info.name} gekündigt.`),
     );
   }
 
@@ -5551,13 +5940,13 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
   if (info.handel.aktiv && info.handel.laeuftBisTick !== null) {
     const rest = Math.max(0, info.handel.laeuftBisTick - gameState.tick);
     const aktiv = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-trade-active');
-    aktiv.textContent = `Handelsabkommen aktiv: +${info.handel.goldProTag} Gold pro Tag, noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} (bis Tag ${info.handel.laeuftBisTick + 1}).`;
+    aktiv.textContent = `Handelsabkommen aktiv: +${info.handel.goldProTag} Gold pro Tag auf dein Einkommen, noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} (bis Tag ${info.handel.laeuftBisTick + 1}). Das Gold kommt jeden Tag automatisch dazu.`;
     diplomacyBody.appendChild(aktiv);
   }
   if (info.handel.angebotVomGegenueber) {
     const antwort = el('div', 'ek-btn-reihe');
-    sheetAction(antwort, 'Handel annehmen', 'ek-diplo-trade-accept', info.handel.annehmen, true, () =>
-      doCommand(handelAntwortBefehl(zielId, true), `Handelsabkommen mit ${info.name} geschlossen.`),
+          sheetAction(antwort, 'Handel annehmen', 'ek-diplo-trade-accept', info.handel.annehmen, true, () =>
+      doCommand(handelAntwortBefehl(zielId, true), `Handelsabkommen mit ${info.name} geschlossen: +${TRADE_SIGNING_GOLD} Gold sofort, +${TRADE_GOLD_PER_DAY} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`),
     );
     sheetAction(antwort, 'Handel ablehnen', 'ek-diplo-trade-reject', info.handel.ablehnen, false, () =>
       doCommand(handelAntwortBefehl(zielId, false), `Handelsangebot von ${info.name} abgelehnt.`),
@@ -5569,7 +5958,7 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
     eigen.textContent = `Dein Handelsangebot läuft bis Tag ${info.handel.angebotLaeuftBisTick + 1}.`;
     diplomacyBody.appendChild(eigen);
   }
-  sheetAction(diplomacyBody, `Handelsabkommen anbieten (+${info.handel.goldProTag} Gold/Tag, ${TRADE_DURATION_TICKS} Tage)`, 'ek-diplo-trade-offer', info.handel, false, () =>
+  sheetAction(diplomacyBody, `Handelsabkommen anbieten (+${TRADE_SIGNING_GOLD} Gold sofort, +${info.handel.goldProTag} Gold/Tag für ${TRADE_DURATION_TICKS} Tage)`, 'ek-diplo-trade-offer', info.handel, false, () =>
     doCommand(handelsBefehl(zielId), `Handelsabkommen mit ${info.name} angeboten.`),
   );
 }
@@ -5859,13 +6248,18 @@ function renderArmee(): void {
     armeeBody.appendChild(card);
   }
 
-  // v5.16: Truppen auf der Karte spawnen (eigenes Land oder Buendnispartner)
+  // v9.0: Truppen aufstellen – klares Fenster mit Art, grosser Menge, +/−, Alle und grossem Knopf.
   const spawnTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-spawn-titel');
-  spawnTitel.textContent = 'Truppen auf der Karte spawnen';
+  spawnTitel.textContent = 'Truppen aufstellen';
   armeeBody.appendChild(spawnTitel);
   const spawnHinweis = el('p', 'ek-sheet-note', 'ek-militaer-spawn-hinweis');
-  spawnHinweis.textContent = 'Einheit wählen, dann auf der Karte ein Feld auf eigenem Land oder bei einem Bündnispartner anklicken. Die Truppen erscheinen dort nach der Wartezeit (grün = eigen, gelb = Bündnis, rot = gesperrt).';
+  spawnHinweis.textContent = 'Art und Menge wählen (große Zahl, +/−, Alle), Stadt prüfen und mit einem Klick auf "Aufstellen" losschicken. Die Truppen entstehen in der Stadt nach der Wartezeit.';
   armeeBody.appendChild(spawnHinweis);
+  const spawnGross = el('button', 'ek-sheet-btn ek-sheet-btn--primary ek-spawn-gross-btn', 'ek-militaer-spawn-gross');
+  spawnGross.type = 'button';
+  spawnGross.textContent = 'Truppen aufstellen (Art + Menge wählen)';
+  spawnGross.addEventListener('click', () => oeffneSpawnWahl('infantry'));
+  armeeBody.appendChild(spawnGross);
   const spawnGrid = el('div', 'ek-build-grid ek-militaer-spawn-grid', 'ek-militaer-spawn-grid');
   for (const unit of UNIT_TYPES) {
     const def = UNIT_DEFS[unit];
@@ -6898,6 +7292,10 @@ truppSheet.addEventListener('click', (e) => {
     syncWalkUi();
   }
 });
+$('ek-spawn-close').addEventListener('click', () => schliesseSpawnWahl());
+spawnSheet.addEventListener('click', (e) => {
+  if (e.target === spawnSheet) schliesseSpawnWahl();
+});
 
 // Rechte Rail: Einstellungen, Chat, Rangliste, Fokus, Ton.
 function oeffneMehrPanel(art: 'einstellungen' | 'chat' | 'rangliste', btnId: string): void {
@@ -6934,9 +7332,12 @@ weltlageBtn.addEventListener('click', () => oeffneRailPanel('weltlage'));
 $('ek-weltlage-close').addEventListener('click', closeOverlay);
 $('ek-wirtschaft-close').addEventListener('click', closeOverlay);
 
-// Fokus: Kamera hinter den Avatar setzen.
+// Fokus: Kamera hinter den Avatar setzen (v9.0: auch aus der Kartenansicht – wechselt dorthin zurück).
 $('ek-focus-btn').addEventListener('click', () => {
-  walkSession?.laufwelt.fokus();
+  const session = walkSession;
+  if (!session) return;
+  if (session.laufwelt.ansichtAktiv()) setzeKartenmodus(false);
+  session.laufwelt.fokus();
 });
 
 // Ton-Knopf: schaltet Ton an/aus, speichert den Zustand; beim Einschalten gibt es ein leises Klick.
@@ -6977,6 +7378,7 @@ helpOverlay.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && hilfeOffen) hilfeSchliessen();
+  if (e.key === 'Escape' && spawnWahl) schliesseSpawnWahl();
   if (e.key === 'Escape' && truppWahl) {
     if (truppWahl.zielWaehlen) {
       truppWahl.zielWaehlen = false;

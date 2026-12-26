@@ -175,7 +175,7 @@ test('Bündnisangebot verfällt nach Ablauf der Frist', () => {
   assert.equal(late.ok, false);
 });
 
-test('Bündnisbruch: kostet Macht, senkt Vertrauen, wirkt erst nach 60 Ticks Vorbereitung', () => {
+test('Bündnis kündigen (v9.0): kostet Macht, senkt Vertrauen und Ruf, wirkt sofort und endet im Frieden', () => {
   const state = createTestGame();
   // Bündnis mit Polen, Krieg mit Frankreich (damit DE nicht zu viel Macht braucht)
   assert.equal(applyCommand(state, 'p1', {type: 'offerAlliance', targetNationId: 'PL'}).ok, true);
@@ -195,46 +195,22 @@ test('Bündnisbruch: kostet Macht, senkt Vertrauen, wirkt erst nach 60 Ticks Vor
   assert.equal(state.nations.DE.politicalPower, ppBefore - PP_COST_BREAK_ALLIANCE);
   assert.equal(state.nations.DE.reputation, repBefore + REPUTATION_ON_BREAK_ALLIANCE);
   const relation = getRelation(state, 'DE', 'PL');
-  assert.equal(relation.status, 'allied'); // Bündnis gilt noch während der Vorbereitung
-  assert.ok(relation.betrayal);
-  assert.equal(relation.betrayal?.byNationId, 'DE');
-  assert.equal(relation.betrayal?.endsTick, state.tick + ALLIANCE_BREAK_PREP_TICKS);
+  // v9.0: Das Bündnis endet sofort sichtbar – kein 60-Tage-Wartezustand, kein automatischer Krieg.
+  assert.equal(relation.status, 'peace');
+  assert.equal(relation.betrayal, null);
+  assert.equal(areAllied(state, 'DE', 'PL'), false);
   assert.equal(relation.trust, trustDePlBefore + TRUST_ON_BREAK_ALLIANCE);
   // Strafe: andere Nationen verlieren Vertrauen zum Bündnisbrecher
   assert.equal(getRelation(state, 'DE', 'FR').trust, trustDeFrBefore + TRUST_PENALTY_BETRAYAL_OTHERS);
-  assert.ok(state.events.some((event) => event.type === 'betrayal' && event.text.includes('bereitet den Bruch')));
+  assert.ok(state.events.some((event) => event.type === 'betrayal' && event.text.includes('kündigt das Bündnis mit Polen')));
 
-  // Zweiter Bündnisbruch während der Vorbereitung: abgelehnt
+  // Zweites Kündigen ohne Bündnis: abgelehnt.
   assert.equal(applyCommand(state, 'p1', {type: 'breakAlliance', targetNationId: 'PL'}).ok, false);
-  // Solange das Bündnis läuft: kein Krieg
-  state.nations.DE.politicalPower = 200;
-  assert.equal(applyCommand(state, 'p1', {type: 'declareWar', targetNationId: 'PL'}).ok, false);
-
-  runTicks(state, ALLIANCE_BREAK_PREP_TICKS - 1);
-  assert.equal(getRelation(state, 'DE', 'PL').status, 'allied');
-  assert.equal(getRelation(state, 'DE', 'PL').betrayal !== null, true);
-
+  // Das Bündnis ist beendet: Der Weg ist frei, z. B. ein neues Bündnis oder Krieg.
   runTicks(state, 1);
-  const after = getRelation(state, 'DE', 'PL');
-  // Der Verratene fuehrt 30 Tage Krieg ohne Friedensangebot.
-  assert.equal(after.status, 'war');
-  assert.equal(after.betrayal, null);
-  assert.equal(areAllied(state, 'DE', 'PL'), false);
-  assert.equal(after.noPeaceUntilTick, state.tick + ALLIANCE_BETRAYAL_WAR_TICKS);
-  assert.ok(state.events.some((event) => event.type === 'betrayal' && event.text === 'Deutschland bricht das Bündnis mit Polen.'));
-
-  // Während der 30 Tage ist kein Friedensangebot moeglich (auch nicht vom Verraeter).
+  assert.equal(getRelation(state, 'DE', 'PL').status, 'peace');
   state.nations.DE.politicalPower = 200;
-  const blocked = applyCommand(state, 'p1', {type: 'offerPeace', targetNationId: 'PL', reparationsPct: 0});
-  assert.equal(blocked.ok, false);
-  assert.match(blocked.reason ?? '', /Friedensangebot/);
-  const blockedPl = applyCommand(state, 'p3', {type: 'offerPeace', targetNationId: 'DE', reparationsPct: 0});
-  assert.equal(blockedPl.ok, false);
-
-  runTicks(state, ALLIANCE_BETRAYAL_WAR_TICKS - 1);
-  assert.equal(applyCommand(state, 'p1', {type: 'offerPeace', targetNationId: 'PL', reparationsPct: 0}).ok, false);
-  runTicks(state, 1);
-  assert.equal(applyCommand(state, 'p1', {type: 'offerPeace', targetNationId: 'PL', reparationsPct: 0}).ok, true);
+  assert.equal(applyCommand(state, 'p1', {type: 'declareWar', targetNationId: 'PL'}).ok, true);
 });
 
 test('Bündnis nur bei genügend Vertrauen', () => {

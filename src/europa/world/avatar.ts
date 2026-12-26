@@ -181,8 +181,9 @@ export class Avatar {
     const halter = new THREE.Group();
     halter.name = 'menschModell';
     halter.add(normalisiert);
-    // Das Modell schaut von Haus aus nach -Z; um 180° gedreht passt es zur Klötzchen-Figur (+Z vorn).
-    halter.rotation.y = Math.PI;
+    // v9.0: Das Modell schaut wie die Klötzchen-Figur von Haus aus nach +Z (vorn). Nicht mehr drehen,
+    // sonst läuft die Figur rückwärts (Gesicht zeigt nach hinten).
+    halter.rotation.y = 0;
     halter.scale.setScalar(massstab);
     halter.visible = false;
     this.innen.add(halter);
@@ -224,13 +225,14 @@ export class Avatar {
       this.glieder.push({knochen: k, ruhe: k.quaternion.clone(), wert: 0, faktor, senken, beugen, beugeFaktor, achseSeite, achseVor});
     };
     // Laufbewegung über die vorhandenen Knochen: Beine und Arme gegenläufig schwingen.
-    // Arme werden aus der T-Haltung seitlich nach unten gedreht.
+    // Arme werden aus der T-Haltung seitlich nach unten gedreht (v9.0: Vorzeichen passt zum
+    // nicht mehr um 180° gedrehten Modell, sonst zeigten die Arme beim Laufen nach oben).
     knochen('UpperLeg.L', 1);
     knochen('UpperLeg.R', -1);
     knochen('LowerLeg.L', 0, 0, 0.8, 1);
     knochen('LowerLeg.R', 0, 0, 0.8, -1);
-    knochen('UpperArm.L', -0.7, 1.22);
-    knochen('UpperArm.R', 0.7, -1.22);
+    knochen('UpperArm.L', -0.7, -1.22);
+    knochen('UpperArm.R', 0.7, 1.22);
   }
 
   /** Blendet zwischen echtem Modell (hoch/ultra) und Klötzchen-Figur um. */

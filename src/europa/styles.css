@@ -9566,6 +9566,232 @@ body {
   }
 }
 
+/* ==========================================================================
+   v9.0: Spielgefühl – Spawn-Fenster, grosse Mengen, Handels-Badge, klarere Wege
+   ========================================================================== */
+.ek-spawn-card {
+  width: min(480px, 100%);
+  max-height: min(94vh, 94dvh);
+}
+
+.ek-spawn-body {
+  gap: 10px;
+}
+
+.ek-spawn-gross-btn {
+  width: 100%;
+  min-height: 54px;
+  font-size: 16px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.ek-spawn-gross-box,
+.ek-trupp-gross-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(232, 190, 92, 0.55);
+  background: linear-gradient(180deg, rgba(241, 205, 118, 0.16) 0%, rgba(210, 165, 70, 0.06) 100%);
+  text-align: center;
+}
+
+.ek-spawn-gross,
+.ek-trupp-gross {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ek-spawn-zahl,
+.ek-trupp-gross-zahl {
+  font-size: 54px;
+  line-height: 1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #ffe08a;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.ek-spawn-art,
+.ek-trupp-gross-art {
+  font-size: 17px;
+  font-weight: 800;
+  color: #f6e7c4;
+}
+
+.ek-spawn-max {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(246, 231, 196, 0.72);
+}
+
+.ek-spawn-zeile {
+  gap: 8px;
+}
+
+.ek-trupp-step.ek-spawn-step {
+  width: 50px;
+  height: 50px;
+  font-size: 26px;
+  border-radius: 14px;
+  border-color: rgba(232, 190, 92, 0.75);
+  background: rgba(232, 190, 92, 0.12);
+}
+
+.ek-spawn-alle,
+.ek-trupp-alle {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(232, 190, 92, 0.75);
+  background: rgba(232, 190, 92, 0.14);
+  color: #ffe08a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ek-spawn-alle:disabled,
+.ek-trupp-alle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ek-spawn-kosten {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f3d58a;
+}
+
+.ek-spawn-loss {
+  width: 100%;
+  min-height: 58px;
+  font-size: 17px;
+  letter-spacing: 0.01em;
+}
+
+.ek-spawn-body .ek-trupp-art {
+  min-height: 48px;
+}
+
+/* v9.0: Einheitenart im Spawn-Fenster voll lesbar (5 Spalten, Name ueber Preis). */
+.ek-spawn-arten {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-spawn-arten .ek-trupp-art {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 2px;
+  text-align: center;
+}
+
+.ek-spawn-arten .ek-trupp-art-name {
+  max-width: 100%;
+  font-size: 11.5px;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ek-spawn-arten .ek-trupp-art-zahl {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+@media (max-width: 560px) {
+  .ek-spawn-arten {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ek-spawn-arten .ek-trupp-art {
+    padding: 6px;
+  }
+
+  .ek-spawn-arten .ek-trupp-art-name {
+    font-size: 12.5px;
+  }
+
+  .ek-spawn-arten .ek-trupp-art-zahl {
+    font-size: 11.5px;
+  }
+}
+
+.ek-trupp-fuss .ek-trupp-loss {
+  min-height: 54px;
+  font-size: 16px;
+}
+
+/* Handels-Badge: laufende Handelswege mit Gold/Tag und Resttagen. */
+.ek-handel-badge {
+  position: fixed;
+  left: 50%;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 46;
+  max-width: calc(100vw - 20px);
+  padding: 7px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #7be3a4;
+  background: rgba(19, 60, 40, 0.94);
+  color: #fff8e8;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.ek-handel-badge[hidden] {
+  display: none;
+}
+
+.ek-diplo-meldung--trade {
+  border-color: #3f9f6a;
+  box-shadow: 0 0 0 2px rgba(63, 159, 106, 0.24), 0 12px 30px rgba(32, 58, 44, 0.26);
+}
+
+/* Rechte Lauf-Knöpfe (4 Stück, ohne Sprungknopf) ruecken nach unten. */
+.ekw-seiten--rechts {
+  bottom: max(40px, calc(8px + env(safe-area-inset-bottom, 0px) + 30px));
+}
+
+@media (max-width: 380px) {
+  .ek-spawn-zahl,
+  .ek-trupp-gross-zahl {
+    font-size: 46px;
+  }
+
+  .ek-spawn-art,
+  .ek-trupp-gross-art {
+    font-size: 15px;
+  }
+
+  .ek-trupp-step.ek-spawn-step {
+    width: 46px;
+    height: 46px;
+  }
+
+  .ek-spawn-alle,
+  .ek-trupp-alle {
+    padding: 0 10px;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 760px) and (orientation: portrait) and (max-height: 700px) {
   .ek-start-head {
     padding-top: 32px;
