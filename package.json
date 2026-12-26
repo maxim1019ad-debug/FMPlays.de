@@ -1,7 +1,7 @@
 {
   "name": "fmplays",
   "private": true,
-  "version": "1.9.0",
+  "version": "8.0.0",
   "description": "FMPlays.de - Portal mit Browserspielen",
   "author": "FMPlays",
   "main": "desktop/main.cjs",

@@ -57,6 +57,7 @@ import {
   WELT_SKALA,
   begrenzeAufKarte,
   erstelleLandPruefer,
+  istAufKartenFlaeche,
   filtereKleineRinge,
   kartenEinheitZuWelt,
   landFarbe,
@@ -1211,8 +1212,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Rapier-Charakter-Controller ------------------------------------------
   const physik = new CharakterPhysik({
     hindernisse: reliefPhysik,
-    // v5.15: Die Figur bleibt auf dem Land (Kueste = Wand) und laeuft nicht ins Wasser.
-    istErlaubt: (x, z) => landPruefer(x, z),
+    // v8.0: Die Figur darf über Wasser laufen; nur der äußere Kartenrand blockt.
+    istErlaubt: (x, z) => istAufKartenFlaeche(x, z, 1),
     start: {x: startFrei.x, y: 0, z: startFrei.z},
   });
 
@@ -1816,9 +1817,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         return;
       }
       const begrenzt = begrenzeAufKarte(punkt.x, punkt.z, 1);
-      const frei = findeStartAufLand(landPruefer, begrenzt.x, begrenzt.z);
-      physik.springeZu(frei.x, 0, frei.z);
-      standHoehe = standHoeheFuer(frei.x, frei.z);
+      // v8.0: Auch aufs Wasser springen dürfen; nur auf Land wird ein freier Platz gesucht.
+      const ziel = landPruefer(begrenzt.x, begrenzt.z) ? findeStartAufLand(landPruefer, begrenzt.x, begrenzt.z) : begrenzt;
+      physik.springeZu(ziel.x, 0, ziel.z);
+      standHoehe = standHoeheFuer(ziel.x, ziel.z);
       setzeFigurPosition();
       zielGeglaettet = zielFuerKamera();
       kameraSicher = null;

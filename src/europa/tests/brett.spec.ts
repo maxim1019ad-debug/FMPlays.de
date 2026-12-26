@@ -37,6 +37,31 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);
   });
 
+  it('v8.0: schwarze Linie nur an Grenzen zwischen Ländern, nicht an der Küste (keine schwarzen Zacken)', () => {
+    const quadrat = (id: string, x0: number, x1: number): BrettLand => ({
+      id,
+      name: id,
+      farbe: '#3366cc',
+      pfad: '',
+      ringe: [[
+        {x: x0, z: -5},
+        {x: x1, z: -5},
+        {x: x1, z: 5},
+        {x: x0, z: 5},
+      ]],
+    });
+    // Ein einzelnes Land: überall Küste, also keine schwarze Grenzlinie.
+    const allein = baueBrett([quadrat('AA', -5, 5)]);
+    expect(allein.grenzen.getAttribute('position').count).toBe(0);
+    // Zwei Länder mit gemeinsamer Kante bei x = 0: dort entsteht die Grenzlinie.
+    const zwei = baueBrett([quadrat('AA', -5, 0), quadrat('BB', 0, 5)]);
+    const pos = zwei.grenzen.getAttribute('position');
+    expect(pos.count).toBeGreaterThan(0);
+    for (let i = 0; i < pos.count; i++) {
+      expect(Math.abs(pos.getX(i))).toBeLessThan(1.2);
+    }
+  });
+
   it('v5.6: Küste in Landesfarbe – Seiten dunkler, Kante dünn und nur leicht aufgehellt (kein Sandrand)', () => {
     const land: BrettLand = {
       id: 'XX',
@@ -158,16 +183,23 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
         {x: -10, z: 10},
       ]],
     };
-    const brett = baueBrett([land]);
+    // v8.0: Die schwarze Linie liegt nur an der Grenze zwischen zwei Ländern (hier x = 10).
+    const nachbar: BrettLand = {...land, id: 'YY', ringe: [[
+      {x: 10, z: -10},
+      {x: 30, z: -10},
+      {x: 30, z: 10},
+      {x: 10, z: 10},
+    ]]}
+    const brett = baueBrett([land, nachbar]);
     const pos = brett.grenzen.getAttribute('position');
-    const zs: number[] = [];
-    for (let i = 0; i < 4; i++) zs.push(pos.getZ(i));
-    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(BRETT_GRENZE_M, 4);
+    const xs: number[] = [];
+    for (let i = 0; i < 4; i++) xs.push(pos.getX(i));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(BRETT_GRENZE_M, 4);
     // Kartenansicht: deutlich dickeres Band (2,4 m).
     const dickPos = brett.grenzenDick.getAttribute('position');
-    const dzs: number[] = [];
-    for (let i = 0; i < 4; i++) dzs.push(dickPos.getZ(i));
-    expect(Math.max(...dzs) - Math.min(...dzs)).toBeCloseTo(BRETT_GRENZE_KARTE_M, 4);
+    const dxs: number[] = [];
+    for (let i = 0; i < 4; i++) dxs.push(dickPos.getX(i));
+    expect(Math.max(...dxs) - Math.min(...dxs)).toBeCloseTo(BRETT_GRENZE_KARTE_M, 4);
     expect(BRETT_GRENZE_KARTE_M).toBeGreaterThan(BRETT_GRENZE_M);
   });
 });

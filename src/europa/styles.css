@@ -6993,16 +6993,20 @@ body {
 
 /* Kurze, dezente Meldung nach automatischem Herunterstufen der Grafikstufe. */
 .ek-grafik-auto-meldung {
+  /* v8.0: links und rechts verankern statt nur an der Mitte – sonst wird der Text am Handy
+     zu einer schmalen Spalte neben dem Knopf zusammengedrückt. */
   position: fixed;
-  left: 50%;
+  left: 10px;
+  right: 10px;
   top: calc(env(safe-area-inset-top, 0px) + 56px);
-  transform: translateX(-50%);
+  margin-inline: auto;
+  width: fit-content;
   z-index: 61;
   display: flex;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  max-width: min(94vw, 470px);
+  max-width: min(470px, calc(100vw - 20px));
   padding: 8px 10px 8px 14px;
   border-radius: 14px;
   border: 1px solid var(--ek-border);
@@ -7015,8 +7019,11 @@ body {
 }
 
 .ek-grafik-auto-text {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .ek-grafik-auto-btn {

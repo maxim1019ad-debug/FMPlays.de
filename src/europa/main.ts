@@ -2617,8 +2617,10 @@ function renderDiploMeldungen(): void {
     okReject: string;
   }
   const angebote: OffeneMeldung[] = [];
+  // v8.0: Abgelaufen heißt wirklich weg (rest <= 0), und der Zähler zeigt nie "0 Tage".
+  const nochGueltig = (expiresTick: number): boolean => expiresTick - gameState.tick >= 1;
   const restText = (expiresTick: number): string => {
-    const rest = Math.max(0, expiresTick - gameState.tick);
+    const rest = Math.max(1, expiresTick - gameState.tick);
     return `Noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} gültig`;
   };
   for (const key of Object.keys(gameState.relations).sort()) {
@@ -2626,7 +2628,7 @@ function renderDiploMeldungen(): void {
     for (const offer of relation.peaceOffers) {
       if (offer.toNationId !== eigeneId) continue;
       const from = gameState.nations[offer.fromNationId];
-      if (!from || !from.active || gameState.tick > offer.expiresTick) continue;
+      if (!from || !from.active || !nochGueltig(offer.expiresTick)) continue;
       angebote.push({
         typ: 'peace',
         fromId: offer.fromNationId,
@@ -2646,7 +2648,7 @@ function renderDiploMeldungen(): void {
     const allianceOffer = relation.allianceOffer;
     if (allianceOffer && allianceOffer.toNationId === eigeneId && allianceOffer.fromNationId !== eigeneId) {
       const from = gameState.nations[allianceOffer.fromNationId];
-      if (from && from.active && gameState.tick <= allianceOffer.expiresTick) {
+      if (from && from.active && nochGueltig(allianceOffer.expiresTick)) {
         angebote.push({
           typ: 'alliance',
           fromId: allianceOffer.fromNationId,
@@ -2667,7 +2669,7 @@ function renderDiploMeldungen(): void {
     const tradeOffer = relation.tradeOffer;
     if (tradeOffer && tradeOffer.toNationId === eigeneId && tradeOffer.fromNationId !== eigeneId) {
       const from = gameState.nations[tradeOffer.fromNationId];
-      if (from && from.active && gameState.tick <= tradeOffer.expiresTick) {
+      if (from && from.active && nochGueltig(tradeOffer.expiresTick)) {
         angebote.push({
           typ: 'trade',
           fromId: tradeOffer.fromNationId,
@@ -2693,7 +2695,8 @@ function renderDiploMeldungen(): void {
   }
   diploMeldungen.hidden = false;
   diploMeldungen.replaceChildren();
-  for (const angebot of angebote.slice(0, 3)) {
+  // v8.0: Immer nur ein Angebot gleichzeitig zeigen (keine Stapel über der Karte).
+  for (const angebot of angebote.slice(0, 1)) {
     const box = el('div', `ek-diplo-meldung ek-diplo-meldung--${angebot.typ}`, angebot.boxId);
     box.dataset.typ = angebot.typ;
     const text = el('p', 'ek-diplo-meldung-text', angebot.textId);

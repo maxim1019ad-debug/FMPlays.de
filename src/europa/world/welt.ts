@@ -56,6 +56,13 @@ export function weltZuLonLat(x: number, z: number): {lat: number; lon: number} {
   };
 }
 
+/** v8.0: Liegt der Punkt auf der Kartenfläche (mit Rand)? Nur der äußere Kartenrand blockt. */
+export function istAufKartenFlaeche(x: number, z: number, rand = 1): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const {halbBreite, halbTiefe} = weltMasse();
+  return Math.abs(x) <= halbBreite - rand && Math.abs(z) <= halbTiefe - rand;
+}
+
 /** Begrenzt einen Weltpunkt auf die Kartenfläche (mit Rand). */
 export function begrenzeAufKarte(x: number, z: number, rand = 1): WeltPunkt {
   const {halbBreite, halbTiefe} = weltMasse();

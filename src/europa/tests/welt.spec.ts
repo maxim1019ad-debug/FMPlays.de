@@ -9,6 +9,7 @@ import {
   nachbarLaender,
   normalisiereLandId,
   pruefeFarbe,
+  istAufKartenFlaeche,
   schliesseLandLuecken,
   startPunktFuerLand,
   weltMasse,
@@ -58,6 +59,18 @@ describe('Weltkoordinaten', () => {
     const p = begrenzeAufKarte(99999, -99999, 1);
     expect(p.x).toBeCloseTo(halbBreite - 1, 6);
     expect(p.z).toBeCloseTo(-(halbTiefe - 1), 6);
+  });
+
+  it('v8.0: nur der äußere Kartenrand blockt, Wasser in der Karte ist erlaubt', () => {
+    const {halbBreite, halbTiefe} = weltMasse();
+    expect(istAufKartenFlaeche(0, 0)).toBe(true);
+    // Mitten im Atlantik (Wasser) ist erlaubt.
+    expect(istAufKartenFlaeche(-halbBreite * 0.8, 0)).toBe(true);
+    expect(istAufKartenFlaeche(halbBreite - 0.5, 0)).toBe(false);
+    expect(istAufKartenFlaeche(-(halbBreite - 0.5), 0)).toBe(false);
+    expect(istAufKartenFlaeche(0, halbTiefe - 0.5)).toBe(false);
+    expect(istAufKartenFlaeche(0, -(halbTiefe - 0.5))).toBe(false);
+    expect(istAufKartenFlaeche(Number.NaN, 0)).toBe(false);
   });
 });
 

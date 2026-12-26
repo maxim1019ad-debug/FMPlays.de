@@ -11,6 +11,9 @@ import {
   type Punkt2,
 } from './plattformen';
 
+/** v8.0: Abstand der Probe nach außen, um Küste (Wasser) von einer Grenze zwischen Ländern zu trennen. */
+const GRENZ_PROBE_M = 1.1;
+
 /** v7.2: Grenzlinie im Laufmodus schlanker (0,9 m), in der Kartenansicht dick und schwarz (2,4 m). */
 export const BRETT_GRENZE_M = 0.9;
 /** v7.2: Grenzlinie in der Kartenansicht (ganze Karte von oben, wie im Vorbild kraeftig schwarz). */
@@ -141,6 +144,79 @@ function verschmelzeBaender(baender: readonly THREE.BufferGeometry[]): THREE.Buf
   return geo;
 }
 
+/** v8.0: Punkt-in-Ring-Test (gerade/ungerade Regel, reine Rechnung ohne DOM). */
+function punktInRing(x: number, z: number, ring: readonly Punkt2[]): boolean {
+  let drin = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin;
+  }
+  return drin;
+}
+
+/**
+ * v8.0: Markiert je Ring, welche Kanten eine Grenze zwischen zwei Ländern sind (dort liegt
+ * außen sofort anderes Land) und welche Küste sind (außen Wasser). Nur Grenzkanten bekommen
+ * die schwarze Linie; so gibt es am Küstenrand keine schwarzen Zacken mehr.
+ */
+function grenzKantenFilter(ringe: readonly (readonly Punkt2[])[]): Map<readonly Punkt2[], boolean[]> {
+  const boxes = ringe.map((ring) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const p of ring) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minZ = Math.min(minZ, p.z);
+      maxZ = Math.max(maxZ, p.z);
+    }
+    return {minX, maxX, minZ, maxZ};
+  });
+  const filter = new Map<readonly Punkt2[], boolean[]>();
+  for (let r = 0; r < ringe.length; r++) {
+    const ring = ringe[r];
+    if (ring.length < 3) {
+      filter.set(ring, []);
+      continue;
+    }
+    // Gleiche Orientierung wie baueBand, damit die Normale nach außen zeigt.
+    let flaeche = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i];
+      const q = ring[(i + 1) % ring.length];
+      flaeche += p.x * q.z - q.x * p.z;
+    }
+    const orientiert = flaeche >= 0 ? ring : ring.slice().reverse();
+    const maske: boolean[] = new Array(ring.length).fill(false);
+    for (let i = 0; i < ring.length; i++) {
+      const p = orientiert[i];
+      const q = orientiert[(i + 1) % orientiert.length];
+      const dx = q.x - p.x;
+      const dz = q.z - p.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-5) continue;
+      const nx = dz / len;
+      const nz = -dx / len;
+      const px = (p.x + q.x) / 2 + nx * GRENZ_PROBE_M;
+      const pz = (p.z + q.z) / 2 + nz * GRENZ_PROBE_M;
+      let grenze = false;
+      for (let k = 0; k < ringe.length && !grenze; k++) {
+        if (k === r) continue;
+        const box = boxes[k];
+        if (px < box.minX || px > box.maxX || pz < box.minZ || pz > box.maxZ) continue;
+        if (punktInRing(px, pz, ringe[k])) grenze = true;
+      }
+      // Index im unorientierten Ring (baueBand orientiert selbst um).
+      const original = orientiert === ring ? i : (ring.length - 2 - i + ring.length) % ring.length;
+      maske[original] = grenze;
+    }
+    filter.set(ring, maske);
+  }
+  return filter;
+}
+
 /** Farbe der Oberseite: die klare Landesfarbe selbst (flach, ohne Tönung). */
 export function brettObenFarbe(landfarbe: THREE.Color): THREE.Color {
   return landfarbe.clone();
@@ -165,6 +241,8 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   let kanteVerts = 0;
   let anzahlKloetze = 0;
   let dreiecke = 0;
+  const alleRinge: readonly (readonly Punkt2[])[] = flaechen.flatMap((land) => land.ringe);
+  const grenzFilter = grenzKantenFilter(alleRinge);
   for (const land of flaechen) {
     const landfarbe = new THREE.Color(land.farbe);
     const startO = obenVerts;
@@ -188,8 +266,10 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       obenVerts += obenAnzahl;
       seitenVerts += seitenAnzahl;
       kanteVerts += kanteAnzahl;
-      grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
-      grenzBreitBaender.push(baueBand(ring, BRETT_GRENZE_KARTE_M, BRETT_GRENZE_Y));
+      const maske = grenzFilter.get(ring);
+      const nurGrenze = maske ? (i: number) => Boolean(maske[i]) : undefined;
+      grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y, nurGrenze));
+      grenzBreitBaender.push(baueBand(ring, BRETT_GRENZE_KARTE_M, BRETT_GRENZE_Y, nurGrenze));
       if (KUESTE_BREITE_M > 0) kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
       dreiecke += (teile.oben.index?.count ?? 0) / 3 + seitenAnzahl / 3 + (teile.kante.index?.count ?? 0) / 3;
     }

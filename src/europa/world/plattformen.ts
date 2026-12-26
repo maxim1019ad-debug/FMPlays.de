@@ -197,7 +197,7 @@ export function bauePlattform(ringEingabe: readonly Punkt2[]): PlattformTeile | 
  * Flaches Band entlang eines Umrisses (Ring in Weltkoordinaten): nach außen und innen um
  * breite/2 versetzt, auf Höhe y. Wird für die helle Kante und die Grenzlinien genutzt.
  */
-export function baueBand(ringEingabe: readonly Punkt2[], breite: number, y = 0.012): THREE.BufferGeometry {
+export function baueBand(ringEingabe: readonly Punkt2[], breite: number, y = 0.012, kanteBehalten?: (kantenIndex: number) => boolean): THREE.BufferGeometry {
   const ring = orientiere(ringEingabe);
   const kPos: number[] = [];
   const kNor: number[] = [];
@@ -228,6 +228,7 @@ export function baueBand(ringEingabe: readonly Punkt2[], breite: number, y = 0.0
     innen.push({x: cur.x - mx * versatz, z: cur.z - mz * versatz});
   }
   for (let i = 0; i < ring.length; i++) {
+    if (kanteBehalten && !kanteBehalten(i)) continue;
     const j = (i + 1) % ring.length;
     const a = aussen[i];
     const b = aussen[j];
