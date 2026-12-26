@@ -26,10 +26,9 @@ function flaechen(): BrettLand[] {
 }
 
 describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
-  it('Maße: schmale Grenze und tiefe Lage knapp über dem Boden', () => {
-    // Schmal und scharf statt dickem schwarzem Saum (früher 2,6 m).
-    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(0.15);
-    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(0.2);
+  it('v7.1: Maße: dickes schwarzes Grenzband (1 bis 9 m) und flache Lage knapp über dem Boden', () => {
+    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(1);
+    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(9);
     expect(BRETT_GRENZE_Y).toBeGreaterThan(0);
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);
   });
@@ -142,7 +141,7 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     expect(col.getZ(0)).toBeCloseTo(soll.b, 4);
   });
 
-  it('Grenzband ist schmal (42 cm breit) um den Umriss eines Quadrats', () => {
+  it('v7.1: Grenzband ist 1,2 m breit um den Umriss eines Quadrats', () => {
     const land: BrettLand = {
       id: 'XX',
       name: 'Testland',

@@ -185,14 +185,14 @@ void main() {
     d = texture2D(uAbstand, uv).r * uMaxMeter;
   }
 
-  // Farbe nach Tiefe: helles Türkis am Ufer, Blau im Mittelfeld, dunkles Blau draußen.
-  vec3 flach = vec3(0.30, 0.78, 0.80);
-  vec3 mittel = vec3(0.10, 0.46, 0.66);
-  vec3 tief = vec3(0.04, 0.22, 0.42);
-  vec3 tiefer = vec3(0.02, 0.13, 0.29);
+  // v7.1: kräftiges Blau, heller an der Küste (helles Blau am Ufer, sattes Blau draußen).
+  vec3 flach = vec3(0.24, 0.62, 0.90);
+  vec3 mittel = vec3(0.09, 0.40, 0.80);
+  vec3 tief = vec3(0.04, 0.24, 0.62);
+  vec3 tiefer = vec3(0.02, 0.15, 0.46);
   vec3 col;
   if (uBinnen > 0.5) {
-    col = mix(vec3(0.33, 0.74, 0.80), vec3(0.15, 0.53, 0.72), clamp(0.5 + h * 1.5, 0.0, 1.0));
+    col = mix(vec3(0.28, 0.60, 0.88), vec3(0.12, 0.42, 0.78), clamp(0.5 + h * 1.5, 0.0, 1.0));
   } else {
     float dd = d + h * 1.5;
     col = mix(flach, mittel, smoothstep(0.4, 7.0, dd));

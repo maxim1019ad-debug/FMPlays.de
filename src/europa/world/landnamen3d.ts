@@ -7,12 +7,12 @@ import {parsePath} from '../lib/geo';
 import {landSchriftText, punktImLand} from './landnamen';
 import {WELT_SKALA, weltMasse} from './welt';
 
-/** Aufbau des Namens-Bildspeichers: 4 Spalten x 12 Zeilen = 48 Zellen. */
+/** v7.1: Ein gemeinsamer 2048er-Bildspeicher: 4 Spalten x 16 Zeilen = 64 Zellen (2048 x 2048). */
 export const LANDNAME_ATLAS = {
   spalten: 4,
-  zeilen: 12,
-  zelleBreite: 768,
-  zelleHoehe: 120,
+  zeilen: 16,
+  zelleBreite: 512,
+  zelleHoehe: 128,
 } as const;
 
 /** v5.7: Größte und kleinste Buchstabenhöhe auf dem Boden (Meter, Maßstab 6 m). */
@@ -250,7 +250,7 @@ export interface LandnamenAtlas {
   entfernen(): void;
 }
 
-/** Malt alle gebogenen Ländernamen in einen Bildspeicher (2048 x 960). Ohne DOM null. */
+/** Malt alle Ländernamen in einen gemeinsamen Bildspeicher (2048 x 2048). Ohne DOM null. */
 export function erstelleLandnamenAtlas(plaetze: readonly LandnamePlatz[]): LandnamenAtlas | null {
   if (typeof document === 'undefined') return null;
   const {spalten, zeilen, zelleBreite, zelleHoehe} = LANDNAME_ATLAS;
@@ -333,8 +333,16 @@ export interface LandnamenEbene {
   entsorgen(): void;
 }
 
+/** v7.1: Felder je Namensfläche (Länge x Breite); die Fläche wird aufs Gelände gelegt. */
+export const LANDNAME_FELDER = {x: 6, y: 2} as const;
+/** Abstand der Namensfläche über dem Boden (Meter, gegen Flackern). */
+export const LANDNAME_HOEHE_UEBER_BODEN = 0.05;
+
 /** Baut die Namen-Ebene (ein Netz, ein Aufruf) aus den gefundenen Plätzen. Ohne DOM null. */
-export function erstelleLandnamenEbene(plaetze: readonly LandnamePlatz[]): LandnamenEbene | null {
+export function erstelleLandnamenEbene(
+  plaetze: readonly LandnamePlatz[],
+  hoeheBei?: (x: number, z: number) => number,
+): LandnamenEbene | null {
   const atlas = erstelleLandnamenAtlas(plaetze);
   if (!atlas) return null;
   const {spalten, zeilen, zelleBreite, zelleHoehe} = LANDNAME_ATLAS;
@@ -342,7 +350,8 @@ export function erstelleLandnamenEbene(plaetze: readonly LandnamePlatz[]): Landn
   const nor: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  let basis = 0;
+  const fx = LANDNAME_FELDER.x;
+  const fy = LANDNAME_FELDER.y;
   for (const platz of plaetze) {
     const spalte = platz.zelle % spalten;
     const zeile = Math.floor(platz.zelle / spalten);
@@ -353,26 +362,38 @@ export function erstelleLandnamenEbene(plaetze: readonly LandnamePlatz[]): Landn
     const v0 = 1 - ((zeile + 1) * zelleHoehe) / (zeilen * zelleHoehe);
     const hb = platz.breite / 2;
     const hh = platz.hoehe / 2;
-    const ecken: [number, number, number, number][] = [
-      [-hb, -hh, u0, v0], // unten links
-      [hb, -hh, u1, v0], // unten rechts
-      [hb, hh, u1, v1], // oben rechts
-      [-hb, hh, u0, v1], // oben links
-    ];
-    for (const [u, v, tu, tv] of ecken) {
-      pos.push(platz.cx + platz.richtung.x * u + platz.oben.x * v, 0, platz.cz + platz.richtung.z * u + platz.oben.z * v);
-      nor.push(0, 1, 0);
-      uv.push(tu, tv);
+    // In Felder geteilt: jeder Eckpunkt sitzt auf dem Gelände (terrainY), damit der Name
+    // über Hügel und Berge sauber aufliegt.
+    const basis = pos.length / 3;
+    for (let iy = 0; iy <= fy; iy++) {
+      for (let ix = 0; ix <= fx; ix++) {
+        const u = -hb + (ix / fx) * platz.breite;
+        const v = -hh + (iy / fy) * platz.hoehe;
+        const x = platz.cx + platz.richtung.x * u + platz.oben.x * v;
+        const z = platz.cz + platz.richtung.z * u + platz.oben.z * v;
+        const y = (hoeheBei ? Math.max(0, hoeheBei(x, z)) : 0) + LANDNAME_HOEHE_UEBER_BODEN;
+        pos.push(x, y, z);
+        nor.push(0, 1, 0);
+        uv.push(u0 + (ix / fx) * (u1 - u0), v0 + (iy / fy) * (v1 - v0));
+      }
     }
-    // Fläche so drehen, dass die Normale nach oben (+Y) zeigt.
-    const ax = pos[(basis + 1) * 3] - pos[basis * 3];
-    const az = pos[(basis + 1) * 3 + 2] - pos[basis * 3 + 2];
-    const bx = pos[(basis + 2) * 3] - pos[basis * 3];
-    const bz = pos[(basis + 2) * 3 + 2] - pos[basis * 3 + 2];
-    const ny = az * bx - ax * bz;
-    if (ny >= 0) idx.push(basis, basis + 1, basis + 2, basis, basis + 2, basis + 3);
-    else idx.push(basis, basis + 2, basis + 1, basis, basis + 3, basis + 2);
-    basis += 4;
+    const zeileBreite = fx + 1;
+    for (let iy = 0; iy < fy; iy++) {
+      for (let ix = 0; ix < fx; ix++) {
+        const a = basis + iy * zeileBreite + ix;
+        const b = a + 1;
+        const c = b + zeileBreite;
+        const d = a + zeileBreite;
+        // Fläche so drehen, dass die Normale nach oben (+Y) zeigt.
+        const ax = pos[b * 3] - pos[a * 3];
+        const az = pos[b * 3 + 2] - pos[a * 3 + 2];
+        const bx = pos[c * 3] - pos[a * 3];
+        const bz = pos[c * 3 + 2] - pos[a * 3 + 2];
+        const ny = az * bx - ax * bz;
+        if (ny >= 0) idx.push(a, b, c, a, c, d);
+        else idx.push(a, c, b, a, d, c);
+      }
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

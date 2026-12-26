@@ -370,7 +370,7 @@ function baueBaumVorlage(wurzel: THREE.Object3D): {geometrie: THREE.BufferGeomet
 }
 
 /** 1500 (Handy) bzw. 1700 (PC) Bäume: rund um Städte, an Küsten und in Gruppen, nur auf Land. */
-function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], land = erstelleLandPruefer(1024)): BaumTeile {
+function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], land = erstelleLandPruefer(1024), hoeheBei?: (x: number, z: number) => number): BaumTeile {
   const masse = weltMasse();
   const staemme = verteileBaeume({
     anzahl,
@@ -404,7 +404,9 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], lan
   for (let i = 0; i < staemme.length; i++) {
     const b = staemme[i];
     quat.setFromAxisAngle(up, b.dreh);
-    matrix.compose(new THREE.Vector3(b.x, 0, b.z), quat, new THREE.Vector3(b.breite, b.hoehe, b.breite));
+    // v7.1: Bäume stehen auf terrainY (dieselbe Höhenfunktion wie Städte und Figur).
+    const by = hoeheBei ? Math.max(0, hoeheBei(b.x, b.z)) : 0;
+    matrix.compose(new THREE.Vector3(b.x, by, b.z), quat, new THREE.Vector3(b.breite, b.hoehe, b.breite));
     stammMesh.setMatrixAt(i, matrix);
     kronenMesh.setMatrixAt(i, matrix);
   }
@@ -919,8 +921,20 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // sicher hinter dem Land hält (mit Shader-Material nötig; polygonOffset bleibt an).
   wasser.position.y = WASSER_HOEHE - 0.08;
   wasser.renderOrder = -4;
+  // v7.1: Das Meer schreibt keinen Tiefenwert. Es wird zuerst gezeichnet, danach das Land:
+  // so kann das Wasser an der Küste und im flachen Blickwinkel nie über das Land flackern.
+  wasserMat.depthWrite = false;
   wasser.userData.keinSchatten = true;
   scene.add(wasser);
+  // v7.1: Seeboden unter dem Wasser (Sandton), damit von unten und an der Küste kein Loch zu sehen ist.
+  const seebodenMat = new THREE.MeshLambertMaterial({color: '#c9b98a'});
+  const seeboden = new THREE.Mesh(wasserGeo, seebodenMat);
+  seeboden.name = 'seeboden';
+  seeboden.rotation.x = -Math.PI / 2;
+  seeboden.position.y = WASSER_HOEHE - 1.6;
+  seeboden.renderOrder = -5;
+  seeboden.userData.keinSchatten = true;
+  scene.add(seeboden);
 
   // --- Karte, Farben ---------------------------------------------------------
   let landId = normalisiereLandId(optionen.landId);
@@ -967,6 +981,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         'float ekKorn = ekNoise(vWeltXZ * 7.0) * 0.5 + ekNoise(vWeltXZ * 21.0) * 0.32 + ekNoise(vWeltXZ * 2.1) * 0.18;',
         'float ekFleck = ekNoise(vWeltXZ * 0.8 + 17.0);',
         'diffuseColor.rgb *= 0.9 + ekKorn * 0.14 + (ekFleck - 0.5) * 0.08;',
+        // v7.1: Schnee- und Sandflecken als weiches prozedurales Rauschen aus Weltkoordinaten.
+        'float ekSchnee = smoothstep(0.7, 0.86, ekNoise(vWeltXZ * 0.23 + 4.7)) * smoothstep(0.35, 0.7, ekNoise(vWeltXZ * 0.9 + 11.0));',
+        'float ekSand = smoothstep(0.66, 0.84, ekNoise(vWeltXZ * 0.31 + 31.0)) * smoothstep(0.35, 0.7, ekNoise(vWeltXZ * 1.1 + 5.0));',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.93, 0.95), ekSchnee * 0.22);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.82, 0.62), ekSand * 0.2);',
         // v5.16: Erobertes Gebiet traegt die Farbe des Eroberers mit klaren diagonalen Streifen.
         'if (vErobert > 0.5) {',
         '  float ekStreifen = step(0.5, fract((vWeltXZ.x + vWeltXZ.y) * 0.42));',
@@ -974,14 +993,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         '}',
       ].join('\n'));
   };
-  brettObenMat.customProgramCacheKey = () => 'ek-boden-korn-v516';
+  brettObenMat.customProgramCacheKey = () => 'ek-boden-korn-v71';
   const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
-  // v5.7: dicke schwarze Filzstift-Linie flach auf dem Boden.
-  // v5.9: dünne dunkelgraue Linie (15 cm, 6 cm über dem Gelände), polygonOffset + depthWrite: false.
-  // Kein breites hellblaues Flachwasser-Band mehr – das Meer beginnt direkt am Land.
-  // v5.12: etwas helleres Dunkelgrau, damit auch der Küstenrand bei naher Kamera dezent bleibt.
-  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#4a515c', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
+  // v7.1: dicke schwarze Linie (Band 6 m, 6 cm über dem Boden) flach auf dem Boden,
+  // entlang aller Grenzen und Küsten; polygonOffset + depthWrite: false gegen Flackern.
+  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#111418', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
   const brettKuesteMat = new THREE.MeshBasicMaterial({color: '#9fdcf8', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false});
   plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat, brettKuesteMat);
   const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);
@@ -1087,12 +1104,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       }
     }
   }
-  const landnamen = erstelleLandnamenEbene(landnamenPlaetzeListe);
-  if (landnamen) {
-    landnamen.mesh.visible = true;
-    scene.add(landnamen.mesh);
-  }
-
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
   // v6.5: Landwege erst beim ersten Bedarf bauen (schneller Start der Laufwelt).
@@ -1119,13 +1130,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   scene.add(gewaesserMesh);
 
   const staedtePunkte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
-  // v6.6: alle Stufen teilen sich einen Baumvorrat (groesste Stufe); die sichtbare Zahl steuert die Grafikstufe.
-  const maxGrafik = werteFuer('ultra', mobil);
-  const baeume = baueBaeume(Math.max(maxGrafik.baeume, mobil ? BAEUME_MOBIL : BAEUME_PC), staedtePunkte, landPruefer);
-  baeume.staemme.castShadow = grafik.schatten && grafik.baumSchatten;
-  baeume.kronen.castShadow = grafik.schatten && grafik.baumSchatten;
-  scene.add(baeume.staemme, baeume.kronen);
-
   const relief = baueRelief(staedtePunkte, landPruefer, mobil ? 0.6 : 1);
   scene.add(relief.gruppe);
   const reliefHindernisse: KameraHindernis[] = relief.punkte.map((p) => ({
@@ -1140,7 +1144,21 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     r: p.radius * (p.art === 'berg' ? 0.5 : 0.42),
     h: p.hoehe * (p.art === 'berg' ? 0.75 : 0.9),
   }));
+  // v7.1: eine gemeinsame Höhenfunktion terrainY für alle Requisiten (Bäume, Namen, Städte, Figur).
   const bodenHoehe = (x: number, z: number): number => terrainY(x, z, relief.punkte);
+  // v7.1: Ländernamen in Feldern aufs Gelände gelegt, ein gemeinsamer 2048er-Atlas, ein Aufruf.
+  const landnamen = erstelleLandnamenEbene(landnamenPlaetzeListe, bodenHoehe);
+  if (landnamen) {
+    landnamen.mesh.visible = true;
+    scene.add(landnamen.mesh);
+  }
+
+  // v6.6: alle Stufen teilen sich einen Baumvorrat (groesste Stufe); die sichtbare Zahl steuert die Grafikstufe.
+  const maxGrafik = werteFuer('ultra', mobil);
+  const baeume = baueBaeume(Math.max(maxGrafik.baeume, mobil ? BAEUME_MOBIL : BAEUME_PC), staedtePunkte, landPruefer, bodenHoehe);
+  baeume.staemme.castShadow = grafik.schatten && grafik.baumSchatten;
+  baeume.kronen.castShadow = grafik.schatten && grafik.baumSchatten;
+  scene.add(baeume.staemme, baeume.kronen);
 
   // v5.10: keine Schiffe mehr im Wasser – die einfachen Klötze sahen aus wie dunkle Planken.
   const schiffe = baueSchiffe(
@@ -1736,6 +1754,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       fliesenTextur.dispose();
       wasserGeo.dispose();
       wasserMat.dispose();
+      seebodenMat.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       container.style.touchAction = vorherTouchAction;

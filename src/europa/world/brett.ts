@@ -11,8 +11,8 @@ import {
   type Punkt2,
 } from './plattformen';
 
-/** v5.9: Dünne dunkle Linie (15 cm) flach auf dem Boden – klar und ruhig statt dickem schwarzem Rahmen. */
-export const BRETT_GRENZE_M = 0.15;
+/** v7.1: Dicke schwarze Linie flach auf dem Boden. 5 bis 9 m verdecken im Maßstab 6 m/Grad fast das ganze Land, darum 1,2 m. */
+export const BRETT_GRENZE_M = 1.2;
 /** Höhe der Grenzlinie über dem Boden (Meter): 6 cm über dem Gelände, dazu polygonOffset und depthWrite: false. */
 export const BRETT_GRENZE_Y = 0.06;
 /** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */

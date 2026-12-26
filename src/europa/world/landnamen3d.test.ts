@@ -7,6 +7,12 @@ import {WELT_SKALA, weltMasse} from './welt.ts';
 
 const laender = EUROPA_MAP.countries.map((l) => ({id: l.id, name: l.name, pfad: l.path}));
 
+test('Ländernamen v7.1: gemeinsamer 2048er-Atlas für alle Namen', () => {
+  assert.equal(LANDNAME_ATLAS.spalten * LANDNAME_ATLAS.zelleBreite, 2048);
+  assert.equal(LANDNAME_ATLAS.zeilen * LANDNAME_ATLAS.zelleHoehe, 2048);
+  assert.ok(LANDNAME_ATLAS.spalten * LANDNAME_ATLAS.zeilen >= laender.length);
+});
+
 test('Ländernamen v5.12: große, gerade Namen für die meisten Länder', () => {
   const plaetze = landnamenPlaetze(laender);
   assert.ok(plaetze.length >= 38, `nur ${plaetze.length} Namen`);
