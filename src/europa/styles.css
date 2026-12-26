@@ -9042,3 +9042,132 @@ body {
 .ek-meldung--verlust .ek-meldung-tag {
   color: #a02c39;
 }
+
+/* v7.8: Diplomatie-Angebote, Frieden, Buendnis, Handel und Farben in der Ereigniszeile. */
+.ek-diplo-meldungen {
+  max-width: calc(100vw - 20px);
+}
+
+.ek-diplo-meldung {
+  border: 2px solid rgba(199, 154, 59, 0.9);
+  overflow-wrap: anywhere;
+}
+
+.ek-diplo-meldung--alliance {
+  border-color: #2f8f5b;
+  box-shadow: 0 0 0 2px rgba(47, 143, 91, 0.22), 0 12px 30px rgba(32, 58, 44, 0.26);
+}
+
+.ek-diplo-meldung--peace {
+  border-color: #3d7fb5;
+  box-shadow: 0 0 0 2px rgba(61, 127, 181, 0.22), 0 12px 30px rgba(32, 58, 44, 0.26);
+}
+
+.ek-diplo-meldung--trade {
+  border-color: #b8862b;
+  box-shadow: 0 0 0 2px rgba(184, 134, 43, 0.24), 0 12px 30px rgba(32, 58, 44, 0.26);
+}
+
+/* Angebote auch im Lauf-Modus sichtbar halten (nicht von der Karte verdecken). */
+.ek-map--walk .ek-diplo-meldungen {
+  display: flex !important;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  z-index: 40;
+  pointer-events: none;
+}
+
+.ek-map--walk .ek-diplo-meldung {
+  pointer-events: auto;
+  width: min(420px, calc(100vw - 20px));
+}
+
+.ek-diplo-meldung-text {
+  overflow-wrap: anywhere;
+}
+
+.ek-banner.ek-banner--gut,
+.ek-news.is-gut {
+  border-color: #34b36b;
+  background: rgba(19, 82, 48, 0.97);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(52, 179, 107, 0.38), 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.ek-news.is-gut .ek-news-dot {
+  background: #7be3a4;
+}
+
+.ek-banner.ek-banner--schlecht,
+.ek-news.is-schlecht {
+  border-color: #ff5a5a;
+  background: rgba(110, 16, 24, 0.97);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.4), 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.ek-news.is-schlecht .ek-news-dot {
+  background: #ff7a7a;
+}
+
+.ekw-ticker.is-gut {
+  border: 2px solid #34b36b;
+  background: rgba(19, 82, 48, 0.96);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(52, 179, 107, 0.32);
+}
+
+.ekw-ticker.is-schlecht {
+  border: 2px solid #ff5a5a;
+  background: rgba(110, 16, 24, 0.96);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 90, 90, 0.35);
+}
+
+.ek-meldung--gut {
+  border-color: #2f9c5e;
+  border-left-width: 4px;
+  background: rgba(47, 156, 94, 0.1);
+  color: #145a33;
+}
+
+.ek-meldung--gut .ek-meldung-tag {
+  color: #1c7442;
+}
+
+.ek-meldung--schlecht {
+  border-color: #e5484d;
+  border-left-width: 4px;
+  background: rgba(229, 72, 77, 0.1);
+  color: #7f1f2b;
+}
+
+.ek-meldung--schlecht .ek-meldung-tag {
+  color: #a02c39;
+}
+
+@media (max-width: 380px) {
+  .ek-diplo-meldung {
+    padding: 8px;
+  }
+
+  .ek-diplo-meldung-text {
+    font-size: 12px;
+  }
+
+  .ek-diplo-meldung-actions {
+    gap: 6px;
+  }
+}
+
+.ek-diplo-row,
+.ek-diplo-text {
+  min-width: 0;
+}
+
+.ek-diplo-meta {
+  overflow-wrap: anywhere;
+}
+
+.ek-wirtschaft-handel {
+  border-left: 3px solid #2f9c5e;
+}

@@ -60,10 +60,12 @@ import {
   offerAlliance,
   offerPact,
   offerPeace,
+  offerTrade,
   relationKey,
   respondAlliance,
   respondPact,
   respondPeace,
+  respondTrade,
   stepDiplomacy,
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
@@ -306,11 +308,19 @@ export function stepTick(state: GameState): void {
 }
 
 function stepEconomyPhase(state: GameState): void {
+  // v7.8: Handelseinnahmen einmal je Tick fuer alle Nationen sammeln.
+  const handelsBonus = new Map<string, number>();
+  for (const relation of Object.values(state.relations)) {
+    const deal = relation.tradeDeal;
+    if (!deal || state.tick >= deal.endsTick) continue;
+    handelsBonus.set(relation.a, (handelsBonus.get(relation.a) ?? 0) + deal.goldPerDay);
+    handelsBonus.set(relation.b, (handelsBonus.get(relation.b) ?? 0) + deal.goldPerDay);
+  }
   for (const nation of Object.values(state.nations)) {
     if (!nation.active) {
       continue;
     }
-    nation.money += nationIncome(state, nation.id);
+    nation.money += nationIncome(state, nation.id, handelsBonus.get(nation.id) ?? 0);
     nation.manpower += nationManpowerGain(state, nation.id);
     nation.politicalPower = Math.min(
       MAX_POLITICAL_POWER,
@@ -611,6 +621,8 @@ const COMMAND_TYPES = new Set([
   'offerPact',
   'respondPact',
   'breakPact',
+  'offerTrade',
+  'respondTrade',
   'requestAllianceHelp',
   'setSteuer',
   'spawnUnit',
@@ -672,6 +684,10 @@ export function applyCommand(state: GameState, playerId: string, command: Comman
       return respondPact(state, nationId, command.targetNationId, command.accept === true);
     case 'breakPact':
       return breakPact(state, nationId, command.targetNationId);
+    case 'offerTrade':
+      return offerTrade(state, nationId, command.targetNationId);
+    case 'respondTrade':
+      return respondTrade(state, nationId, command.targetNationId, command.accept === true);
     case 'requestAllianceHelp':
       return askAllianceHelp(state, nationId, command.targetNationId);
     case 'setSteuer':
@@ -766,6 +782,9 @@ export function deserializeGame(json: string): GameState {
     if (typeof relation.pactCooldownUntilTick !== 'number') relation.pactCooldownUntilTick = 0;
     if (typeof relation.helpRequestedBy !== 'string') relation.helpRequestedBy = null;
     if (typeof relation.helpRequestedUntilTick !== 'number') relation.helpRequestedUntilTick = 0;
+    if (relation.tradeOffer === undefined) relation.tradeOffer = null;
+    if (relation.tradeDeal === undefined) relation.tradeDeal = null;
+    if (typeof relation.tradeCooldownUntilTick !== 'number') relation.tradeCooldownUntilTick = 0;
     if (relation.status === 'pact' && !relation.pactUntilTick) {
       relation.pactUntilTick = state.tick;
     }

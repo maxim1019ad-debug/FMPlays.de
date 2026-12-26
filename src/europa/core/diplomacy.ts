@@ -9,6 +9,13 @@ import {
   AI_MAX_WARS_ON_TARGET,
   AI_OFFER_COOLDOWN_TICKS,
   AI_WAR_START_DAY,
+  KI_ANGEBOT_FRIST_TICKS,
+  KI_ANGEBOT_PAUSE_TICKS,
+  MIN_TRUST_FOR_TRADE,
+  TRADE_COOLDOWN_TICKS,
+  TRADE_DURATION_TICKS,
+  TRADE_GOLD_PER_DAY,
+  TRADE_OFFER_EXPIRE_TICKS,
   type AiStaerke,
   ALLIANCE_BETRAYAL_WAR_TICKS,
   ALLIANCE_BREAK_PREP_TICKS,
@@ -162,6 +169,9 @@ export function createRelation(a: string, b: string, tick = 0): Relation {
     pactCooldownUntilTick: 0,
     helpRequestedBy: null,
     helpRequestedUntilTick: 0,
+    tradeOffer: null,
+    tradeDeal: null,
+    tradeCooldownUntilTick: 0,
   };
 }
 
@@ -182,6 +192,9 @@ export function getRelation(state: GameState, a: string, b: string): Relation {
   if (typeof relation.pactCooldownUntilTick !== 'number') relation.pactCooldownUntilTick = 0;
   if (typeof relation.helpRequestedBy !== 'string') relation.helpRequestedBy = null;
   if (typeof relation.helpRequestedUntilTick !== 'number') relation.helpRequestedUntilTick = 0;
+  if (relation.tradeOffer === undefined) relation.tradeOffer = null;
+  if (relation.tradeDeal === undefined) relation.tradeDeal = null;
+  if (typeof relation.tradeCooldownUntilTick !== 'number') relation.tradeCooldownUntilTick = 0;
   return relation;
 }
 
@@ -229,6 +242,29 @@ function requireActiveTarget(state: GameState, nationId: string, targetNationId:
     return 'Ziel-Nation existiert nicht oder ist ausgeschieden.';
   }
   return target;
+}
+
+/** v7.8: KI-Angebote an den Menschen kommen hoechstens alle KI_ANGEBOT_PAUSE_TICKS Tage. */
+export function kiAngebotGesperrt(state: GameState, nationId: string, targetNationId: string): boolean {
+  if (!istKiNation(state, nationId) || istKiNation(state, targetNationId)) {
+    return false;
+  }
+  const letzter = state.kiAngebotLetzterTick;
+  if (typeof letzter !== 'number' || !Number.isFinite(letzter)) {
+    return false;
+  }
+  return state.tick > letzter && state.tick - letzter < KI_ANGEBOT_PAUSE_TICKS;
+}
+
+function merkeKiAngebot(state: GameState, nationId: string, targetNationId: string): void {
+  if (istKiNation(state, nationId) && !istKiNation(state, targetNationId)) {
+    state.kiAngebotLetzterTick = state.tick;
+    state.kiAngebotVonNation = nationId;
+  }
+}
+
+function angebotFrist(state: GameState, nationId: string, targetNationId: string): number {
+  return state.tick + (istKiNation(state, nationId) && !istKiNation(state, targetNationId) ? KI_ANGEBOT_FRIST_TICKS : OFFER_EXPIRE_TICKS);
 }
 
 /** Kriegserklärung: kostet politische Macht, nur bei Frieden und nicht in der Waffenruhe. */
@@ -304,6 +340,8 @@ export function declareWar(
   relation.noPeaceUntilTick = 0;
   relation.helpRequestedBy = null;
   relation.helpRequestedUntilTick = 0;
+  relation.tradeOffer = null;
+  relation.tradeDeal = null;
   addTrust(relation, TRUST_ON_DECLARE_WAR);
   changeReputation(state, nationId, REPUTATION_ON_DECLARE_WAR);
   pushEvent(state, 'war', `${nation.name} erklärt ${target.name} den Krieg.`, {
@@ -336,13 +374,17 @@ export function offerAlliance(state: GameState, nationId: string, targetNationId
   if (nation.politicalPower < PP_COST_OFFER_ALLIANCE) {
     return {ok: false, reason: `Nicht genug politische Macht (${PP_COST_OFFER_ALLIANCE} nötig).`};
   }
+  if (kiAngebotGesperrt(state, nationId, targetNationId)) {
+    return {ok: false, reason: 'Angebote kommen hoechstens alle paar Tage.'};
+  }
   nation.politicalPower -= PP_COST_OFFER_ALLIANCE;
   relation.allianceOffer = {
     fromNationId: nationId,
     toNationId: targetNationId,
     createdTick: state.tick,
-    expiresTick: state.tick + OFFER_EXPIRE_TICKS,
+    expiresTick: angebotFrist(state, nationId, targetNationId),
   };
+  merkeKiAngebot(state, nationId, targetNationId);
   pushEvent(state, 'alliance', `${nation.name} bietet ${target.name} ein Bündnis an.`, {
     actorId: nationId,
     targetId: targetNationId,
@@ -425,7 +467,7 @@ export function offerPact(state: GameState, nationId: string, targetNationId: st
     fromNationId: nationId,
     toNationId: targetNationId,
     createdTick: state.tick,
-    expiresTick: state.tick + OFFER_EXPIRE_TICKS,
+    expiresTick: angebotFrist(state, nationId, targetNationId),
   };
   pushEvent(state, 'alliance', `${nation.name} bietet ${target.name} einen Nichtangriffspakt an.`, {
     actorId: nationId,
@@ -507,6 +549,120 @@ export function breakPact(state: GameState, nationId: string, targetNationId: st
     targetId: targetNationId,
   });
   return {ok: true};
+}
+
+/** v7.8: Handelsabkommen anbieten: beide Seiten bekommen Gold pro Tag, befristet. */
+export function offerTrade(state: GameState, nationId: string, targetNationId: string): CommandResult {
+  const nation = state.nations[nationId];
+  const target = requireActiveTarget(state, nationId, targetNationId);
+  if (typeof target === 'string') {
+    return {ok: false, reason: target};
+  }
+  const relation = getRelation(state, nationId, targetNationId);
+  if (relation.status === 'war') {
+    return {ok: false, reason: `Mit ${target.name} besteht Krieg. Erst Frieden schließen.`};
+  }
+  if (relation.tradeDeal) {
+    return {ok: false, reason: `Mit ${target.name} besteht bereits ein Handelsabkommen.`};
+  }
+  if (relation.tradeOffer) {
+    return {ok: false, reason: 'Es liegt bereits ein Handelsangebot vor.'};
+  }
+  if (relation.trust < MIN_TRUST_FOR_TRADE) {
+    return {ok: false, reason: `Vertrauen zu ${target.name} ist zu gering (${Math.round(relation.trust)} von ${MIN_TRUST_FOR_TRADE} nötig).`};
+  }
+  if (relation.tradeCooldownUntilTick > state.tick) {
+    return {ok: false, reason: `Handelsangebote mit ${target.name} erst wieder ab Tag ${relation.tradeCooldownUntilTick + 1}.`};
+  }
+  if (kiAngebotGesperrt(state, nationId, targetNationId)) {
+    return {ok: false, reason: 'Angebote kommen hoechstens alle paar Tage.'};
+  }
+  relation.tradeOffer = {
+    id: nextId(state, 'trade'),
+    fromNationId: nationId,
+    toNationId: targetNationId,
+    goldPerDay: TRADE_GOLD_PER_DAY,
+    createdTick: state.tick,
+    expiresTick: state.tick + (istKiNation(state, nationId) && !istKiNation(state, targetNationId) ? KI_ANGEBOT_FRIST_TICKS : TRADE_OFFER_EXPIRE_TICKS),
+  };
+  pushEvent(
+    state,
+    'economy',
+    `${nation.name} bietet ${target.name} ein Handelsabkommen an: +${TRADE_GOLD_PER_DAY} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
+    {actorId: nationId, targetId: targetNationId, wichtigkeit: 'mittel'},
+  );
+  return {ok: true};
+}
+
+/** v7.8: Auf ein Handelsangebot antworten. Bei Annahme startet das Abkommen. */
+export function respondTrade(state: GameState, nationId: string, fromNationId: string, accept: boolean): CommandResult {
+  const nation = state.nations[nationId];
+  const from = state.nations[fromNationId];
+  if (!from || !from.active) {
+    return {ok: false, reason: 'Angebot ist nicht mehr gültig.'};
+  }
+  if (!nation || !nation.active) {
+    return {ok: false, reason: 'Nation ist nicht aktiv.'};
+  }
+  const relation = getRelation(state, nationId, fromNationId);
+  const offer = relation.tradeOffer;
+  if (!offer || offer.fromNationId !== fromNationId || offer.toNationId !== nationId) {
+    return {ok: false, reason: `Kein Handelsangebot von ${from.name} vorhanden.`};
+  }
+  relation.tradeOffer = null;
+  if (state.tick > offer.expiresTick) {
+    return {ok: false, reason: 'Das Handelsangebot ist abgelaufen.'};
+  }
+  if (!accept) {
+    relation.tradeCooldownUntilTick = state.tick + TRADE_COOLDOWN_TICKS;
+    pushEvent(state, 'economy', `${nation.name} lehnt das Handelsabkommen von ${from.name} ab.`, {
+      actorId: nationId,
+      targetId: fromNationId,
+      wichtigkeit: 'mittel',
+    });
+    return {ok: true};
+  }
+  if (relation.status === 'war') {
+    return {ok: false, reason: `Mit ${from.name} besteht Krieg.`};
+  }
+  relation.tradeDeal = {
+    id: nextId(state, 'deal'),
+    fromNationId: fromNationId,
+    toNationId: nationId,
+    goldPerDay: offer.goldPerDay,
+    createdTick: state.tick,
+    endsTick: state.tick + TRADE_DURATION_TICKS,
+  };
+  relation.tradeCooldownUntilTick = state.tick + TRADE_COOLDOWN_TICKS;
+  pushEvent(
+    state,
+    'economy',
+    `${from.name} und ${nation.name} schließen ein Handelsabkommen: +${offer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage.`,
+    {actorId: fromNationId, targetId: nationId, wichtigkeit: 'hoch'},
+  );
+  return {ok: true};
+}
+
+/** v7.8: Laufendes Handelsabkommen einer Nation (fuer Einkommen und Anzeige). */
+export function aktiveHandelsabkommen(state: GameState, nationId: string): {name: string; partnerId: string; goldPerDay: number; restTage: number}[] {
+  const liste: {name: string; partnerId: string; goldPerDay: number; restTage: number}[] = [];
+  for (const key of Object.keys(state.relations).sort()) {
+    const relation = state.relations[key];
+    if (relation.a !== nationId && relation.b !== nationId) continue;
+    if (!relation.tradeDeal) continue;
+    const deal = relation.tradeDeal;
+    if (state.tick >= deal.endsTick) continue;
+    const partnerId = relation.a === nationId ? relation.b : relation.a;
+    const partner = state.nations[partnerId];
+    if (!partner || !partner.active) continue;
+    liste.push({
+      name: partner.name,
+      partnerId,
+      goldPerDay: deal.goldPerDay,
+      restTage: Math.max(0, deal.endsTick - state.tick),
+    });
+  }
+  return liste;
 }
 
 /** Um Bündnis-Hilfe bitten: kostet Macht, der Verbündete hilft danach im Krieg. */
@@ -615,8 +771,9 @@ export function offerPeace(state: GameState, nationId: string, targetNationId: s
     toNationId: targetNationId,
     reparationsPct,
     createdTick: state.tick,
-    expiresTick: state.tick + OFFER_EXPIRE_TICKS,
+    expiresTick: angebotFrist(state, nationId, targetNationId),
   });
+  merkeKiAngebot(state, nationId, targetNationId);
   const payment = Math.floor((nation.money * reparationsPct) / 100);
   pushEvent(
     state,
@@ -721,6 +878,8 @@ export function annexNation(state: GameState, nationId: string, byNationId: stri
     relation.noPeaceUntilTick = 0;
     relation.helpRequestedBy = null;
     relation.helpRequestedUntilTick = 0;
+    relation.tradeOffer = null;
+    relation.tradeDeal = null;
   }
   pushEvent(state, 'annex', `${conqueror ? conqueror.name : byNationId} annektiert ${nation.name}.`, {
     actorId: byNationId,
@@ -752,6 +911,25 @@ export function stepDiplomacy(state: GameState): void {
       if (relation.peaceOffers.length < vorher) {
         relation.peaceCooldownUntilTick = Math.max(relation.peaceCooldownUntilTick, state.tick + AI_OFFER_COOLDOWN_TICKS);
       }
+    }
+    if (relation.tradeOffer) {
+      const offer = relation.tradeOffer;
+      if (state.tick > offer.expiresTick || !state.nations[offer.fromNationId]?.active || !state.nations[offer.toNationId]?.active) {
+        relation.tradeOffer = null;
+        relation.tradeCooldownUntilTick = Math.max(relation.tradeCooldownUntilTick, state.tick + TRADE_COOLDOWN_TICKS);
+      }
+    }
+    if (relation.tradeDeal && state.tick >= relation.tradeDeal.endsTick) {
+      const a = state.nations[relation.a];
+      const b = state.nations[relation.b];
+      relation.tradeDeal = null;
+      relation.tradeCooldownUntilTick = Math.max(relation.tradeCooldownUntilTick, state.tick + TRADE_COOLDOWN_TICKS);
+      pushEvent(
+        state,
+        'economy',
+        `Das Handelsabkommen zwischen ${a ? a.name : relation.a} und ${b ? b.name : relation.b} ist ausgelaufen.`,
+        {actorId: relation.a, targetId: relation.b, wichtigkeit: 'mittel'},
+      );
     }
     if (relation.helpRequestedUntilTick > 0 && state.tick > relation.helpRequestedUntilTick) {
       relation.helpRequestedBy = null;
@@ -787,6 +965,8 @@ export function stepDiplomacy(state: GameState): void {
         relation.noPeaceUntilTick = state.tick + ALLIANCE_BETRAYAL_WAR_TICKS;
         relation.helpRequestedBy = null;
         relation.helpRequestedUntilTick = 0;
+        relation.tradeOffer = null;
+        relation.tradeDeal = null;
         pushEvent(
           state,
           'betrayal',

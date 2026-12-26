@@ -13,10 +13,10 @@ import {rangliste as weltlageBerechnen} from './game/rangliste';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
 import {kaufeShopAngebot, shopLage} from './shop/shop';
-import {MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
+import {MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, TRADE_DURATION_TICKS, TRADE_GOLD_PER_DAY, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
 import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
-import {areAllied, rufText} from './core/diplomacy';
+import {aktiveHandelsabkommen, areAllied, rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
 import {
@@ -45,6 +45,8 @@ import {
   friedenAntwortBefehl,
   friedenMoeglichkeit,
   hilfeBefehl,
+  handelsBefehl,
+  handelAntwortBefehl,
   paktAntwortBefehl,
   paktBefehl,
   paktBruchBefehl,
@@ -112,6 +114,7 @@ import {autoAngriffLage, setzeLandwegPruefer} from './game/autoAngriff';
 import {angriffVorschau, kriegsstrafeLage, stadtVerteidigung} from './game/kriegslage';
 import {
   MELDUNGEN_VERLAUF_ANZAHL,
+  ereignisStimmung,
   erstelleVerlauf,
   hatTruppen,
   istStadtVerlust,
@@ -1550,17 +1553,23 @@ interface WalkFliese {
 // --- Meldungen: Banner (wichtig), Ticker (kurz), Verlauf im Panel -----------------------
 const BANNER_MS = 6000;
 const BANNER_MAX = 4;
-let bannerWarteschlange: {text: string; verlust: boolean}[] = [];
+let bannerWarteschlange: {text: string; verlust: boolean; stimmung: 'gut' | 'schlecht' | null}[] = [];
 let bannerTimer: number | null = null;
 let bannerAktiv = false;
 
 /** Wichtige Meldung groß oben zeigen (Warteschlange, verschwindet von selbst). */
-function zeigeBanner(text: string, verlust = false): void {
+function zeigeBanner(text: string, verlust = false, stimmung: 'gut' | 'schlecht' | null = null): void {
   if (!text) return;
   const letzter = bannerWarteschlange[bannerWarteschlange.length - 1];
-  if (bannerAktiv && bannerBox.textContent === text && bannerBox.classList.contains('ek-banner--verlust') === verlust) return;
-  if (letzter && letzter.text === text && letzter.verlust === verlust) return;
-  bannerWarteschlange.push({text, verlust});
+  if (
+    bannerAktiv &&
+    bannerBox.textContent === text &&
+    bannerBox.classList.contains('ek-banner--verlust') === verlust &&
+    bannerBox.classList.contains('ek-banner--gut') === (stimmung === 'gut') &&
+    bannerBox.classList.contains('ek-banner--schlecht') === (stimmung === 'schlecht')
+  ) return;
+  if (letzter && letzter.text === text && letzter.verlust === verlust && letzter.stimmung === stimmung) return;
+  bannerWarteschlange.push({text, verlust, stimmung});
   while (bannerWarteschlange.length > BANNER_MAX) bannerWarteschlange.shift();
   if (!bannerAktiv) bannerNaechste();
 }
@@ -1575,12 +1584,14 @@ function bannerNaechste(): void {
     bannerAktiv = false;
     bannerBox.hidden = true;
     bannerBox.textContent = '';
-    bannerBox.classList.remove('ek-banner--verlust');
+    bannerBox.classList.remove('ek-banner--verlust', 'ek-banner--gut', 'ek-banner--schlecht');
     return;
   }
   bannerAktiv = true;
   bannerBox.textContent = auftrag.text;
   bannerBox.classList.toggle('ek-banner--verlust', auftrag.verlust);
+  bannerBox.classList.toggle('ek-banner--gut', auftrag.stimmung === 'gut');
+  bannerBox.classList.toggle('ek-banner--schlecht', auftrag.stimmung === 'schlecht');
   bannerBox.hidden = false;
   bannerTimer = window.setTimeout(() => {
     bannerTimer = null;
@@ -1597,22 +1608,23 @@ function bannerLeeren(): void {
   bannerAktiv = false;
   bannerBox.hidden = true;
   bannerBox.textContent = '';
-  bannerBox.classList.remove('ek-banner--verlust');
+  bannerBox.classList.remove('ek-banner--verlust', 'ek-banner--gut', 'ek-banner--schlecht');
 }
 
 const TICKER_KURZ_MS = 3200;
 const TICKER_MAX = 5;
-let tickerWarteschlange: {text: string; ms: number; verlust: boolean}[] = [];
+let tickerWarteschlange: {text: string; ms: number; verlust: boolean; stimmung: 'gut' | 'schlecht' | null}[] = [];
 let tickerTimer: number | null = null;
 let tickerAktiv = false;
 let tickerBasisVerlust = false;
+let tickerBasisStimmung: 'gut' | 'schlecht' | null = null;
 
 function tickerBasisText(): string {
   return newsText.textContent ?? '';
 }
 
-function tickerSetzen(text: string, verlust = false): void {
-  if (walkHud) walkHud.setzeTicker(text, verlust);
+function tickerSetzen(text: string, verlust = false, stimmung: 'gut' | 'schlecht' | null = null): void {
+  if (walkHud) walkHud.setzeTicker(text, verlust, stimmung);
 }
 
 function tickerNaechste(): void {
@@ -1623,11 +1635,11 @@ function tickerNaechste(): void {
   const auftrag = tickerWarteschlange.shift();
   if (!auftrag) {
     tickerAktiv = false;
-    tickerSetzen(tickerBasisText(), tickerBasisVerlust);
+    tickerSetzen(tickerBasisText(), tickerBasisVerlust, tickerBasisStimmung);
     return;
   }
   tickerAktiv = true;
-  tickerSetzen(auftrag.text, auftrag.verlust);
+  tickerSetzen(auftrag.text, auftrag.verlust, auftrag.stimmung);
   tickerTimer = window.setTimeout(() => {
     tickerTimer = null;
     tickerNaechste();
@@ -1635,18 +1647,18 @@ function tickerNaechste(): void {
 }
 
 /** Kurze Meldung im Ticker (Routine oder Rückmeldung), danach wieder die normale News-Zeile. */
-function zeigeTickerKurz(text: string, ms = TICKER_KURZ_MS, verlust = false): void {
+function zeigeTickerKurz(text: string, ms = TICKER_KURZ_MS, verlust = false, stimmung: 'gut' | 'schlecht' | null = null): void {
   if (!walkHud || !text) return;
   const letzter = tickerWarteschlange[tickerWarteschlange.length - 1];
-  if (letzter && letzter.text === text && letzter.verlust === verlust) return;
-  tickerWarteschlange.push({text, ms, verlust});
+  if (letzter && letzter.text === text && letzter.verlust === verlust && letzter.stimmung === stimmung) return;
+  tickerWarteschlange.push({text, ms, verlust, stimmung});
   while (tickerWarteschlange.length > TICKER_MAX) tickerWarteschlange.shift();
   if (!tickerAktiv) tickerNaechste();
 }
 
 /** Ticker auf die normale News-Zeile stellen, wenn gerade keine kurze Meldung läuft. */
 function tickerBasisAktualisieren(): void {
-  if (!tickerAktiv) tickerSetzen(tickerBasisText(), tickerBasisVerlust);
+  if (!tickerAktiv) tickerSetzen(tickerBasisText(), tickerBasisVerlust, tickerBasisStimmung);
 }
 
 function tickerLeeren(): void {
@@ -1657,7 +1669,8 @@ function tickerLeeren(): void {
   tickerWarteschlange = [];
   tickerAktiv = false;
   tickerBasisVerlust = false;
-  tickerSetzen(tickerBasisText(), false);
+  tickerBasisStimmung = null;
+  tickerSetzen(tickerBasisText(), false, null);
 }
 
 /** Kurze Meldung im Lauf-Ticker (z. B. Truppen geschickt), danach wieder die normale News. */
@@ -1671,9 +1684,10 @@ function meldeNeueEreignisse(ereignisse: readonly GameEvent[]): void {
   if (walkMode) {
     const wichtige = erstelleVerlauf(ereignisse, humanNationId, {anzahl: ereignisse.length, nurWichtig: true});
     for (const eintrag of wichtige) {
-      zeigeBanner(eintrag.text, Boolean(eintrag.verlust));
-      // v7.7: Zurueckeroberte Stadt zusaetzlich mit rotem Rand in der Ereigniszeile.
-      if (eintrag.verlust) zeigeTickerKurz(eintrag.text, 4800, true);
+      zeigeBanner(eintrag.text, Boolean(eintrag.verlust), eintrag.stimmung ?? null);
+      // v7.7/v7.8: Verlust rot, gute Diplomatie gruen zusaetzlich in der Ereigniszeile.
+      if (eintrag.verlust) zeigeTickerKurz(eintrag.text, 4800, true, 'schlecht');
+      else if (eintrag.stimmung === 'gut' && eintrag.stufe === 'wichtig') zeigeTickerKurz(eintrag.text, 4800, false, 'gut');
     }
   }
   const routine = erstelleVerlauf(
@@ -1681,7 +1695,7 @@ function meldeNeueEreignisse(ereignisse: readonly GameEvent[]): void {
     humanNationId,
     {anzahl: ereignisse.length, fensterTicks: 0},
   );
-  for (const eintrag of routine) zeigeTickerKurz(eintrag.text, TICKER_KURZ_MS, Boolean(eintrag.verlust));
+  for (const eintrag of routine) zeigeTickerKurz(eintrag.text, TICKER_KURZ_MS, Boolean(eintrag.verlust), eintrag.stimmung ?? null);
 }
 
 /** Einmal warnen (wichtig), wenn die eigenen Truppen ausgehen. */
@@ -2564,7 +2578,7 @@ function updateHud(): void {
   measureRailBottom();
 }
 
-/** Eingehende Friedensangebote als Meldung mit Annehmen/Ablehnen (verfallen nach 60 Tagen). */
+/** v7.8: Eingehende Angebote (Buendnis, Frieden, Handel) als Meldung mit Annehmen/Ablehnen. */
 function renderDiploMeldungen(): void {
   if (mode !== 'game' || !state || !humanNationId) {
     diploMeldungen.hidden = true;
@@ -2573,20 +2587,89 @@ function renderDiploMeldungen(): void {
   }
   const gameState = state;
   const eigeneId = humanNationId;
-  const angebote: {fromId: string; fromName: string; pct: number; rest: number}[] = [];
+  interface OffeneMeldung {
+    typ: 'peace' | 'alliance' | 'trade';
+    fromId: string;
+    fromName: string;
+    boxId: string;
+    textId: string;
+    acceptId: string;
+    rejectId: string;
+    titel: string;
+    detail: string;
+    accept: Command;
+    reject: Command;
+    okAccept: string;
+    okReject: string;
+  }
+  const angebote: OffeneMeldung[] = [];
+  const restText = (expiresTick: number): string => {
+    const rest = Math.max(0, expiresTick - gameState.tick);
+    return `Noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} gültig`;
+  };
   for (const key of Object.keys(gameState.relations).sort()) {
     const relation = gameState.relations[key];
     for (const offer of relation.peaceOffers) {
       if (offer.toNationId !== eigeneId) continue;
       const from = gameState.nations[offer.fromNationId];
-      if (!from || !from.active) continue;
-      if (gameState.tick > offer.expiresTick) continue;
+      if (!from || !from.active || gameState.tick > offer.expiresTick) continue;
       angebote.push({
+        typ: 'peace',
         fromId: offer.fromNationId,
         fromName: from.name,
-        pct: offer.reparationsPct,
-        rest: Math.max(0, offer.expiresTick - gameState.tick),
+        boxId: `ek-diplo-meldung-${offer.fromNationId}`,
+        textId: `ek-diplo-meldung-text-${offer.fromNationId}`,
+        acceptId: `ek-meldung-peace-accept-${offer.fromNationId}`,
+        rejectId: `ek-meldung-peace-reject-${offer.fromNationId}`,
+        titel: `Friedensangebot von ${from.name}`,
+        detail: `${offer.reparationsPct} % Reparationen · ${restText(offer.expiresTick)}`,
+        accept: friedenAntwortBefehl(offer.fromNationId, true),
+        reject: friedenAntwortBefehl(offer.fromNationId, false),
+        okAccept: `Frieden mit ${from.name} geschlossen.`,
+        okReject: `Friedensangebot von ${from.name} abgelehnt.`,
       });
+    }
+    const allianceOffer = relation.allianceOffer;
+    if (allianceOffer && allianceOffer.toNationId === eigeneId && allianceOffer.fromNationId !== eigeneId) {
+      const from = gameState.nations[allianceOffer.fromNationId];
+      if (from && from.active && gameState.tick <= allianceOffer.expiresTick) {
+        angebote.push({
+          typ: 'alliance',
+          fromId: allianceOffer.fromNationId,
+          fromName: from.name,
+          boxId: `ek-diplo-meldung-alliance-${allianceOffer.fromNationId}`,
+          textId: `ek-diplo-meldung-alliance-text-${allianceOffer.fromNationId}`,
+          acceptId: `ek-meldung-alliance-accept-${allianceOffer.fromNationId}`,
+          rejectId: `ek-meldung-alliance-reject-${allianceOffer.fromNationId}`,
+          titel: `Bündnisangebot von ${from.name}`,
+          detail: `${restText(allianceOffer.expiresTick)} · schützt dich und hilft im Krieg`,
+          accept: buendnisAntwortBefehl(allianceOffer.fromNationId, true),
+          reject: buendnisAntwortBefehl(allianceOffer.fromNationId, false),
+          okAccept: `Bündnis mit ${from.name} geschlossen.`,
+          okReject: `Bündnisangebot von ${from.name} abgelehnt.`,
+        });
+      }
+    }
+    const tradeOffer = relation.tradeOffer;
+    if (tradeOffer && tradeOffer.toNationId === eigeneId && tradeOffer.fromNationId !== eigeneId) {
+      const from = gameState.nations[tradeOffer.fromNationId];
+      if (from && from.active && gameState.tick <= tradeOffer.expiresTick) {
+        angebote.push({
+          typ: 'trade',
+          fromId: tradeOffer.fromNationId,
+          fromName: from.name,
+          boxId: `ek-diplo-meldung-trade-${tradeOffer.fromNationId}`,
+          textId: `ek-diplo-meldung-trade-text-${tradeOffer.fromNationId}`,
+          acceptId: `ek-meldung-trade-accept-${tradeOffer.fromNationId}`,
+          rejectId: `ek-meldung-trade-reject-${tradeOffer.fromNationId}`,
+          titel: `Handelsabkommen: +${tradeOffer.goldPerDay} Gold pro Tag für ${TRADE_DURATION_TICKS} Tage`,
+          detail: `Angebot von ${from.name} · ${restText(tradeOffer.expiresTick)}`,
+          accept: handelAntwortBefehl(tradeOffer.fromNationId, true),
+          reject: handelAntwortBefehl(tradeOffer.fromNationId, false),
+          okAccept: `Handelsabkommen mit ${from.name} geschlossen.`,
+          okReject: `Handelsangebot von ${from.name} abgelehnt.`,
+        });
+      }
     }
   }
   if (angebote.length === 0) {
@@ -2597,22 +2680,19 @@ function renderDiploMeldungen(): void {
   diploMeldungen.hidden = false;
   diploMeldungen.replaceChildren();
   for (const angebot of angebote.slice(0, 3)) {
-    const box = el('div', 'ek-diplo-meldung', `ek-diplo-meldung-${angebot.fromId}`);
-    const text = el('p', 'ek-diplo-meldung-text', `ek-diplo-meldung-text-${angebot.fromId}`);
-    text.textContent = `${angebot.fromName} bietet Frieden an (${angebot.pct} % Reparationen, läuft in ${angebot.rest} ${angebot.rest === 1 ? 'Tag' : 'Tagen'} ab).`;
+    const box = el('div', `ek-diplo-meldung ek-diplo-meldung--${angebot.typ}`, angebot.boxId);
+    box.dataset.typ = angebot.typ;
+    const text = el('p', 'ek-diplo-meldung-text', angebot.textId);
+    text.textContent = `${angebot.titel} · ${angebot.detail}`;
     const reihe = el('div', 'ek-diplo-meldung-actions');
-    const accept = el('button', 'ek-sheet-btn ek-sheet-btn--primary', `ek-meldung-peace-accept-${angebot.fromId}`);
+    const accept = el('button', 'ek-sheet-btn ek-sheet-btn--primary', angebot.acceptId);
     accept.type = 'button';
     accept.textContent = 'Annehmen';
-    accept.addEventListener('click', () =>
-      doCommand(friedenAntwortBefehl(angebot.fromId, true), `Frieden mit ${angebot.fromName} geschlossen.`),
-    );
-    const reject = el('button', 'ek-sheet-btn', `ek-meldung-peace-reject-${angebot.fromId}`);
+    accept.addEventListener('click', () => doCommand(angebot.accept, angebot.okAccept));
+    const reject = el('button', 'ek-sheet-btn', angebot.rejectId);
     reject.type = 'button';
     reject.textContent = 'Ablehnen';
-    reject.addEventListener('click', () =>
-      doCommand(friedenAntwortBefehl(angebot.fromId, false), `Friedensangebot von ${angebot.fromName} abgelehnt.`),
-    );
+    reject.addEventListener('click', () => doCommand(angebot.reject, angebot.okReject));
     reihe.append(accept, reject);
     box.append(text, reihe);
     diploMeldungen.appendChild(box);
@@ -2641,8 +2721,13 @@ function updateNews(): void {
       text = meldungsText(meldung, humanNationId);
       wichtig = true;
       verlust = istStadtVerlust(meldung, humanNationId);
+      newsBar.classList.toggle('is-gut', ereignisStimmung(meldung, humanNationId) === 'gut');
+      newsBar.classList.toggle('is-schlecht', ereignisStimmung(meldung, humanNationId) === 'schlecht');
+      tickerBasisStimmung = ereignisStimmung(meldung, humanNationId);
     } else {
       text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
+      newsBar.classList.remove('is-gut', 'is-schlecht');
+      tickerBasisStimmung = null;
     }
   }
   newsBar.classList.toggle('is-hoch', wichtig);
@@ -3700,6 +3785,7 @@ async function enterWalk(): Promise<void> {
                   stufe: eintrag.stufe,
                   anzahl: eintrag.anzahl,
                   verlust: Boolean(eintrag.verlust),
+                  stimmung: eintrag.stimmung ?? null,
                 }))
             : [],
       }),
@@ -4883,8 +4969,10 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     } else {
       const liste = el('div', 'ek-meldungen-liste ek-meldungen-liste--chat', 'ek-meldungen-chat');
       for (const eintrag of [...verlauf].reverse()) {
-        const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}`);
+        const stimmungKlasse = eintrag.stimmung === 'gut' ? ' ek-meldung--gut' : eintrag.stimmung === 'schlecht' ? ' ek-meldung--schlecht' : '';
+        const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}${stimmungKlasse}`);
         if (eintrag.verlust) row.dataset.verlust = 'true';
+        if (eintrag.stimmung) row.dataset.stimmung = eintrag.stimmung;
         const tag = el('span', 'ek-meldung-tag');
         tag.textContent = verlaufTagText(eintrag);
         const text = el('span', 'ek-meldung-text');
@@ -5146,12 +5234,19 @@ function renderDiplomatie(): void {
   tutorialPfeilAktualisieren();
 }
 
+/** v7.8: Statuswort fuer die Liste (Frieden mit Waffenruhe, sonst neutral). */
+function diploStatusLabel(status: 'peace' | 'pact' | 'allied' | 'war', waffenruheBisTick = 0, ausgeschieden = false): string {
+  if (ausgeschieden) return 'Aus';
+  if (status === 'peace') return waffenruheBisTick > 0 ? 'Frieden' : 'neutral';
+  return statusName(status);
+}
+
 function renderDiplomatieListe(gameState: GameState, nation: NationState): void {
   const ruf = el('p', 'ek-sheet-note ek-diplo-ruf', 'ek-diplo-ruf');
   ruf.textContent = rufText(nation.reputation);
   diplomacyBody.appendChild(ruf);
   const kopf = el('p', 'ek-sheet-note', 'ek-diplo-hint');
-  kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden, Pakt oder Bündnis.`;
+  kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden, Bündnis, Pakt oder Handelsabkommen.`;
   diplomacyBody.appendChild(kopf);
   if (!humanNationId) return;
   for (const eintrag of diplomatieListe(gameState, humanNationId)) {
@@ -5165,14 +5260,15 @@ function renderDiplomatieListe(gameState: GameState, nation: NationState): void 
     name.textContent = eintrag.name;
     const meta = el('span', 'ek-diplo-meta');
     const kiText = kiStufeText(kiAnzeigen[eintrag.landId]);
+    const statusLabel = diploStatusLabel(eintrag.status, eintrag.waffenruheBisTick, eintrag.ausgeschieden);
     meta.textContent = eintrag.ausgeschieden
       ? 'Ausgeschieden'
-      : `${statusName(eintrag.status)} · Vertrauen ${eintrag.trust}${kiText ? ` · ${kiText}` : ''}`;
+      : `${statusLabel} · Vertrauen ${eintrag.trust}${eintrag.waffenruheBisTick > 0 ? ` · Waffenruhe noch ${Math.max(0, eintrag.waffenruheBisTick - gameState.tick)} Tage` : ''}${kiText ? ` · ${kiText}` : ''}`;
     text.append(name, meta);
     const kiZeichen = echteKiZeichen(eintrag.landId, gameState.tick);
     if (kiZeichen) text.appendChild(kiZeichen);
     const badge = el('span', `ek-status ek-status--${eintrag.status}`, `ek-diplo-status-${eintrag.landId}`);
-    badge.textContent = eintrag.ausgeschieden ? 'Aus' : statusName(eintrag.status);
+    badge.textContent = statusLabel;
     row.append(dot, text, badge);
     row.addEventListener('click', () => {
       diplomatieZielId = eintrag.landId;
@@ -5209,16 +5305,23 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
   name.textContent = info.name;
   const meta = el('p', 'ek-sheet-note', 'ek-diplo-detail-meta');
   const kiText = kiStufeText(kiAnzeigen[zielId]);
+  const detailStatus = diploStatusLabel(info.status, info.waffenruheBisTick, info.ausgeschieden);
   meta.textContent = info.ausgeschieden
     ? 'Ausgeschieden'
-    : `${statusName(info.status)} · Vertrauen ${info.trust}${kiText ? ` · ${kiText}` : ''}`;
+    : `${detailStatus} · Vertrauen ${info.trust}${kiText ? ` · ${kiText}` : ''}`;
   headText.append(name, meta);
   const kiZeichen = echteKiZeichen(zielId, gameState.tick);
   if (kiZeichen) headText.appendChild(kiZeichen);
   const badge = el('span', `ek-status ek-status--${info.status}`, 'ek-diplo-detail-status');
-  badge.textContent = statusName(info.status);
+  badge.textContent = detailStatus;
   head.append(dot, headText, badge);
   diplomacyBody.appendChild(head);
+  if (info.waffenruheBisTick > 0) {
+    const rest = Math.max(0, info.waffenruheBisTick - gameState.tick);
+    const truce = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-truce');
+    truce.textContent = `Waffenruhe mit ${info.name}: kein Angriff und keine Kriegserklärung, noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} (bis Tag ${info.waffenruheBisTick + 1}).`;
+    diplomacyBody.appendChild(truce);
+  }
 
   // Krieg
   const kriegTitel = el('p', 'ek-panel-section-title');
@@ -5358,6 +5461,9 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
     doCommand(buendnisBefehl(zielId), `Bündnis mit ${info.name} angeboten.`),
   );
   if (info.status === 'allied') {
+    const aktiv = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-alliance-active');
+    aktiv.textContent = `Bündnis aktiv: ${info.name} greift dich nicht an und hilft im Krieg gegen deine Feinde.`;
+    diplomacyBody.appendChild(aktiv);
     if (info.buendnis.hilftBisTick > 0) {
       const hilft = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-help-active');
       hilft.textContent = `${info.name} hilft im Krieg (bis Tick ${info.buendnis.hilftBisTick}).`;
@@ -5366,10 +5472,39 @@ function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielI
     sheetAction(diplomacyBody, `Um Hilfe bitten (${PP_COST_ASK_HELP} Macht)`, 'ek-diplo-ask-help', info.buendnis.hilfe, true, () =>
       doCommand(hilfeBefehl(zielId), `${info.name} um Hilfe gebeten.`),
     );
-    sheetAction(diplomacyBody, 'Bündnis brechen (50 Macht)', 'ek-diplo-alliance-break', info.buendnis.bricht, false, () =>
+    sheetAction(diplomacyBody, 'Bündnis kündigen (50 Macht)', 'ek-diplo-alliance-break', info.buendnis.bricht, false, () =>
       doCommand(buendnisBruchBefehl(zielId), `Bündnisbruch mit ${info.name} eingeleitet.`),
     );
   }
+
+  // v7.8: Handelsabkommen
+  const handelTitel = el('p', 'ek-panel-section-title');
+  handelTitel.textContent = 'Handelsabkommen';
+  diplomacyBody.appendChild(handelTitel);
+  if (info.handel.aktiv && info.handel.laeuftBisTick !== null) {
+    const rest = Math.max(0, info.handel.laeuftBisTick - gameState.tick);
+    const aktiv = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-trade-active');
+    aktiv.textContent = `Handelsabkommen aktiv: +${info.handel.goldProTag} Gold pro Tag, noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'} (bis Tag ${info.handel.laeuftBisTick + 1}).`;
+    diplomacyBody.appendChild(aktiv);
+  }
+  if (info.handel.angebotVomGegenueber) {
+    const antwort = el('div', 'ek-btn-reihe');
+    sheetAction(antwort, 'Handel annehmen', 'ek-diplo-trade-accept', info.handel.annehmen, true, () =>
+      doCommand(handelAntwortBefehl(zielId, true), `Handelsabkommen mit ${info.name} geschlossen.`),
+    );
+    sheetAction(antwort, 'Handel ablehnen', 'ek-diplo-trade-reject', info.handel.ablehnen, false, () =>
+      doCommand(handelAntwortBefehl(zielId, false), `Handelsangebot von ${info.name} abgelehnt.`),
+    );
+    diplomacyBody.appendChild(antwort);
+  }
+  if (info.handel.angebotVonMir && info.handel.angebotLaeuftBisTick !== null) {
+    const eigen = el('p', 'ek-sheet-note', 'ek-diplo-trade-outgoing');
+    eigen.textContent = `Dein Handelsangebot läuft bis Tag ${info.handel.angebotLaeuftBisTick + 1}.`;
+    diplomacyBody.appendChild(eigen);
+  }
+  sheetAction(diplomacyBody, `Handelsabkommen anbieten (+${info.handel.goldProTag} Gold/Tag, ${TRADE_DURATION_TICKS} Tage)`, 'ek-diplo-trade-offer', info.handel, false, () =>
+    doCommand(handelsBefehl(zielId), `Handelsabkommen mit ${info.name} angeboten.`),
+  );
 }
 
 function renderForschung(): void {
@@ -6276,8 +6411,10 @@ function renderMeldungen(): void {
   }
   const liste = el('div', 'ek-meldungen-liste', 'ek-meldungen-liste');
   for (const eintrag of [...verlauf].reverse()) {
-    const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}`, 'ek-meldung');
+    const stimmungKlasse = eintrag.stimmung === 'gut' ? ' ek-meldung--gut' : eintrag.stimmung === 'schlecht' ? ' ek-meldung--schlecht' : '';
+    const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}${eintrag.verlust ? ' ek-meldung--verlust' : ''}${stimmungKlasse}`, 'ek-meldung');
     row.dataset.stufe = eintrag.stufe;
+    row.dataset.stimmung = eintrag.stimmung ?? '';
     if (eintrag.verlust) row.dataset.verlust = 'true';
     const tag = el('span', 'ek-meldung-tag');
     tag.textContent = verlaufTagText(eintrag);
@@ -6467,6 +6604,33 @@ function renderWirtschaft(): void {
     routenListe.appendChild(row);
   }
   wirtschaftBody.appendChild(routenListe);
+
+  // v7.8: Laufende Handelsabkommen mit anderen Laendern
+  const handelsTitel = el('h3', 'ek-stats-section-title');
+  handelsTitel.textContent = 'Handelsabkommen';
+  wirtschaftBody.appendChild(handelsTitel);
+  const handelListe = el('div', 'ek-wirtschaft-liste', 'ek-wirtschaft-handelsabkommen');
+  const handelAktiv = aktiveHandelsabkommen(gameState, nation.id);
+  if (handelAktiv.length === 0) {
+    const leer = el('p', 'ek-wirtschaft-note', 'ek-wirtschaft-handel-leer');
+    leer.textContent = 'Kein Handelsabkommen aktiv. Schließe in der Diplomatie ein Abkommen für +Gold pro Tag.';
+    handelListe.appendChild(leer);
+  } else {
+    const handelSumme = handelAktiv.reduce((summe, eintrag) => summe + eintrag.goldPerDay, 0);
+    kopf.textContent += ` · Handelsabkommen: +${formatNumber(handelSumme)} Gold/Tag`;
+    for (const eintrag of handelAktiv) {
+      const row = el('div', 'ek-wirtschaft-route ek-wirtschaft-handel', `ek-wirtschaft-handel-${eintrag.partnerId}`);
+      const text = el('div', 'ek-wirtschaft-route-text');
+      const name = el('strong', 'ek-wirtschaft-route-name');
+      name.textContent = `Handelsabkommen mit ${eintrag.name}`;
+      const meta = el('span', 'ek-wirtschaft-route-meta');
+      meta.textContent = `+${eintrag.goldPerDay} Gold/Tag · noch ${eintrag.restTage} ${eintrag.restTage === 1 ? 'Tag' : 'Tage'}`;
+      text.append(name, meta);
+      row.appendChild(text);
+      handelListe.appendChild(row);
+    }
+  }
+  wirtschaftBody.appendChild(handelListe);
 
   const staedteIds = lage.auswahlStaedte.map((stadt) => stadt.cityId);
   if (lage.auswahlStaedte.length < 2) {

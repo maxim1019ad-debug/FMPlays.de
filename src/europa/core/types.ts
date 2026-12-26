@@ -146,6 +146,24 @@ export interface PeaceOffer {
   expiresTick: number;
 }
 
+export interface TradeOffer {
+  id: string;
+  fromNationId: string;
+  toNationId: string;
+  goldPerDay: number;
+  createdTick: number;
+  expiresTick: number;
+}
+
+export interface TradeDeal {
+  id: string;
+  fromNationId: string;
+  toNationId: string;
+  goldPerDay: number;
+  createdTick: number;
+  endsTick: number;
+}
+
 export interface Relation {
   a: string;
   b: string;
@@ -172,6 +190,10 @@ export interface Relation {
   /** Welche Nation um Buendnis-Hilfe gebeten hat und bis wann. */
   helpRequestedBy: string | null;
   helpRequestedUntilTick: number;
+  /** v7.8: Laufendes Handelsangebot, aktives Handelsabkommen und Abklingzeit. */
+  tradeOffer: TradeOffer | null;
+  tradeDeal: TradeDeal | null;
+  tradeCooldownUntilTick: number;
 }
 
 export interface BuildOrder {
@@ -260,6 +282,8 @@ export interface GameEvent {
   belohnungGeld?: number;
   /** Bei Belohnungs-Ereignissen: gezahlte politische Macht (additiv). */
   belohnungMacht?: number;
+  /** v7.8: Dieses Ereignis betrifft zusaetzlich diese Nation (z. B. Verbündeter im Krieg). */
+  fuerNationId?: string;
 }
 
 export interface GameState {
@@ -289,6 +313,9 @@ export interface GameState {
   autoAngriffe?: AutoAngriffAuftrag[];
   /** v6.9: Spielstufe fuer den Spieler (Leicht / Normal / Schwer; alte Spielstaende = Normal). */
   spielstufe?: 'leicht' | 'normal' | 'schwer';
+  /** v7.8: Letzter Tag und Absender eines KI-Angebots an den Spieler. */
+  kiAngebotLetzterTick?: number;
+  kiAngebotVonNation?: string;
 }
 
 // --- Befehle ---
@@ -309,6 +336,8 @@ export type Command =
   | {type: 'offerPact'; targetNationId: string}
   | {type: 'respondPact'; targetNationId: string; accept: boolean}
   | {type: 'breakPact'; targetNationId: string}
+  | {type: 'offerTrade'; targetNationId: string}
+  | {type: 'respondTrade'; targetNationId: string; accept: boolean}
   | {type: 'requestAllianceHelp'; targetNationId: string}
   | {type: 'setSteuer'; cityId: string; stufe: SteuerStufe}
   | {type: 'spawnUnit'; cityId: string; unit: UnitType; count?: number}
@@ -323,6 +352,7 @@ export interface EventExtra {
   actorId?: string;
   targetId?: string;
   cityId?: string;
+  fuerNationId?: string;
   aufgabeId?: string;
   belohnungGeld?: number;
   belohnungMacht?: number;
@@ -526,6 +556,9 @@ export function pushEvent(state: GameState, type: GameEventType, text: string, e
   }
   if (extra.belohnungGeld !== undefined) {
     event.belohnungGeld = extra.belohnungGeld;
+  }
+  if (extra.fuerNationId !== undefined) {
+    event.fuerNationId = extra.fuerNationId;
   }
   if (extra.belohnungMacht !== undefined) {
     event.belohnungMacht = extra.belohnungMacht;

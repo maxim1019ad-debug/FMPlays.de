@@ -83,7 +83,7 @@ export function cityIncomeMitVertrauen(state: GameState, city: CityState): numbe
 }
 
 /** Einkommen einer Nation pro Tag (Grundwert + Städte, inkl. Techs, minus Kriegsstrafe). */
-export function nationIncome(state: GameState, nationId: string): number {
+export function nationIncome(state: GameState, nationId: string, handelsBonus?: number): number {
   const nation = state.nations[nationId];
   if (!nation) {
     return 0;
@@ -106,7 +106,17 @@ export function nationIncome(state: GameState, nationId: string): number {
   }
   const pct = techTotal(nation.technologies, 'incomePct');
   const exhaustion = warExhaustionPct(state, nationId);
-  return Math.floor((sum * (100 + pct) * (100 - exhaustion)) / 10000);
+  // v7.8: Laufende Handelsabkommen zahlen exakt den vereinbarten Betrag pro Tag.
+  let handel = handelsBonus;
+  if (handel === undefined) {
+    handel = 0;
+    for (const relation of Object.values(state.relations)) {
+      if (relation.a !== nationId && relation.b !== nationId) continue;
+      const deal = relation.tradeDeal;
+      if (deal && state.tick < deal.endsTick) handel += deal.goldPerDay;
+    }
+  }
+  return Math.floor((sum * (100 + pct) * (100 - exhaustion)) / 10000) + handel;
 }
 
 /** Mannstärke-Zuwachs einer Nation pro Tick (inkl. Techs). */

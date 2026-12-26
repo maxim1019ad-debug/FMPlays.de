@@ -5,6 +5,8 @@ import {
   MAX_REPARATIONS_PCT,
   MIN_TRUST_FOR_ALLIANCE,
   MIN_TRUST_FOR_PACT,
+  MIN_TRUST_FOR_TRADE,
+  TRADE_GOLD_PER_DAY,
   PP_COST_ASK_HELP,
   PP_COST_BREAK_ALLIANCE,
   PP_COST_BREAK_PACT,
@@ -65,6 +67,17 @@ export interface PaktInfo extends AktionMoeglichkeit {
   brechen: AktionMoeglichkeit;
 }
 
+export interface HandelInfo extends AktionMoeglichkeit {
+  angebotVonMir: boolean;
+  angebotVomGegenueber: boolean;
+  angebotLaeuftBisTick: number | null;
+  annehmen: AktionMoeglichkeit;
+  ablehnen: AktionMoeglichkeit;
+  aktiv: boolean;
+  goldProTag: number;
+  laeuftBisTick: number | null;
+}
+
 export interface NationDiplomatie {
   landId: string;
   name: string;
@@ -72,10 +85,13 @@ export interface NationDiplomatie {
   status: RelationStatus;
   trust: number;
   ausgeschieden: boolean;
+  /** v7.8: Laufende Waffenruhe (0 = keine). */
+  waffenruheBisTick: number;
   krieg: AktionMoeglichkeit;
   frieden: FriedenInfo;
   buendnis: BuendnisInfo;
   pakt: PaktInfo;
+  handel: HandelInfo;
 }
 
 function zielPruefen(state: GameState, nationId: string, targetId: string): string | null {
@@ -209,6 +225,30 @@ export function paktMoeglichkeit(state: GameState, nationId: string, targetId: s
   }
   if (nation.politicalPower < PP_COST_OFFER_PACT) {
     return {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_OFFER_PACT} nötig).`};
+  }
+  return {enabled: true, reason: null};
+}
+
+/** v7.8: Handelsabkommen anbieten: im Frieden, mit etwas Vertrauen, ohne laufendes Abkommen. */
+export function handelMoeglichkeit(state: GameState, nationId: string, targetId: string): AktionMoeglichkeit {
+  const fehler = zielPruefen(state, nationId, targetId);
+  if (fehler) return {enabled: false, reason: fehler};
+  const target = state.nations[targetId];
+  const relation = getRelation(state, nationId, targetId);
+  if (relation.status === 'war') {
+    return {enabled: false, reason: `Mit ${target.name} besteht Krieg. Erst Frieden schließen.`};
+  }
+  if (relation.tradeDeal) {
+    return {enabled: false, reason: `Mit ${target.name} besteht bereits ein Handelsabkommen.`};
+  }
+  if (relation.tradeOffer) {
+    return {enabled: false, reason: 'Es liegt bereits ein Handelsangebot vor.'};
+  }
+  if (relation.trust < MIN_TRUST_FOR_TRADE) {
+    return {enabled: false, reason: `Vertrauen zu ${target.name} ist zu gering (${Math.round(relation.trust)} von ${MIN_TRUST_FOR_TRADE} nötig).`};
+  }
+  if (relation.tradeCooldownUntilTick > state.tick) {
+    return {enabled: false, reason: `Handelsangebot erst wieder ab Tag ${relation.tradeCooldownUntilTick + 1}.`};
   }
   return {enabled: true, reason: null};
 }
@@ -348,6 +388,44 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
       : `${target ? target.name : targetId} hat einen Nichtangriffspakt angeboten. Bitte annehmen oder ablehnen.`;
   }
 
+  // v7.8: Handelsabkommen
+  const handelBasis = handelMoeglichkeit(state, nationId, targetId);
+  const tradeOffer = relation.tradeOffer;
+  const handelVonMir = Boolean(tradeOffer && tradeOffer.fromNationId === nationId && tradeOffer.toNationId === targetId);
+  const handelVomGegenueber = Boolean(tradeOffer && tradeOffer.fromNationId === targetId && tradeOffer.toNationId === nationId);
+  const handelAbgelaufen = Boolean(tradeOffer && state.tick > tradeOffer.expiresTick);
+  const handelAntwort = handelVomGegenueber && !handelAbgelaufen;
+  const handelAktiv = Boolean(relation.tradeDeal && state.tick < relation.tradeDeal.endsTick);
+  const handel: HandelInfo = {
+    ...handelBasis,
+    angebotVonMir: handelVonMir,
+    angebotVomGegenueber: handelVomGegenueber,
+    angebotLaeuftBisTick: tradeOffer ? tradeOffer.expiresTick : null,
+    annehmen: handelAntwort
+      ? {enabled: true, reason: null}
+      : {enabled: false, reason: handelVomGegenueber ? 'Das Handelsangebot ist abgelaufen.' : 'Kein Handelsangebot vorhanden.'},
+    ablehnen: handelAntwort
+      ? {enabled: true, reason: null}
+      : {enabled: false, reason: handelVomGegenueber ? 'Das Handelsangebot ist abgelaufen.' : 'Kein Handelsangebot vorhanden.'},
+    aktiv: handelAktiv,
+    goldProTag: relation.tradeDeal?.goldPerDay ?? tradeOffer?.goldPerDay ?? TRADE_GOLD_PER_DAY,
+    laeuftBisTick: relation.tradeDeal && handelAktiv ? relation.tradeDeal.endsTick : null,
+  };
+  if (handelVonMir && tradeOffer) {
+    handel.enabled = false;
+    handel.reason = `Handelsangebot läuft bereits (bis Tag ${tradeOffer.expiresTick + 1}).`;
+  }
+  if (handelVomGegenueber) {
+    handel.enabled = false;
+    handel.reason = handelAbgelaufen
+      ? 'Das Handelsangebot ist abgelaufen.'
+      : `${target ? target.name : targetId} hat ein Handelsabkommen angeboten. Bitte annehmen oder ablehnen.`;
+  }
+  if (handelAktiv) {
+    handel.enabled = false;
+    handel.reason = `Handelsabkommen läuft (bis Tag ${(relation.tradeDeal?.endsTick ?? state.tick) + 1}).`;
+  }
+
   return {
     landId: targetId,
     name: target ? target.name : targetId,
@@ -355,10 +433,12 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
     status: relation.status,
     trust: Math.round(relation.trust),
     ausgeschieden,
+    waffenruheBisTick: relation.truceUntilTick > state.tick ? relation.truceUntilTick : 0,
     krieg,
     frieden,
     buendnis,
     pakt,
+    handel,
   };
 }
 
@@ -428,6 +508,14 @@ export function paktAntwortBefehl(targetNationId: string, accept: boolean): Comm
 
 export function paktBruchBefehl(targetNationId: string): Command {
   return {type: 'breakPact', targetNationId};
+}
+
+export function handelsBefehl(targetNationId: string): Command {
+  return {type: 'offerTrade', targetNationId};
+}
+
+export function handelAntwortBefehl(targetNationId: string, accept: boolean): Command {
+  return {type: 'respondTrade', targetNationId, accept};
 }
 
 export function hilfeBefehl(targetNationId: string): Command {

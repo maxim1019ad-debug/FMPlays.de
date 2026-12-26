@@ -7,6 +7,7 @@ import {
   PP_COST_DECLARE_WAR,
   PP_COST_OFFER_ALLIANCE,
   PP_COST_OFFER_PEACE,
+  MIN_TRUST_FOR_TRADE,
   TECH_BY_ID,
   UNIT_DEFS,
   cityUpgradeCost,
@@ -15,6 +16,7 @@ import {
   unitCost,
 } from '../core/balance';
 import {attackMultsFor, powerOf} from '../core/combat';
+import {kiAngebotGesperrt} from '../core/diplomacy';
 import {VERTRAUEN_REKRUTIERUNG_MIN} from '../game/vertrauen';
 import {hashText} from './zufall';
 import {technikReihenfolge} from './staerken';
@@ -69,6 +71,17 @@ function planeAngeboteBeantworten(k: BotKontext): void {
           k.neuVerbuendet.add(fromId);
           setzeStatus(k, fromId, 'allied');
         }
+      }
+    }
+
+    // v7.8: Eingehendes Handelsangebot
+    const handelsAngebot = relation.tradeOffer;
+    if (handelsAngebot && handelsAngebot.toNationId === k.landId && handelsAngebot.fromNationId !== k.landId) {
+      const fromId = handelsAngebot.fromNationId;
+      const from = k.state.nations[fromId];
+      if (from && from.active) {
+        const accept = relation.status !== 'war' && relation.trust >= MIN_TRUST_FOR_TRADE;
+        k.befehle.push({type: 'respondTrade', targetNationId: fromId, accept});
       }
     }
 
@@ -149,6 +162,7 @@ function planeDiplomatie(k: BotKontext): void {
       if (relation.allianceOffer) return false;
       if (relation.allianceCooldownUntilTick > k.state.tick) return false;
       if (relation.trust < MIN_TRUST_FOR_ALLIANCE) return false;
+      if (kiAngebotGesperrt(k.state, k.landId, id)) return false;
       return true;
     });
     if (kandidaten.length > 0) {

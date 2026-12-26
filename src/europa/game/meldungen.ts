@@ -19,6 +19,8 @@ export interface VerlaufEintrag {
   wichtig: boolean;
   /** v7.7: Eigene Stadt an die KI verloren (roter Rand in der Ereigniszeile). */
   verlust?: boolean;
+  /** v7.8: Stimmung der Meldung fuer Farbe in der Ereigniszeile (gruen = gut, rot = schlecht). */
+  stimmung?: 'gut' | 'schlecht';
   quelle: GameEvent[];
 }
 
@@ -46,7 +48,7 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
   if (!human) return 'normal';
   const actor = event.actorId === human;
   const target = event.targetId === human;
-  const beteiligt = actor || target;
+  const beteiligt = actor || target || event.fuerNationId === human;
   const text = event.text;
   switch (event.type) {
     case 'capture':
@@ -61,6 +63,10 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
       return actor && text.endsWith(' erforscht.') ? 'wichtig' : 'normal';
     case 'war':
       return beteiligt ? 'wichtig' : 'normal';
+    case 'alliance':
+      return beteiligt ? 'wichtig' : 'normal';
+    case 'peace':
+      return beteiligt ? 'wichtig' : 'normal';
     case 'annex':
       return beteiligt ? 'wichtig' : 'normal';
     case 'victory':
@@ -71,7 +77,10 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
       return actor ? 'wichtig' : 'normal';
     case 'economy':
       // v7.4: eigener Shop-Kauf erscheint in der Ereigniszeile.
-      return actor && text.startsWith('Shop:') ? 'wichtig' : 'normal';
+      if (actor && text.startsWith('Shop:')) return 'wichtig';
+      // v7.8: Handelsangebote, Annahme, Ablehnung und Handelsabkommen sind wichtig.
+      if (beteiligt && (text.includes('Handelsabkommen') || text.includes('Handelsangebot'))) return 'wichtig';
+      return 'normal';
     case 'info':
       return actor && text.includes('keine Truppen mehr') ? 'wichtig' : 'normal';
     case 'movement':
@@ -83,6 +92,20 @@ export function meldungsStufe(event: GameEvent, humanNationId: string | null): M
     default:
       return 'normal';
   }
+}
+
+/** v7.8: Stimmung einer Meldung fuer die Ereigniszeile: gut = gruen, schlecht = rot. */
+export function ereignisStimmung(event: GameEvent, humanNationId: string | null): 'gut' | 'schlecht' | null {
+  if (!humanNationId) return null;
+  if (event.actorId !== humanNationId && event.targetId !== humanNationId && event.fuerNationId !== humanNationId) {
+    return null;
+  }
+  const text = event.text;
+  if (istStadtVerlust(event, humanNationId)) return 'schlecht';
+  if (/lehnt .* ab\.|bricht |Bruch des Bündnisses|Bündnisbruch|annektiert|erobert .* von dir|ist ausgelaufen/i.test(text)) return 'schlecht';
+  if (/schließen (ein Bündnis|Frieden|einen Nichtangriffspakt|ein Handelsabkommen)|Handelsabkommen|bietet .* an\.|Frieden an\.|greift .* an\./i.test(text)) return 'gut';
+  if (event.type === 'betrayal') return 'schlecht';
+  return null;
 }
 
 /** v7.7: true, wenn die KI eine eigene Stadt zurueckholt (Meldung bekommt roten Rand). */
@@ -175,7 +198,7 @@ export function erstelleVerlauf(
   for (const event of events) {
     if (istSchlachtRunde(event)) continue;
     const stufe = meldungsStufe(event, humanNationId);
-    if (humanNationId !== null && event.actorId !== humanNationId && event.targetId !== humanNationId) continue;
+    if (humanNationId !== null && event.actorId !== humanNationId && event.targetId !== humanNationId && event.fuerNationId !== humanNationId) continue;
     const art = kombiArt(event, humanNationId);
     if (art) {
       const vorhanden = offen.get(art);
@@ -191,6 +214,7 @@ export function erstelleVerlauf(
       }
     }
     const verlust = istStadtVerlust(event, humanNationId);
+    const stimmung = ereignisStimmung(event, humanNationId);
     const eintrag: VerlaufEintrag = {
       text: meldungsText(event, humanNationId),
       vonTick: event.tick,
@@ -199,6 +223,7 @@ export function erstelleVerlauf(
       stufe,
       wichtig: stufe === 'wichtig',
       ...(verlust ? {verlust: true} : {}),
+      ...(stimmung ? {stimmung} : {}),
       quelle: [event],
     };
     eintraege.push(eintrag);

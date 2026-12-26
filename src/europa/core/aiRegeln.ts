@@ -21,6 +21,7 @@ import {
   MIN_TRUST_FOR_ALLIANCE,
   MIN_TRUST_FOR_PACT,
   PP_COST_DECLARE_WAR,
+  MIN_TRUST_FOR_TRADE,
   PP_COST_OFFER_ALLIANCE,
   PP_COST_OFFER_PACT,
   PP_COST_OFFER_PEACE,
@@ -45,9 +46,11 @@ import {
   offerAlliance,
   offerPact,
   offerPeace,
+  offerTrade,
   respondAlliance,
   respondPact,
   respondPeace,
+  respondTrade,
 } from './diplomacy';
 import {attackCity, istSeeVerbindung} from './economy';
 import {angriffsTruppenFuerSpielstufe, spielstufeAusState} from './spielstufe';
@@ -207,6 +210,16 @@ function beantworteAngebote(state: GameState, nationId: string, beziehungen: rea
       respondAlliance(state, nationId, otherId, accept);
     }
 
+    // v7.8: Eingehendes Handelsangebot
+    const tradeOffer = relation.tradeOffer;
+    if (tradeOffer && tradeOffer.toNationId === nationId && tradeOffer.fromNationId === otherId) {
+      const accept =
+        state.tick <= tradeOffer.expiresTick &&
+        relation.status !== 'war' &&
+        relation.trust >= MIN_TRUST_FOR_TRADE;
+      respondTrade(state, nationId, otherId, accept);
+    }
+
     // Eingehendes Paktangebot
     const pactOffer = relation.pactOffer;
     if (pactOffer && pactOffer.toNationId === nationId && pactOffer.fromNationId === otherId) {
@@ -355,6 +368,36 @@ function planePakteUndBuendnisse(
   }
 }
 
+/** v7.8: KI bietet dem Spieler ein Handelsabkommen an, wenn sie ihn mag. */
+function planeHandel(state: GameState, nationId: string, beziehungen: readonly Relation[]): void {
+  const nation = state.nations[nationId];
+  if (!nation || !nation.active) {
+    return;
+  }
+  for (const relation of beziehungen) {
+    const otherId = relation.a === nationId ? relation.b : relation.a;
+    if (otherId === nationId) {
+      continue;
+    }
+    const other = state.nations[otherId];
+    if (!other || !other.active || istKiNation(state, otherId)) {
+      continue;
+    }
+    if (relation.status === 'war' || relation.tradeOffer || relation.tradeDeal) {
+      continue;
+    }
+    if (relation.tradeCooldownUntilTick > state.tick) {
+      continue;
+    }
+    if (relation.trust < MIN_TRUST_FOR_TRADE + 25) {
+      continue;
+    }
+    if (offerTrade(state, nationId, otherId).ok) {
+      return;
+    }
+  }
+}
+
 /** Ein KI-Verbuendeter greift eine Grenzstadt des Feindes an. */
 function hilfsAngriff(state: GameState, nationId: string, enemyId: string, eigeneStaedte: readonly CityState[]): boolean {
   for (const from of eigeneStaedte) {
@@ -442,6 +485,10 @@ function sendeHilfstruppen(state: GameState, nationId: string, allyId: string, e
   return false;
 }
 
+function imKriegMit(allyId: string, relation: Relation): boolean {
+  return (relation.a === allyId || relation.b === allyId) && relation.status === 'war';
+}
+
 /**
  * Verbündeten helfen: gegen gemeinsame Feinde (ab und zu Truppen oder Angriff auf
  * eine Grenzstadt) und auf Bitte ("Um Hilfe bitten").
@@ -457,6 +504,10 @@ function hilfVerbuendeten(
   if (allies.length === 0) {
     return;
   }
+  const nation = state.nations[nationId];
+  if (!nation) {
+    return;
+  }
   const hash = hashId(nationId);
   for (const allyId of allies) {
     const ally = state.nations[allyId];
@@ -468,13 +519,15 @@ function hilfVerbuendeten(
       continue;
     }
     const requested = relation.helpRequestedBy === allyId && relation.helpRequestedUntilTick > state.tick;
+    const humanAlly = !istKiNation(state, allyId);
+    const humanInKrieg = humanAlly && (kriege.get(allyId)?.length ?? 0) > 0;
     // Nur am Anfang der Bitte sofort handeln, danach im festen Takt.
     const justAsked = requested && relation.helpRequestedUntilTick - state.tick >= AI_HELP_REQUEST_TICKS - 1;
-    if (!requested) {
+    if (!requested && !humanInKrieg) {
       if ((state.tick + hash) % 3 !== 0) {
         continue;
       }
-    } else if (!justAsked && (state.tick + hash) % 2 !== 0) {
+    } else if (requested && !justAsked && (state.tick + hash) % 2 !== 0) {
       continue;
     }
 
@@ -483,8 +536,22 @@ function hilfVerbuendeten(
       if (enemyId === nationId) {
         continue;
       }
+      const enemyNation = state.nations[enemyId];
+      const enemyRel = getRelation(state, allyId, enemyId);
+      const warLen = state.tick - (enemyRel.warStartTick ?? state.tick);
+      const enemyPressure =
+        humanAlly &&
+        state.missions.some(
+          (mission) => mission.nationId === enemyId && state.cities[mission.toCityId]?.ownerId === allyId,
+        );
+      const autoBereit =
+        !requested &&
+        humanAlly &&
+        (enemyPressure ||
+          nationPower(state, allyId) < nationPower(state, enemyId) * 1.05 ||
+          warLen >= AI_WAR_LONG_TICKS);
       if (!atWar(state, nationId, enemyId)) {
-        if (!requested) {
+        if (!requested && !autoBereit) {
           continue;
         }
         if (state.nations[nationId].politicalPower < PP_COST_DECLARE_WAR) {
@@ -494,8 +561,32 @@ function hilfVerbuendeten(
         if (!krieg.ok) {
           continue;
         }
+        if (humanAlly) {
+          pushEvent(state, 'war', `${nation.name} greift ${enemyNation ? enemyNation.name : enemyId} an.`, {
+            actorId: nationId,
+            targetId: enemyId,
+            fuerNationId: allyId,
+          });
+        }
+      } else if (autoBereit && humanAlly && imKriegMit(allyId, enemyRel)) {
+        // Gemeinsamer Feind: ein Verbuendeter des Spielers meldet sichtbar, dass er angreift.
+        if (warLen > 0 && state.tick % 3 === 0 && hilfsAngriff(state, nationId, enemyId, staedte)) {
+          pushEvent(state, 'war', `${nation.name} greift ${enemyNation ? enemyNation.name : enemyId} an.`, {
+            actorId: nationId,
+            targetId: enemyId,
+            fuerNationId: allyId,
+          });
+          break;
+        }
       }
       if (hilfsAngriff(state, nationId, enemyId, staedte)) {
+        if (humanAlly && requested) {
+          pushEvent(state, 'war', `${nation.name} greift ${enemyNation ? enemyNation.name : enemyId} an.`, {
+            actorId: nationId,
+            targetId: enemyId,
+            fuerNationId: allyId,
+          });
+        }
         break;
       }
       sendeHilfstruppen(state, nationId, allyId, staedte);
@@ -581,6 +672,7 @@ export function stepAiRegeln(state: GameState): void {
     if (relation.allianceOffer) angebote.push(relation.allianceOffer.toNationId);
     if (relation.pactOffer) angebote.push(relation.pactOffer.toNationId);
     for (const offer of relation.peaceOffers) angebote.push(offer.toNationId);
+    if (relation.tradeOffer) angebote.push(relation.tradeOffer.toNationId);
     for (const empfaenger of angebote) {
       if (state.nations[empfaenger]?.active && istKiNation(state, empfaenger)) {
         kiMitAngeboten.add(empfaenger);
@@ -617,6 +709,7 @@ export function stepAiRegeln(state: GameState): void {
       }
       if ((state.tick + hash) % AI_DIPLO_INTERVAL_TICKS === 0) {
         planePakteUndBuendnisse(state, nationId, beziehungen, nachbarnJeNation.get(nationId) ?? new Set());
+        planeHandel(state, nationId, beziehungen);
       }
     }
 

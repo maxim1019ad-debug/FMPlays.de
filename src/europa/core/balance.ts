@@ -456,9 +456,18 @@ export const PP_COST_ASK_HELP = 15;
 /** Vorbereitungszeit fuer einen Buendnisbruch in Ticks (60 Sekunden). */
 export const ALLIANCE_BREAK_PREP_TICKS = 60;
 /** Waffenruhe nach einem Friedensvertrag: so viele Ticks keine neue Kriegserklaerung. */
-export const TRUCE_TICKS = 30;
+export const TRUCE_TICKS = 5;
 /** Angebote (Buendnis/Frieden/Pakt) verfallen nach so vielen Ticks. */
 export const OFFER_EXPIRE_TICKS = 60;
+/** v7.8: KI-Angebote an den Spieler verfallen nach so vielen Tagen und kommen nicht zu oft. */
+export const KI_ANGEBOT_FRIST_TICKS = 3;
+export const KI_ANGEBOT_PAUSE_TICKS = 4;
+/** v7.8: Handelsabkommen. */
+export const TRADE_GOLD_PER_DAY = 10;
+export const TRADE_DURATION_TICKS = 5;
+export const TRADE_OFFER_EXPIRE_TICKS = 3;
+export const TRADE_COOLDOWN_TICKS = 8;
+export const MIN_TRUST_FOR_TRADE = 5;
 /** So viele Ticks gilt ein Nichtangriffspakt. */
 export const PACT_DURATION_TICKS = 30;
 /** Nach einem Buendnisbruch fuehrt der Verratene so viele Ticks Krieg ohne Friedensangebot. */
