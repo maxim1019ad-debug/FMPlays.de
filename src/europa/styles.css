@@ -9171,3 +9171,115 @@ body {
 .ek-wirtschaft-handel {
   border-left: 3px solid #2f9c5e;
 }
+
+/* ==========================================================================
+   v7.9: Ton, Musik und Einstellungen (klare Abschnitte, grosse Regler, 360 px)
+   ========================================================================== */
+.ek-mehr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(176, 141, 62, 0.4);
+  background: rgba(255, 248, 226, 0.65);
+}
+
+.ek-mehr-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--ek-text);
+  letter-spacing: 0.01em;
+}
+
+.ek-mehr-section .ek-sheet-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ek-mehr-section .ek-mehr-row {
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.ek-mehr-section .ek-ton-wrap {
+  gap: 12px;
+  margin-top: 0;
+  min-width: 0;
+}
+
+.ek-mehr-section .ek-ton-schalter {
+  min-height: 44px;
+  min-width: 0;
+}
+
+.ek-mehr-section .ek-ton-check {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+}
+
+.ek-mehr-section .ek-ton-regler-block {
+  gap: 6px;
+  min-width: 0;
+}
+
+.ek-mehr-section .ek-ton-regler-label {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ek-mehr-section .ek-ton-regler {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.ek-mehr-section .ek-ton-regler::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.ek-mehr-section .ek-ton-regler::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.ek-mehr-section .ek-grafik-wahl {
+  max-width: 55%;
+  min-width: 0;
+}
+
+@media (max-width: 380px) {
+  .ek-mehr-section {
+    padding: 8px;
+  }
+
+  .ek-mehr-section .ek-mehr-row {
+    padding: 7px 8px;
+  }
+
+  .ek-mehr-section .ek-ton-schalter {
+    font-size: 13px;
+  }
+
+  .ek-mehr-section .ek-grafik-wahl {
+    max-width: 52%;
+    min-height: 42px;
+    padding: 6px 8px;
+  }
+}
+
+.ek-ton-status {
+  flex: 0 0 auto;
+  min-width: 28px;
+  text-align: right;
+}

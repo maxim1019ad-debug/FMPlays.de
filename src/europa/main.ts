@@ -209,10 +209,17 @@ import {tippFuerTag, tippsAktualisieren} from './tutorial/tipps';
 import {
   audioLageSetzen,
   ergebnisMusikSpielen,
+  geraeuscheAnSetzen,
+  geraeuscheIstAn,
+  musikAnSetzen,
+  musikIstAn,
+  musikLaeuft,
+  musikUmschalten,
   starteTon,
   tonAbonnieren,
   tonEffekteSetzen,
   tonEinstellungen,
+  tonGespielteAnzahl,
   tonIstAn,
   tonMusikSetzen,
   tonSpielen,
@@ -592,11 +599,17 @@ function aktualisiereTonKnopf(): void {
   walkHud?.setzeTon(an);
   const status = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-status"]');
   if (status) status.textContent = an ? 'An' : 'Aus';
-  const aus = mehrBody.querySelector<HTMLInputElement>('#ek-ton-aus');
-  if (aus) aus.checked = !an;
+  const musikCheck = mehrBody.querySelector<HTMLInputElement>('#ek-ton-musik-an');
+  if (musikCheck) musikCheck.checked = musikIstAn();
+  const musikStatus = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-musik-status"]');
+  if (musikStatus) musikStatus.textContent = musikIstAn() ? 'An' : 'Aus';
+  const geraeuscheCheck = mehrBody.querySelector<HTMLInputElement>('#ek-ton-geraeusche-an');
+  if (geraeuscheCheck) geraeuscheCheck.checked = geraeuscheIstAn();
+  const geraeuscheStatus = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-geraeusche-status"]');
+  if (geraeuscheStatus) geraeuscheStatus.textContent = geraeuscheIstAn() ? 'An' : 'Aus';
   for (const id of ['ek-ton-musik', 'ek-ton-effekte']) {
     const regler = mehrBody.querySelector<HTMLInputElement>(`#${id}`);
-    if (regler) regler.disabled = !an;
+    if (regler) regler.disabled = false;
   }
 }
 tonAbonnieren(aktualisiereTonKnopf);
@@ -609,6 +622,7 @@ function aktualisiereAudioLage(): void {
     modus: mode,
     walk: walkMode,
     krieg: mode === 'game' && kriegsLage(state, humanNationId),
+    pausiert: paused || hilfeOffen,
     beendet: resultOverlay.hidden ? null : letztesSpielende,
   });
 }
@@ -3905,8 +3919,14 @@ async function enterWalk(): Promise<void> {
       ton: {
         spiele: (art: TonArt) => tonSpielen(art),
         umschalten: () => tonUmschalten(),
+        musikUmschalten,
+        musikAn: (an: boolean) => musikAnSetzen(an),
+        geraeuscheAn: (an: boolean) => geraeuscheAnSetzen(an),
         effekte: (wert: number) => tonEffekteSetzen(wert),
-        lage: () => ({...tonEinstellungen(), an: tonIstAn()}),
+        musik: (wert: number) => tonMusikSetzen(wert),
+        lage: () => ({...tonEinstellungen(), an: tonIstAn(), musikAn: musikIstAn(), geraeuscheAn: geraeuscheIstAn()}),
+        gespielt: () => tonGespielteAnzahl(),
+        musikAktiv: () => musikLaeuft(),
       },
       // Pruef-Schnittstelle: Spieltage vorstellen (nur fuer den Browser-Test, z. B. Tag 200).
       spieleTicks: (n: number) => {
@@ -4086,6 +4106,7 @@ function hilfeOeffnen(): void {
   helpOverlay.hidden = false;
   helpBtn.setAttribute('aria-expanded', 'true');
   merkeHilfeGesehen(storage);
+  aktualisiereAudioLage();
   if (walkMode) syncWalkUi();
 }
 
@@ -4093,6 +4114,7 @@ function hilfeSchliessen(): void {
   hilfeOffen = false;
   helpOverlay.hidden = true;
   helpBtn.setAttribute('aria-expanded', 'false');
+  aktualisiereAudioLage();
   if (walkMode) syncWalkUi();
 }
 
@@ -4688,38 +4710,39 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   if (art === 'einstellungen') {
     mehrTitle.textContent = 'Einstellungen';
 
-    // Ton: Schalter "alles aus", Musik und Effekte getrennt, alles gespeichert.
+    // v7.9: Ton und Grafik sauber in zwei Abschnitten; Musik ist standardmaessig aus.
     const tonWerte = tonEinstellungen();
-    const tonZeile = el('div', 'ek-mehr-row');
-    const tonLabel = el('span', 'ek-mehr-label');
-    tonLabel.textContent = 'Ton';
-    const tonStatus = el('span', 'ek-ton-status', 'ek-ton-status');
-    tonStatus.textContent = tonWerte.an ? 'An' : 'Aus';
-    tonZeile.append(tonLabel, tonStatus);
-
-    const tonAusZeile = el('div', 'ek-mehr-row');
-    const tonAusLabel = el('label', 'ek-ton-schalter');
-    const tonAus = el('input', 'ek-ton-check', 'ek-ton-aus');
-    tonAus.type = 'checkbox';
-    tonAus.id = 'ek-ton-aus';
-    tonAus.checked = !tonWerte.an;
-    tonAus.addEventListener('change', () => {
-      // Haken bei "Alles aus" = Ton aus.
-      if (tonIstAn() === tonAus.checked) tonUmschalten();
-    });
-    const tonAusText = el('span');
-    tonAusText.textContent = 'Alles aus';
-    tonAusLabel.append(tonAusText, tonAus);
-    tonAusZeile.append(tonAusLabel);
-
+    const tonSection = el('section', 'ek-mehr-section', 'ek-mehr-ton');
+    const tonTitel = el('h3', 'ek-mehr-section-title', 'ek-mehr-ton-titel');
+    tonTitel.textContent = 'Ton';
     const tonHinweis = el('p', 'ek-sheet-note');
     tonHinweis.textContent =
-      'Musik startet erst nach der ersten Berührung und pausiert bei Tab-Wechsel. Der Ton-Knopf rechts oben schaltet ebenfalls alles an oder aus.';
+      'Musik ist standardmäßig aus und startet erst nach dem Einschalten und einem Klick. Bei pausiertem Spiel oder im Hintergrund bleibt alles still. Der Ton-Knopf oben schaltet alles an oder aus.';
     const tonWrap = el('div', 'ek-ton-wrap');
+
+    const musikSchalterZeile = el('div', 'ek-mehr-row');
+    const musikSchalterLabel = el('label', 'ek-ton-schalter');
+    musikSchalterLabel.setAttribute('for', 'ek-ton-musik-an');
+    const musikSchalterText = el('span');
+    musikSchalterText.textContent = 'Musik an/aus';
+    const musikSchalter = el('input', 'ek-ton-check', 'ek-ton-musik-an');
+    musikSchalter.type = 'checkbox';
+    musikSchalter.id = 'ek-ton-musik-an';
+    musikSchalter.checked = tonWerte.musikAn;
+    musikSchalter.setAttribute('aria-label', 'Musik an/aus');
+    const musikStatus = el('span', 'ek-ton-status', 'ek-ton-musik-status');
+    musikStatus.textContent = tonWerte.musikAn ? 'An' : 'Aus';
+    musikSchalter.addEventListener('change', () => {
+      const an = musikAnSetzen(musikSchalter.checked);
+      musikStatus.textContent = an ? 'An' : 'Aus';
+      if (an) tonSpielen('klick');
+    });
+    musikSchalterLabel.append(musikSchalterText, musikSchalter);
+    musikSchalterZeile.append(musikSchalterLabel, musikStatus);
 
     const musikReglerLabel = el('label', 'ek-ton-regler-label');
     musikReglerLabel.setAttribute('for', 'ek-ton-musik');
-    musikReglerLabel.textContent = `Musik: ${tonWerte.musik} %`;
+    musikReglerLabel.textContent = `Musik-Lautstärke: ${tonWerte.musik} %`;
     const musikRegler = el('input', 'ek-ton-regler', 'ek-ton-musik');
     musikRegler.type = 'range';
     musikRegler.id = 'ek-ton-musik';
@@ -4727,18 +4750,38 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     musikRegler.max = '100';
     musikRegler.step = '1';
     musikRegler.value = String(tonWerte.musik);
-    musikRegler.disabled = !tonWerte.an;
+    musikRegler.disabled = false;
     musikRegler.setAttribute('aria-label', 'Musik-Lautstärke');
     musikRegler.addEventListener('input', () => {
       const wert = tonMusikSetzen(Number(musikRegler.value));
-      musikReglerLabel.textContent = `Musik: ${wert} %`;
+      musikReglerLabel.textContent = `Musik-Lautstärke: ${wert} %`;
     });
     const musikBlock = el('div', 'ek-ton-regler-block');
     musikBlock.append(musikReglerLabel, musikRegler);
 
+    const geraeuscheSchalterZeile = el('div', 'ek-mehr-row');
+    const geraeuscheSchalterLabel = el('label', 'ek-ton-schalter');
+    geraeuscheSchalterLabel.setAttribute('for', 'ek-ton-geraeusche-an');
+    const geraeuscheSchalterText = el('span');
+    geraeuscheSchalterText.textContent = 'Geräusche an/aus';
+    const geraeuscheSchalter = el('input', 'ek-ton-check', 'ek-ton-geraeusche-an');
+    geraeuscheSchalter.type = 'checkbox';
+    geraeuscheSchalter.id = 'ek-ton-geraeusche-an';
+    geraeuscheSchalter.checked = tonWerte.geraeuscheAn;
+    geraeuscheSchalter.setAttribute('aria-label', 'Geräusche an/aus');
+    const geraeuscheStatus = el('span', 'ek-ton-status', 'ek-ton-geraeusche-status');
+    geraeuscheStatus.textContent = tonWerte.geraeuscheAn ? 'An' : 'Aus';
+    geraeuscheSchalter.addEventListener('change', () => {
+      const an = geraeuscheAnSetzen(geraeuscheSchalter.checked);
+      geraeuscheStatus.textContent = an ? 'An' : 'Aus';
+      if (an) tonSpielen('klick');
+    });
+    geraeuscheSchalterLabel.append(geraeuscheSchalterText, geraeuscheSchalter);
+    geraeuscheSchalterZeile.append(geraeuscheSchalterLabel, geraeuscheStatus);
+
     const effektReglerLabel = el('label', 'ek-ton-regler-label');
     effektReglerLabel.setAttribute('for', 'ek-ton-effekte');
-    effektReglerLabel.textContent = `Effekte: ${tonWerte.effekte} %`;
+    effektReglerLabel.textContent = `Geräusche-Lautstärke: ${tonWerte.effekte} %`;
     const effektRegler = el('input', 'ek-ton-regler', 'ek-ton-effekte');
     effektRegler.type = 'range';
     effektRegler.id = 'ek-ton-effekte';
@@ -4746,11 +4789,11 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     effektRegler.max = '100';
     effektRegler.step = '1';
     effektRegler.value = String(tonWerte.effekte);
-    effektRegler.disabled = !tonWerte.an;
-    effektRegler.setAttribute('aria-label', 'Effekt-Lautstärke');
+    effektRegler.disabled = false;
+    effektRegler.setAttribute('aria-label', 'Geräusche-Lautstärke');
     effektRegler.addEventListener('input', () => {
       const wert = tonEffekteSetzen(Number(effektRegler.value));
-      effektReglerLabel.textContent = `Effekte: ${wert} %`;
+      effektReglerLabel.textContent = `Geräusche-Lautstärke: ${wert} %`;
     });
     effektRegler.addEventListener('change', () => {
       // Hoerprobe erst beim Loslassen, damit beim Ziehen nichts mehrfach klingt.
@@ -4758,7 +4801,8 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     });
     const effektBlock = el('div', 'ek-ton-regler-block');
     effektBlock.append(effektReglerLabel, effektRegler);
-    tonWrap.append(musikBlock, effektBlock);
+    tonWrap.append(musikSchalterZeile, musikBlock, geraeuscheSchalterZeile, effektBlock);
+    tonSection.append(tonTitel, tonHinweis, tonWrap);
 
     // v6.6: Grafik-Qualitaet (niedrig, mittel, hoch, ultra), im Browser-Speicher gemerkt.
     const grafikZeile = el('div', 'ek-mehr-row');
@@ -4800,6 +4844,10 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     const grafikHinweis = el('p', 'ek-sheet-note', 'ek-grafik-hinweis');
     grafikHinweis.textContent =
       'Niedrig: schnell auf schwachen Geräten (keine Schatten, weniger Bäume, kürzere Sicht). Mittel: Standard. Hoch: mehr Bäume und Schilder, feineres Wasser. Ultra: alles an, mit Spiegelung, Dunst, Wolken und voller Sichtweite. Mit "Grafik automatisch anpassen" wird im Laufmodus etwa 3 Sekunden die Bildrate gemessen und die Stufe bei Bedarf einmal angepasst; eine eigene Wahl schaltet die Automatik aus.';
+    const grafikSection = el('section', 'ek-mehr-section', 'ek-mehr-grafik');
+    const grafikTitel = el('h3', 'ek-mehr-section-title', 'ek-mehr-grafik-titel');
+    grafikTitel.textContent = 'Grafik';
+    grafikSection.append(grafikTitel, grafikZeile, grafikAutoZeile, grafikHinweis);
 
     const zeile = el('div', 'ek-mehr-row');
     const label = el('span', 'ek-mehr-label');
@@ -4955,7 +5003,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     teilBlock.append(teilTitel, codeKopierenBtn, codeFeld, codeEinfuegenBtn, dateiSpeichernBtn, dateiLadenBtn, dateiInput, teilStatus, neuBtn, neuFrage);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, grafikZeile, grafikAutoZeile, grafikHinweis, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
+    mehrBody.append(tonSection, grafikSection, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
@@ -6489,8 +6537,8 @@ function kaufeShop(angebotId: string): void {
   if (!state || !humanNationId) return;
   const result = kaufeShopAngebot(state, humanNationId, angebotId);
   panelMessage = {text: result.ok ? result.text ?? 'Gekauft.' : result.reason ?? 'Das geht gerade nicht.', ok: result.ok};
-  if (result.ok) {
-    tonSpielen('muenzen');
+      if (result.ok) {
+    tonSpielen('kauf');
     belohneErfuellteAufgaben(state, humanNationId);
     erfolgePruefen();
   } else {
@@ -6774,6 +6822,7 @@ $('ek-meldungen-close').addEventListener('click', closeOverlay);
 function togglePause(): void {
   if (mode !== 'game' || !state || state.winnerId) return;
   paused = !paused;
+  aktualisiereAudioLage();
   updateHud();
 }
 

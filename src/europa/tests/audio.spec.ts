@@ -128,8 +128,8 @@ function baueBaustein(audio: FakeAudio | null, start = 0): {baustein: TonBaustei
 }
 
 describe('Ton-Definitionen', () => {
-  it('deckt alle vierzehn Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
-    expect(TON_ARTEN).toHaveLength(14);
+  it('deckt alle sechzehn Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
+    expect(TON_ARTEN).toHaveLength(16);
     for (const art of TON_ARTEN) {
       const def = TON_DEFINITIONEN[art];
       expect(def.art).toBe(art);
@@ -197,34 +197,35 @@ describe('Ton-Definitionen', () => {
 });
 
 describe('Ton-Einstellungen (localStorage)', () => {
-  it('Standard: Ton an, Musik 25, Effekte 60', () => {
-    expect(ladeTonEinstellungen(null)).toEqual({an: true, musik: 25, effekte: 60});
-    expect(ladeTonEinstellungen(new FakeStorage())).toEqual({an: true, musik: STANDARD_MUSIK, effekte: STANDARD_EFFEKTE});
-    expect(STANDARD_MUSIK).toBe(25);
-    expect(STANDARD_EFFEKTE).toBe(60);
-    expect(STANDARD_LAUTSTAERKE).toBe(60);
+  it('Standard: Ton an, Musik aus, Geraeusche an, Lautstaerken mittel (50)', () => {
+    const standard = {an: true, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 50};
+    expect(ladeTonEinstellungen(null)).toEqual(standard);
+    expect(ladeTonEinstellungen(new FakeStorage())).toEqual(standard);
+    expect(STANDARD_MUSIK).toBe(50);
+    expect(STANDARD_EFFEKTE).toBe(50);
+    expect(STANDARD_LAUTSTAERKE).toBe(50);
   });
 
-  it('speichert und laedt alles aus, Musik und Effekte', () => {
+  it('speichert und laedt alles aus, Musik und Geraeusche', () => {
     const storage = new FakeStorage();
-    expect(speichereTonEinstellungen(storage, {an: false, musik: 15, effekte: 35})).toBe(true);
-    expect(storage.getItem(TON_SPEICHER_KEY)).toBe('{"an":false,"musik":15,"effekte":35}');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 15, effekte: 35});
+    expect(speichereTonEinstellungen(storage, {an: false, musikAn: true, geraeuscheAn: false, musik: 15, effekte: 35})).toBe(true);
+    expect(storage.getItem(TON_SPEICHER_KEY)).toBe('{"an":false,"musikAn":true,"geraeuscheAn":false,"musik":15,"effekte":35}');
+    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musikAn: true, geraeuscheAn: false, musik: 15, effekte: 35});
     // Rundlauf mit anderen Werten.
-    const einstellungen: TonEinstellungen = {an: true, musik: 40, effekte: 80};
+    const einstellungen: TonEinstellungen = {an: true, musikAn: true, geraeuscheAn: true, musik: 40, effekte: 80};
     speichereTonEinstellungen(storage, einstellungen);
     expect(ladeTonEinstellungen(storage)).toEqual(einstellungen);
   });
 
-  it('liest alte Speicherstaende mit nur lautstaerke weiter (gilt fuer Effekte)', () => {
+  it('liest alte Speicherstaende mit nur lautstaerke weiter (Musik aus, Geraeusche an)', () => {
     const storage = new FakeStorage();
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: false, lautstaerke: 35}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 25, effekte: 35});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 35});
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: true, lautstaerke: 80}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 80});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 80});
     // Neuer Wert schlaegt alten.
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: true, lautstaerke: 80, musik: 10, effekte: 20}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 10, effekte: 20});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musikAn: false, geraeuscheAn: true, musik: 10, effekte: 20});
   });
 
   it('begrenzt Regler auf 0 bis 100 und rundet', () => {
@@ -232,39 +233,47 @@ describe('Ton-Einstellungen (localStorage)', () => {
     expect(normalisiereLautstaerke(140)).toBe(100);
     expect(normalisiereLautstaerke(42.6)).toBe(43);
     expect(normalisiereLautstaerke('70')).toBe(70);
-    expect(normalisiereLautstaerke('kaputt')).toBe(60);
-    expect(normalisiereLautstaerke(undefined)).toBe(60);
-    // Musik faellt auf 25 zurueck, Effekte auf 60.
-    expect(normalisiereMusik('kaputt')).toBe(25);
-    expect(normalisiereEffekte(undefined)).toBe(60);
+    expect(normalisiereLautstaerke('kaputt')).toBe(50);
+    expect(normalisiereLautstaerke(undefined)).toBe(50);
+    // Musik und Effekte fallen auf 50 zurueck.
+    expect(normalisiereMusik('kaputt')).toBe(50);
+    expect(normalisiereEffekte(undefined)).toBe(50);
     expect(normalisiereMusik(25.4)).toBe(25);
     expect(normalisiereEffekte(120)).toBe(100);
     const storage = new FakeStorage();
-    speichereTonEinstellungen(storage, {an: true, musik: 999, effekte: -5});
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 100, effekte: 0});
+    speichereTonEinstellungen(storage, {an: true, musikAn: true, geraeuscheAn: true, musik: 999, effekte: -5});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musikAn: true, geraeuscheAn: true, musik: 100, effekte: 0});
   });
 
-  it('Regler -> wirksame Lautstaerke (0..1), bei "alles aus" immer 0', () => {
-    expect(kanalPegel({an: true, musik: 25, effekte: 60}, 'musik')).toBe(0.25);
-    expect(kanalPegel({an: true, musik: 25, effekte: 60}, 'effekte')).toBe(0.6);
-    expect(kanalPegel({an: true, musik: 0, effekte: 0}, 'musik')).toBe(0);
-    expect(kanalPegel({an: true, musik: 0, effekte: 100}, 'effekte')).toBe(1);
-    expect(kanalPegel({an: false, musik: 100, effekte: 100}, 'musik')).toBe(0);
-    expect(kanalPegel({an: false, musik: 100, effekte: 100}, 'effekte')).toBe(0);
+  it('Regler -> wirksame Lautstaerke (0..1), Schalter und "alles aus" beachten', () => {
+    const basis = {an: true, musikAn: true, geraeuscheAn: true};
+    expect(kanalPegel({...basis, musik: 25, effekte: 60}, 'musik')).toBe(0.25);
+    expect(kanalPegel({...basis, musik: 25, effekte: 60}, 'effekte')).toBe(0.6);
+    expect(kanalPegel({...basis, musik: 0, effekte: 0}, 'musik')).toBe(0);
+    expect(kanalPegel({...basis, musik: 0, effekte: 100}, 'effekte')).toBe(1);
+    expect(kanalPegel({...basis, an: false, musik: 100, effekte: 100}, 'musik')).toBe(0);
+    expect(kanalPegel({...basis, an: false, musik: 100, effekte: 100}, 'effekte')).toBe(0);
+    // Musik-Schalter aus: Musik bleibt still, Geraeusche duerfen klingen.
+    expect(kanalPegel({...basis, musikAn: false, musik: 100, effekte: 100}, 'musik')).toBe(0);
+    expect(kanalPegel({...basis, musikAn: false, musik: 100, effekte: 100}, 'effekte')).toBe(1);
+    // Geraeusche-Schalter aus: Geraeusche still, Musik darf klingen.
+    expect(kanalPegel({...basis, geraeuscheAn: false, musik: 100, effekte: 100}, 'musik')).toBe(1);
+    expect(kanalPegel({...basis, geraeuscheAn: false, musik: 100, effekte: 100}, 'effekte')).toBe(0);
   });
 
   it('faellt bei kaputten oder fremden Daten auf den Standard zurueck', () => {
     const storage = new FakeStorage();
+    const standard = {an: true, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 50};
     storage.setItem(TON_SPEICHER_KEY, '{kaputt');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual(standard);
     storage.setItem(TON_SPEICHER_KEY, '"nur text"');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
-    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: 'ja', musik: 'laut', effekte: 'sehr laut'}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual(standard);
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: 'ja', musikAn: 'ja', geraeuscheAn: 'nein', musik: 'laut', effekte: 'sehr laut'}));
+    expect(ladeTonEinstellungen(storage)).toEqual(standard);
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: false}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 25, effekte: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual({...standard, an: false});
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({musik: 40}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 40, effekte: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual({...standard, musik: 40});
   });
 
   it('kaputter Speicher wirft nicht', () => {
@@ -277,8 +286,8 @@ describe('Ton-Einstellungen (localStorage)', () => {
       },
       removeItem: () => undefined,
     };
-    expect(ladeTonEinstellungen(kaputt)).toEqual({an: true, musik: 25, effekte: 60});
-    expect(speichereTonEinstellungen(kaputt, {an: true, musik: 25, effekte: 60})).toBe(false);
+    expect(ladeTonEinstellungen(kaputt)).toEqual({an: true, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 50});
+    expect(speichereTonEinstellungen(kaputt, {an: true, musikAn: false, geraeuscheAn: true, musik: 50, effekte: 50})).toBe(false);
   });
 });
 
@@ -437,6 +446,11 @@ describe('Ereignis-Zuordnung', () => {
     expect(tonFuerBefehl({type: 'offerPeace', targetNationId: 'FR', reparationsPct: 0})).toBe('frieden');
     expect(tonFuerBefehl({type: 'respondPeace', targetNationId: 'FR', accept: true})).toBe('frieden');
     expect(tonFuerBefehl({type: 'respondPeace', targetNationId: 'FR', accept: false})).toBeNull();
+    expect(tonFuerBefehl({type: 'offerTrade', targetNationId: 'FR'})).toBe('angebot');
+    expect(tonFuerBefehl({type: 'respondTrade', targetNationId: 'FR', accept: true})).toBe('frieden');
+    expect(tonFuerBefehl({type: 'respondTrade', targetNationId: 'FR', accept: false})).toBeNull();
+    expect(tonFuerBefehl({type: 'upgradeCity', cityId: 'a'})).toBe('kauf');
+    expect(tonFuerBefehl({type: 'upgradeDefense', cityId: 'a'})).toBe('kauf');
     expect(tonFuerBefehl({type: 'buildUnit', cityId: 'a', unit: 'infantry'})).toBeNull();
     expect(tonFuerBefehl({type: 'startResearch', techId: 'x'})).toBeNull();
   });

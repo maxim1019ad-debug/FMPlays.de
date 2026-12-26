@@ -11,11 +11,17 @@ export function tonFuerBefehl(command: Command): TonArt | null {
       return 'angriff';
     case 'declareWar':
       return 'krieg';
+    case 'upgradeCity':
+    case 'upgradeDefense':
+      return 'kauf';
     case 'offerAlliance':
     case 'offerPeace':
       return 'frieden';
+    case 'offerTrade':
+      return 'angebot';
     case 'respondAlliance':
     case 'respondPeace':
+    case 'respondTrade':
       return command.accept ? 'frieden' : null;
     default:
       return null;
@@ -26,14 +32,22 @@ export function tonFuerBefehl(command: Command): TonArt | null {
 export function tonFuerEreignis(event: GameEvent, humanNationId: string | null): TonArt | null {
   if (!humanNationId) return null;
   const beteiligt = event.actorId === humanNationId || event.targetId === humanNationId;
+  // v7.9: Eingehende Angebote (Buendnis, Frieden, Handelsabkommen) klingen mit zwei Toenen.
+  if (beteiligt && event.actorId !== humanNationId && event.targetId === humanNationId && /bietet .+ an/i.test(event.text)) {
+    return 'angebot';
+  }
   switch (event.type) {
     case 'war':
       return beteiligt ? 'krieg' : null;
     case 'alliance':
       return beteiligt && event.text.includes('schließen ein Bündnis') ? 'frieden' : null;
-    // Hinweis: Friedens- und Buendnisangebote sowie Ablehnungen bleiben still.
+    // Friedens- und Buendnisannahmen klingen; Angebote oben als "angebot", Ablehnungen bleiben still.
     case 'peace':
       return beteiligt && event.text.includes('schließen Frieden') ? 'frieden' : null;
+    case 'economy':
+      if (!beteiligt) return null;
+      if (event.text.includes('schließen ein Handelsabkommen')) return 'frieden';
+      return null;
     case 'research':
       // Start ("startet die Forschung") bleibt still, fertig ("hat ... erforscht.") klingt.
       return event.actorId === humanNationId && event.text.endsWith(' erforscht.') ? 'forschung' : null;

@@ -1,6 +1,7 @@
 // Europa-Krone – Ton im Browser: verbindet Effekt-Baustein, Hintergrundmusik, Kulisse
 // und Einstellungen. Die Seite spielt erst nach der ersten Beruehrung Toene ab
-// (Browser-Regel). Bei Tab-Wechsel pausiert alles und laeuft beim Zurueckkommen weiter.
+// (Browser-Regel). Musik ist standardmaessig aus und startet erst nach dem Einschalten.
+// Bei Tab-Wechsel oder pausiertem Spiel bleibt alles still.
 import type {StorageLike} from '../game/storage';
 import {
   kanalPegel,
@@ -28,7 +29,10 @@ let kulisse: KulisseBaustein | null = null;
 let einstellungen: TonEinstellungen = standardTonEinstellungen();
 let gestartet = false;
 let entsperrt = false;
-let pausiert = false;
+/** Spiel ist pausiert (Pause-Knopf oder Spielende). */
+let spielPausiert = false;
+/** Tab ist im Hintergrund (document.hidden). */
+let tabVersteckt = false;
 let taktUhr: ReturnType<typeof setInterval> | null = null;
 let warteschlange: {art: TonArt; zeit: number} | null = null;
 let wartendesJingle: 'sieg' | 'niederlage' | null = null;
@@ -39,6 +43,18 @@ let beendet: MusikStueck | null = null;
 /** v5.14: Anteil Meer im Blick (0..1) – steuert, wie stark das Meerrauschen klingt. */
 let wasserAnteil = 0.4;
 const abonnenten = new Set<() => void>();
+
+function istRuhig(): boolean {
+  return spielPausiert || tabVersteckt;
+}
+
+function effekteAktiv(): boolean {
+  return einstellungen.an && einstellungen.geraeuscheAn && einstellungen.effekte > 0;
+}
+
+function musikAktiv(): boolean {
+  return einstellungen.an && einstellungen.musikAn && einstellungen.musik > 0;
+}
 
 function erzeugeBrowserKontext(): AudioKontextLike | null {
   if (typeof window === 'undefined') return null;
@@ -62,9 +78,9 @@ function kontext(): AudioKontextLike | null {
 function bausteinHolen(): TonBaustein {
   if (!baustein) {
     baustein = new TonBaustein({kontext: erzeugeBrowserKontext});
-    baustein.setzeAn(einstellungen.an);
-    baustein.setzeLautstaerke(einstellungen.effekte);
   }
+  baustein.setzeAn(einstellungen.an && einstellungen.geraeuscheAn);
+  baustein.setzeLautstaerke(einstellungen.effekte);
   return baustein;
 }
 
@@ -82,7 +98,7 @@ function starteTakt(): void {
   if (taktUhr !== null) return;
   if (typeof setInterval !== 'function') return;
   taktUhr = setInterval(() => {
-    if (pausiert) return;
+    if (istRuhig()) return;
     try {
       musikHolen().tick();
     } catch {
@@ -99,7 +115,7 @@ function musikSynchronisieren(): void {
   const m = musikHolen();
   const k = kulisseHolen();
   const ctx = kontext();
-  const laeuft = Boolean(ctx && ctx.state === 'running' && !pausiert);
+  const laeuft = Boolean(ctx && ctx.state === 'running' && !istRuhig());
   if (beendet) {
     m.stoppe();
     k.setzeAn(false, 0);
@@ -108,10 +124,10 @@ function musikSynchronisieren(): void {
   m.setzeLage(lage);
   m.setzeStueck(walk ? 'lauf' : 'karte');
   m.setzeLautstaerke(kanalPegel(einstellungen, 'musik'));
-  if (einstellungen.an && einstellungen.musik > 0 && laeuft) m.starte();
+  if (musikAktiv() && laeuft) m.starte();
   else m.stoppe();
   const kulissePegel = kanalPegel(einstellungen, 'effekte') * (0.3 + 0.7 * wasserAnteil);
-  k.setzeAn(laeuft && walk && kulissePegel > 0, kulissePegel);
+  k.setzeAn(laeuft && walk && einstellungen.an && einstellungen.geraeuscheAn && kulissePegel > 0, kulissePegel);
 }
 
 /** Weckt den Audio-Kontext nach einer Beruehrung, startet Musik und spielt einen Warteton. */
@@ -125,13 +141,13 @@ function entsperren(): void {
     starteTakt();
     musikSynchronisieren();
     const pegel = kanalPegel(einstellungen, 'musik');
-    if (wartendesJingle && !pausiert && pegel > 0) {
+    if (wartendesJingle && !istRuhig() && pegel > 0) {
       spieleJingle(ctx, wartendesJingle, pegel);
       wartendesJingle = null;
     }
     const offen = warteschlange;
     warteschlange = null;
-    if (offen && Date.now() - offen.zeit <= WARTEZEIT_MS && !pausiert) b.spielen(offen.art);
+    if (offen && Date.now() - offen.zeit <= WARTEZEIT_MS && !istRuhig() && effekteAktiv()) b.spielen(offen.art);
   };
   if (ctx.state === 'running') {
     fertig();
@@ -149,21 +165,30 @@ function entsperren(): void {
   }
 }
 
-/** Tab-Wechsel: im Hintergrund pausieren, beim Zurueckkommen fortsetzen. */
-function sichtbarkeitGeaendert(): void {
-  if (typeof document === 'undefined') return;
+/** Pause/Hintergrund anwenden: still bleiben und Kontext anhalten; sonst fortsetzen. */
+function pauseAnwenden(): void {
   const ctx = kontext();
-  if (document.hidden) {
-    pausiert = true;
+  if (istRuhig()) {
     try {
-      const p = ctx?.suspend?.();
-      if (p && typeof p.catch === 'function') p.catch(() => undefined);
+      musikHolen().stoppe();
     } catch {
-      // Suspend nicht moeglich: Musik bleibt dann eben leiser im Hintergrund.
+      // Ignorieren: Musik bleibt dann einfach stehen.
+    }
+    try {
+      kulisseHolen().setzeAn(false, 0);
+    } catch {
+      // Ignorieren.
+    }
+    if (ctx && ctx.state === 'running') {
+      try {
+        const p = ctx.suspend?.();
+        if (p && typeof p.catch === 'function') p.catch(() => undefined);
+      } catch {
+        // Suspend nicht moeglich: Musik ist bereits gestoppt.
+      }
     }
     return;
   }
-  pausiert = false;
   if (!ctx) return;
   if (ctx.state === 'running') {
     entsperrt = true;
@@ -177,7 +202,7 @@ function sichtbarkeitGeaendert(): void {
     if (laeuft && typeof laeuft.then === 'function') {
       laeuft
         .then(() => {
-          if (pausiert) return;
+          if (istRuhig()) return;
           entsperrt = true;
           starteTakt();
           musikSynchronisieren();
@@ -189,13 +214,18 @@ function sichtbarkeitGeaendert(): void {
   }
 }
 
+/** Tab-Wechsel: im Hintergrund pausieren, beim Zurueckkommen fortsetzen. */
+function sichtbarkeitGeaendert(): void {
+  if (typeof document === 'undefined') return;
+  tabVersteckt = Boolean(document.hidden);
+  pauseAnwenden();
+}
+
 /** Einmal beim Laden aufrufen: laedt die Einstellungen und horcht auf die erste Beruehrung. */
 export function starteTon(storage: StorageLike | null): void {
   storageRef = storage;
   einstellungen = ladeTonEinstellungen(storage);
-  const b = bausteinHolen();
-  b.setzeAn(einstellungen.an);
-  b.setzeLautstaerke(einstellungen.effekte);
+  bausteinHolen();
   if (gestartet) {
     musikSynchronisieren();
     return;
@@ -207,43 +237,50 @@ export function starteTon(storage: StorageLike | null): void {
     window.addEventListener('keydown', entsperren, {capture: true});
   }
   if (typeof document !== 'undefined') {
+    tabVersteckt = Boolean(document.hidden);
     document.addEventListener('visibilitychange', sichtbarkeitGeaendert);
   }
 }
 
 /**
  * Spielt einen Effekt-Ton. Ist der Audio-Kontext noch gesperrt (erste Beruehrung), wird
- * der Ton kurz gemerkt und direkt nach dem Entsperren gespielt.
+ * der Ton kurz gemerkt und direkt nach dem Entsperren gespielt. Bei Pause oder im
+ * Hintergrund bleibt es still.
  */
 export function tonSpielen(art: TonArt): boolean {
+  if (istRuhig() || !effekteAktiv()) return false;
   const b = bausteinHolen();
   if (!b.istAn() || b.holeLautstaerke() <= 0) return false;
   if (b.spielen(art)) return true;
   const ctx = b.kontextHolen();
-  if (ctx && ctx.state !== 'running' && !pausiert) {
+  if (ctx && ctx.state !== 'running' && !istRuhig()) {
     warteschlange = {art, zeit: Date.now()};
     entsperren();
   }
   return false;
 }
 
-/** Musik-Lage, Modus (Karte/Laufen) und Spielende setzen. */
+/** Musik-Lage, Modus (Karte/Laufen), Pause und Spielende setzen. */
 export function audioLageSetzen(neu: {
   modus?: SpielModus;
   walk?: boolean;
   krieg?: boolean;
+  pausiert?: boolean;
   beendet?: 'sieg' | 'niederlage' | null;
 }): void {
+  const ruhigVorher = istRuhig();
   if (neu.modus !== undefined) modus = neu.modus;
   if (neu.walk !== undefined) walk = neu.walk;
   if (neu.krieg !== undefined) lage = neu.krieg ? 'krieg' : 'frieden';
+  if (neu.pausiert !== undefined) spielPausiert = Boolean(neu.pausiert);
   if (neu.beendet !== undefined) {
     beendet = neu.beendet;
     if (!beendet) wartendesJingle = null;
   }
   // modus wird derzeit nur mitgefuehrt; Karte/Ansicht/Spiel nutzen dasselbe ruhige Stueck.
   void modus;
-  musikSynchronisieren();
+  if (istRuhig() !== ruhigVorher) pauseAnwenden();
+  else musikSynchronisieren();
 }
 
 /** v5.14: Anteil Meer im Kamerablick (0..1) setzen; das Meerrauschen wird dann lauter oder leiser. */
@@ -261,11 +298,11 @@ export function ergebnisMusikSpielen(art: 'sieg' | 'niederlage'): void {
   musikHolen().stoppe();
   kulisseHolen().setzeAn(false, 0);
   const pegel = kanalPegel(einstellungen, 'musik');
-  if (!einstellungen.an || pegel <= 0) return;
+  if (!musikAktiv() || pegel <= 0) return;
   const ctx = baustein?.kontextHolen() ?? null;
-  if (ctx && ctx.state === 'running' && !pausiert) {
+  if (ctx && ctx.state === 'running' && !istRuhig()) {
     spieleJingle(ctx, art, pegel);
-  } else {
+  } else if (!istRuhig()) {
     wartendesJingle = art;
     entsperren();
   }
@@ -277,6 +314,24 @@ export function tonIstAn(): boolean {
 
 export function tonEinstellungen(): TonEinstellungen {
   return {...einstellungen};
+}
+
+export function musikIstAn(): boolean {
+  return einstellungen.musikAn;
+}
+
+export function geraeuscheIstAn(): boolean {
+  return einstellungen.geraeuscheAn;
+}
+
+/** Bisher gestartete Geraeusche (fuer Tests und Browser-Pruefung). */
+export function tonGespielteAnzahl(): number {
+  return baustein ? baustein.gespielteAnzahl() : 0;
+}
+
+/** Laeuft die Hintergrundmusik gerade? */
+export function musikLaeuft(): boolean {
+  return musik ? musik.istAktiv() : false;
 }
 
 function melden(): void {
@@ -296,11 +351,10 @@ function speichern(): void {
 
 /** Schaltet alles an oder aus, speichert den Zustand und liefert den neuen Zustand. */
 export function tonUmschalten(): boolean {
-  const b = bausteinHolen();
   einstellungen = {...einstellungen, an: !einstellungen.an};
-  b.setzeAn(einstellungen.an);
+  bausteinHolen().setzeAn(einstellungen.an && einstellungen.geraeuscheAn);
   speichern();
-  if (einstellungen.an) entsperren();
+  if (einstellungen.an && !istRuhig()) entsperren();
   musikSynchronisieren();
   return einstellungen.an;
 }
@@ -314,7 +368,7 @@ export function tonMusikSetzen(wert: number): number {
   return neu;
 }
 
-/** Setzt die Effekt-Lautstaerke (0..100), speichert sie und liefert den gerundeten Wert. */
+/** Setzt die Geraeusche-Lautstaerke (0..100), speichert sie und liefert den gerundeten Wert. */
 export function tonEffekteSetzen(wert: number): number {
   const neu = normalisiereEffekte(wert);
   einstellungen = {...einstellungen, effekte: neu};
@@ -324,7 +378,33 @@ export function tonEffekteSetzen(wert: number): number {
   return neu;
 }
 
-/** Meldet Aenderungen an Ton an/aus, Musik und Effekten (fuer Knoepfe und Regler). */
+/** Schaltet die Musik an oder aus (Standard aus), speichert und startet sie ggf. nach Klick. */
+export function musikAnSetzen(an: boolean): boolean {
+  einstellungen = {...einstellungen, musikAn: Boolean(an)};
+  speichern();
+  if (einstellungen.musikAn && einstellungen.an && !istRuhig()) entsperren();
+  musikSynchronisieren();
+  return einstellungen.musikAn;
+}
+
+export function musikUmschalten(): boolean {
+  return musikAnSetzen(!einstellungen.musikAn);
+}
+
+/** Schaltet die Geraeusche an oder aus (Standard an), speichert den Zustand. */
+export function geraeuscheAnSetzen(an: boolean): boolean {
+  einstellungen = {...einstellungen, geraeuscheAn: Boolean(an)};
+  bausteinHolen().setzeAn(einstellungen.an && einstellungen.geraeuscheAn);
+  speichern();
+  musikSynchronisieren();
+  return einstellungen.geraeuscheAn;
+}
+
+export function geraeuscheUmschalten(): boolean {
+  return geraeuscheAnSetzen(!einstellungen.geraeuscheAn);
+}
+
+/** Meldet Aenderungen an Ton, Musik und Geraeuschen (fuer Knoepfe und Regler). */
 export function tonAbonnieren(cb: () => void): () => void {
   abonnenten.add(cb);
   return () => {

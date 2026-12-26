@@ -17,7 +17,9 @@ export type TonArt =
   | 'muenzen'
   | 'glocke'
   | 'treffer'
-  | 'verlust';
+  | 'verlust'
+  | 'angebot'
+  | 'kauf';
 
 export const TON_ARTEN: readonly TonArt[] = [
   'klick',
@@ -34,6 +36,8 @@ export const TON_ARTEN: readonly TonArt[] = [
   'glocke',
   'treffer',
   'verlust',
+  'angebot',
+  'kauf',
 ];
 
 export type Wellenform = 'sine' | 'triangle' | 'square' | 'sawtooth';
@@ -65,8 +69,8 @@ export interface TonDefinition {
 export const MAX_GLEICHZEITIG = 3;
 /** Obergrenze fuer einen einzelnen Ton in Sekunden. */
 export const MAX_TON_DAUER = 0.6;
-/** Verstaerker-Pegel bei Lautstaerke 100. */
-export const MEISTER_PEGEL = 0.5;
+/** Verstaerker-Pegel bei Lautstaerke 100 (Geraeusche bleiben bewusst leise). */
+export const MEISTER_PEGEL = 0.4;
 
 /**
  * Alle Geraeusche: kurz (unter 0,6 s), leise und ohne scharfe Kante.
@@ -88,11 +92,15 @@ export const TON_DEFINITIONEN: Record<TonArt, TonDefinition> = {
       {freq: 880, start: 0.07, dauer: 0.08, wellenform: 'triangle', pegel: 0.3},
     ],
   },
+  // Truppen marschieren: leises, dumpfes Klopfen (zwei kurze Schlaege).
   truppen: {
     art: 'truppen',
-    dauer: 0.18,
-    mindestabstandMs: 120,
-    noten: [{freq: 392, freqEnde: 523.25, start: 0, dauer: 0.18, wellenform: 'triangle', pegel: 0.34}],
+    dauer: 0.22,
+    mindestabstandMs: 200,
+    noten: [
+      {freq: 175, freqEnde: 120, start: 0, dauer: 0.07, wellenform: 'sine', pegel: 0.24},
+      {freq: 150, freqEnde: 105, start: 0.09, dauer: 0.08, wellenform: 'sine', pegel: 0.2},
+    ],
   },
   // Angriff = Kriegstrommel: zwei dumpfe Schlaege kurz hintereinander.
   angriff: {
@@ -198,6 +206,27 @@ export const TON_DEFINITIONEN: Record<TonArt, TonDefinition> = {
     noten: [
       {freq: 329.63, freqEnde: 311.13, start: 0, dauer: 0.22, wellenform: 'triangle', pegel: 0.34},
       {freq: 246.94, freqEnde: 196, start: 0.2, dauer: 0.3, wellenform: 'sine', pegel: 0.32},
+    ],
+  },
+  // Angebot kommt (v7.9): zwei freundliche, aufsteigende Toene.
+  angebot: {
+    art: 'angebot',
+    dauer: 0.3,
+    mindestabstandMs: 300,
+    noten: [
+      {freq: 587.33, start: 0, dauer: 0.12, wellenform: 'sine', pegel: 0.28},
+      {freq: 880, start: 0.13, dauer: 0.16, wellenform: 'sine', pegel: 0.25},
+    ],
+  },
+  // Level-/Shop-Kauf (v7.9): drei kurze, aufsteigende Toene.
+  kauf: {
+    art: 'kauf',
+    dauer: 0.32,
+    mindestabstandMs: 240,
+    noten: [
+      {freq: 523.25, start: 0, dauer: 0.08, wellenform: 'triangle', pegel: 0.26},
+      {freq: 659.25, start: 0.08, dauer: 0.08, wellenform: 'triangle', pegel: 0.27},
+      {freq: 783.99, start: 0.16, dauer: 0.15, wellenform: 'triangle', pegel: 0.28},
     ],
   },
 };
