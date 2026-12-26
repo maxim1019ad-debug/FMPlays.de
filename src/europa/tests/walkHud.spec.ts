@@ -5,17 +5,19 @@ import {
   WALK_HUD_ELEMENTE,
   WALK_HUD_KNOPFBAR,
   WALK_STADT_BREITE,
+  walkDatumText,
   walkInfoText,
+  walkServerId,
   walkStadtPanelPosition,
 } from '../world/walkHud';
 import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, SPRUNG_GROESSE, SPRUNG_TREFFERZONE} from '../world/eingabe';
 
 const rootDir = path.resolve(__dirname, '../../..');
 
-describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
-  it('hat höchstens 7 Elemente, 7 Knöpfe: 5 Seitenknöpfe + Sprung + Menü', () => {
-    expect(WALK_HUD_ELEMENTE).toBe(7);
-    expect(WALK_HUD_KNOPFBAR).toBe(7);
+describe('Lauf-HUD v7.2 (Vorbild: 7 runde Knöpfe + Menü)', () => {
+  it('hat höchstens 8 Elemente, 8 Knöpfe: 7 Seitenknöpfe + Sprung + Menü', () => {
+    expect(WALK_HUD_ELEMENTE).toBe(8);
+    expect(WALK_HUD_KNOPFBAR).toBe(8);
     expect(JOYSTICK_RADIUS).toBe(60);
     expect(JOYSTICK_TOTZONE).toBeCloseTo(0.12, 6);
     expect(SPRUNG_GROESSE).toBeGreaterThanOrEqual(64);
@@ -37,14 +39,29 @@ describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
     for (const text of ['Stadt', 'Militär', 'Wirtschaft', 'Weltlage', 'Diplomatie', 'Folgen', 'Einstellungen', 'Pause', 'Karte', 'Zu Fuss']) {
       expect(quelle).toContain(`'${text}'`);
     }
+    // v7.2: neue runde Knöpfe mit Beschriftung wie im Vorbild.
+    for (const text of ['Shop', 'Globus', 'Pokal', 'Zahnrad', 'Parlament', 'Support', 'Technik']) {
+      expect(quelle).toContain(`'${text}'`);
+    }
     expect(quelle).not.toContain('strategiekarte');
     expect(quelle).not.toContain('Strategiekarte');
     expect(quelle).toContain('Schulterblick: ');
-    // Links 3, rechts 2 Seitenknöpfe.
+    // Links 4, rechts 3 Seitenknöpfe.
+    expect(quelle).toContain("'Kommt bald'");
     const links = quelle.slice(quelle.indexOf('const LINKE_KNOEPFE'), quelle.indexOf('const RECHTE_KNOEPFE'));
     const rechts = quelle.slice(quelle.indexOf('const RECHTE_KNOEPFE'), quelle.indexOf('interface MenueEintrag'));
-    expect((links.match(/ziel:/g) ?? []).length).toBe(3);
-    expect((rechts.match(/ziel:/g) ?? []).length).toBe(2);
+    expect((links.match(/ziel:/g) ?? []).length).toBe(4);
+    expect((rechts.match(/ziel:/g) ?? []).length).toBe(3);
+  });
+
+  it('v7.2: Datum und Server-ID für die obere Leiste', () => {
+    expect(walkDatumText(1)).toBe('01.01.2027');
+    expect(walkDatumText(2)).toBe('02.01.2027');
+    expect(walkDatumText(32)).toBe('01.02.2027');
+    expect(walkDatumText(0)).toBe('01.01.2027');
+    expect(walkServerId('de')).toMatch(/^EU-\d{4}$/);
+    expect(walkServerId('DE')).toBe(walkServerId('de'));
+    expect(walkServerId('')).toMatch(/^EU-\d{4}$/);
   });
 
   it('CSS: Pille 44 bis 52 px, Ticker 28 bis 34 px, runde Seitenknöpfe 44 bis 52 px, Sprung 64 bis 72 px, kein backdrop-filter', () => {

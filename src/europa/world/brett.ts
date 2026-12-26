@@ -11,8 +11,10 @@ import {
   type Punkt2,
 } from './plattformen';
 
-/** v7.1: Dicke schwarze Linie flach auf dem Boden. 5 bis 9 m verdecken im Maßstab 6 m/Grad fast das ganze Land, darum 1,2 m. */
-export const BRETT_GRENZE_M = 1.2;
+/** v7.2: Grenzlinie im Laufmodus schlanker (0,9 m), in der Kartenansicht dick und schwarz (2,4 m). */
+export const BRETT_GRENZE_M = 0.9;
+/** v7.2: Grenzlinie in der Kartenansicht (ganze Karte von oben, wie im Vorbild kraeftig schwarz). */
+export const BRETT_GRENZE_KARTE_M = 2.4;
 /** Höhe der Grenzlinie über dem Boden (Meter): 6 cm über dem Gelände, dazu polygonOffset und depthWrite: false. */
 export const BRETT_GRENZE_Y = 0.06;
 /** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */
@@ -50,8 +52,10 @@ export interface BrettNetze {
   seiten: THREE.BufferGeometry;
   /** Dünne helle Kante am Rand (6 cm, leichte Aufhellung der Landesfarbe). */
   kante: THREE.BufferGeometry;
-  /** Dunkle Grenz- und Küstenlinien (Band, 60 cm breit, flach knapp über dem Boden). */
+  /** Dunkle Grenz- und Küstenlinien für den Laufmodus (Band 0,9 m, flach knapp über dem Boden). */
   grenzen: THREE.BufferGeometry;
+  /** v7.2: Dicke schwarze Grenzlinien für die Kartenansicht (Band 2,4 m). */
+  grenzenDick: THREE.BufferGeometry;
   /** v5.7: helleres Flachwasser-Band an der Küste (unter der Landesfläche, über dem Meer). */
   kueste: THREE.BufferGeometry;
   /** v5.16: Eckpunkt-Bereiche je Land-ID in oben/seiten/kante (fuer Umfaerben bei Eroberung). */
@@ -143,6 +147,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const seitenTeile: TeilMitFarbe[] = [];
   const kantenTeile: TeilMitFarbe[] = [];
   const grenzBaender: THREE.BufferGeometry[] = [];
+  const grenzBreitBaender: THREE.BufferGeometry[] = [];
   const kuestenBaender: THREE.BufferGeometry[] = [];
   const bereiche = {
     oben: {} as Record<string, BrettBereich>,
@@ -179,6 +184,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       seitenVerts += seitenAnzahl;
       kanteVerts += kanteAnzahl;
       grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
+      grenzBreitBaender.push(baueBand(ring, BRETT_GRENZE_KARTE_M, BRETT_GRENZE_Y));
       if (KUESTE_BREITE_M > 0) kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
       dreiecke += (teile.oben.index?.count ?? 0) / 3 + seitenAnzahl / 3 + (teile.kante.index?.count ?? 0) / 3;
     }
@@ -197,6 +203,8 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   };
   const grenzen = verschmelzeBaender(grenzBaender);
   for (const g of grenzBaender) g.dispose();
+  const grenzenDick = verschmelzeBaender(grenzBreitBaender);
+  for (const g of grenzBreitBaender) g.dispose();
   const kueste = verschmelzeBaender(kuestenBaender);
   for (const g of kuestenBaender) g.dispose();
   dreiecke += (grenzen.getIndex()?.count ?? 0) / 3 + (kueste.getIndex()?.count ?? 0) / 3;
@@ -209,6 +217,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
     seiten: seitenTeile.length > 0 ? verschmelze(seitenTeile) : leer(),
     kante: kantenTeile.length > 0 ? verschmelze(kantenTeile) : leer(),
     grenzen,
+    grenzenDick,
     kueste,
     bereiche,
     seitenTon: new Float32Array(seitenTonListe),

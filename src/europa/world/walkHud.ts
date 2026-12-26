@@ -1,15 +1,17 @@
-// HUD für den 3D-Lauf-Modus von "Europa-Krone" (v4.0): höchstens 7 Knöpfe sichtbar.
-// Links 3 runde Seitenknöpfe (Stadt, Militär, Wirtschaft), rechts 2 (Weltlage, Diplomatie),
-// dazu der Sprungknopf (eingabe.ts) und der Menü-Knopf oben rechts. Dazu oben eine Pille
-// (44 bis 52 px hoch) und unten ein News-Ticker (28 bis 34 px hoch).
-// Alles andere (Folgen, Einstellungen, Pause, Karte / Zu Fuss, Schulterblick)
-// liegt im aufklappbaren Menü.
+// HUD für den 3D-Lauf-Modus von "Europa-Krone" (v7.2, Vorbild-Optik):
+// Oben eine Leiste mit Flagge + Landesname, Geld, Mannstärke, Politischer Macht (Säule) und Datum.
+// Links 4 runde Knöpfe mit Beschriftung (Shop, Globus, Pokal, Zahnrad), dazu XP und Server-ID.
+// Rechts 3 runde Knöpfe (Parlament, Support, Technik). Dazu der Sprungknopf (eingabe.ts)
+// und der Menü-Knopf oben rechts. Unten ein News-Ticker (28 bis 34 px hoch).
+// Die alten Bereiche (Stadt, Militär, Wirtschaft, Weltlage, Diplomatie, Folgen,
+// Einstellungen, Pause, Karte / Zu Fuss, Schulterblick) liegen im aufklappbaren Menü.
 import {GRAFIK_NAMEN, type GrafikStufe} from './grafik';
+import {getFlag, getFlagEmoji, hasFlagSvg} from '../data/flags';
 
-/** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 5 Seitenknöpfe + Sprung + Menü. */
-export const WALK_HUD_KNOPFBAR = 7;
-/** Höchstzahl der HUD-Elemente im Lauf-Modus (Joystick, Wischfläche, Pille, Ticker, Knöpfe). */
-export const WALK_HUD_ELEMENTE = 7;
+/** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 7 Seitenknöpfe + Sprung + Menü. */
+export const WALK_HUD_KNOPFBAR = 8;
+/** Höchstzahl der HUD-Elemente im Lauf-Modus (Joystick, Wischfläche, Leiste, Ticker, Knöpfe). */
+export const WALK_HUD_ELEMENTE = 8;
 
 export type WalkMenueZiel =
   | 'stadt'
@@ -21,7 +23,13 @@ export type WalkMenueZiel =
   | 'folgen'
   | 'einstellungen'
   | 'pause'
-  | 'karte';
+  | 'karte'
+  | 'shop'
+  | 'globus'
+  | 'pokal'
+  | 'parlament'
+  | 'support'
+  | 'technik';
 
 export interface WalkHudOptionen {
   container: HTMLElement;
@@ -38,9 +46,28 @@ export interface WalkHudOptionen {
   onGrafik?: () => GrafikStufe;
 }
 
+/** v7.2: Werte der oberen Leiste (alles reine Anzeige). */
+export interface WalkHudDaten {
+  land: string;
+  /** ISO-2-Code der eigenen Flagge. */
+  flagge?: string;
+  tag: number;
+  geld: number;
+  mannstaerke: number;
+  macht: number;
+  machtMax?: number;
+  xp?: number;
+  serverId?: string;
+  stufe?: string;
+}
+
 export interface WalkHud {
   el: HTMLDivElement;
   setzeInfo(text: string): void;
+  /** v7.2: Obere Leiste mit Flagge, Land, Geld, Mannstärke, Macht-Säule und Datum füllen. */
+  setzeDaten(daten: WalkHudDaten): void;
+  /** v7.2: Kurzes Panel für Attrappen-Knöpfe (Name + "Kommt bald"). */
+  zeigeBald(titel: string): void;
   setzeTicker(text: string): void;
   setzeOffen(offen: boolean): void;
   istOffen(): boolean;
@@ -65,6 +92,22 @@ export function walkInfoText(opt: {land: string; tag?: number; geld?: number; st
   return `${land} · Tag ${tag} · ${geldText} Geld`;
 }
 
+/** v7.2: Datum zum Spieltag (Tag 1 = 01.01.2027, danach ein Tag je Tick) als TT.MM.JJJJ. */
+export function walkDatumText(tag: number): string {
+  const tage = Math.max(1, Math.floor(Number.isFinite(tag) ? tag : 1));
+  const d = new Date(Date.UTC(2027, 0, 1) + (tage - 1) * 86_400_000);
+  const zwei = (n: number): string => String(n).padStart(2, '0');
+  return `${zwei(d.getUTCDate())}.${zwei(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+}
+
+/** v7.2: Kleine, feste Server-ID aus dem Land (reine Anzeige, z. B. "EU-2043"). */
+export function walkServerId(land: string): string {
+  const code = (land || 'EU').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) || 'EU';
+  let h = 0;
+  for (const c of code) h = (h * 31 + c.charCodeAt(0)) % 9000;
+  return `EU-${1000 + h}`;
+}
+
 interface KnopfEintrag {
   ziel: WalkMenueZiel;
   text: string;
@@ -80,19 +123,29 @@ const SEITEN_ICONS: Record<string, string> = {
   wirtschaft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V9M12 16V5M17 16v-5M4 19l5-5 4 2 6-7"/></svg>',
   weltlage: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.8 5 3.8 8s-1.3 5.6-3.8 8c-2.5-2.4-3.8-5-3.8-8S9.5 6.4 12 4z"/></svg>',
   diplomatie: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11v7H8l-4 3z M13 10h7v7h-3l-2 2v-2h-2"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2z M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  globus: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.8 5 3.8 8s-1.3 5.6-3.8 8c-2.5-2.4-3.8-5-3.8-8S9.5 6.4 12 4z"/></svg>',
+  pokal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0z M7 5H4a3 3 0 0 0 3 4 M17 5h3a3 3 0 0 1-3 4 M12 12v5 M8 20h8 M9 17h6v3H9z"/></svg>',
+  zahnrad: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
+  einstellungen: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
+  parlament: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5z M5 10v8M9.5 10v8M14.5 10v8M19 10v8 M3 20h18"/></svg>',
+  support: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13a7 7 0 0 1 14 0v2a2 2 0 0 1-2 2h-1v-5h3 M5 13v2a2 2 0 0 0 2 2h1v-5H5 M12 21h1a3 3 0 0 0 3-3"/></svg>',
+  technik: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
 };
 
-/** Linke Seitenknöpfe (immer sichtbar im Spiel). */
+/** Linke Seitenknöpfe (immer sichtbar): Shop, Globus (Weltkarte), Pokal, Zahnrad (Einstellungen). */
 const LINKE_KNOEPFE: readonly KnopfEintrag[] = [
-  {ziel: 'stadt', text: 'Stadt', titel: 'Stadt öffnen', testId: 'ek-walk-stadt', nurSpiel: true},
-  {ziel: 'armee', text: 'Militär', titel: 'Militär öffnen', testId: 'ek-walk-armee', nurSpiel: true},
-  {ziel: 'wirtschaft', text: 'Wirtschaft', titel: 'Wirtschaft öffnen', testId: 'ek-walk-wirtschaft', nurSpiel: true},
+  {ziel: 'shop', text: 'Shop', titel: 'Shop öffnen', testId: 'ek-walk-shop'},
+  {ziel: 'globus', text: 'Globus', titel: 'Weltkarte öffnen', testId: 'ek-walk-globus'},
+  {ziel: 'pokal', text: 'Pokal', titel: 'Erfolge und Statistik öffnen', testId: 'ek-walk-pokal'},
+  {ziel: 'einstellungen', text: 'Zahnrad', titel: 'Einstellungen öffnen', testId: 'ek-walk-einstellungen'},
 ];
 
-/** Rechte Seitenknöpfe (über dem Sprungknopf). */
+/** Rechte Seitenknöpfe (über dem Sprungknopf): Parlament, Support, Technik (Blitz). */
 const RECHTE_KNOEPFE: readonly KnopfEintrag[] = [
-  {ziel: 'weltlage', text: 'Weltlage', titel: 'Weltlage öffnen', testId: 'ek-walk-weltlage'},
-  {ziel: 'diplomatie', text: 'Diplomatie', titel: 'Diplomatie öffnen', testId: 'ek-walk-diplomatie'},
+  {ziel: 'parlament', text: 'Parlament', titel: 'Parlament (Diplomatie) öffnen', testId: 'ek-walk-parlament'},
+  {ziel: 'support', text: 'Support', titel: 'Support und Hilfe öffnen', testId: 'ek-walk-support'},
+  {ziel: 'technik', text: 'Technik', titel: 'Technik (Forschung) öffnen', testId: 'ek-walk-technik'},
 ];
 
 interface MenueEintrag {
@@ -103,6 +156,11 @@ interface MenueEintrag {
 }
 
 const MENUE_EINTRAEGE: readonly MenueEintrag[] = [
+  {ziel: 'stadt', text: 'Stadt', testId: 'ek-walk-stadt', nurSpiel: true},
+  {ziel: 'armee', text: 'Militär', testId: 'ek-walk-armee', nurSpiel: true},
+  {ziel: 'wirtschaft', text: 'Wirtschaft', testId: 'ek-walk-wirtschaft', nurSpiel: true},
+  {ziel: 'weltlage', text: 'Weltlage', testId: 'ek-walk-weltlage', nurSpiel: true},
+  {ziel: 'diplomatie', text: 'Diplomatie', testId: 'ek-walk-diplomatie', nurSpiel: true},
   {ziel: 'meldungen', text: 'Meldungen', testId: 'ek-walk-meldungen', nurSpiel: true},
   {ziel: 'folgen', text: 'Folgen', testId: 'ek-walk-folgen', nurSpiel: true},
   {ziel: 'einstellungen', text: 'Einstellungen', testId: 'ek-walk-einstellungen', nurSpiel: true},
@@ -117,11 +175,71 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   el.dataset.ekUi = 'walk-hud';
   el.dataset.testid = 'ek-walk-hud';
 
-  // Obere Pille: kurze Info (44 bis 52 px hoch, Text 15 px).
+  // Obere Leiste (v7.2): Flagge + Land, Geld, Mannstärke, Politische Macht (Säule), Datum.
   const info = document.createElement('div');
   info.className = 'ekw-pille';
   info.dataset.testid = 'ek-walk-info';
   info.setAttribute('role', 'status');
+  const topLand = document.createElement('span');
+  topLand.className = 'ekw-top-land';
+  const flagEl = document.createElement('span');
+  flagEl.className = 'ekw-flag';
+  flagEl.setAttribute('aria-hidden', 'true');
+  const nameEl = document.createElement('span');
+  nameEl.className = 'ekw-top-name';
+  nameEl.dataset.testid = 'ek-walk-land';
+  nameEl.textContent = 'Europa';
+  topLand.append(flagEl, nameEl);
+  const werteBox = document.createElement('span');
+  werteBox.className = 'ekw-top-werte';
+  const baueWert = (cls: string, label: string, testId: string): {box: HTMLSpanElement; wert: HTMLElement; spalte: HTMLSpanElement} => {
+    const box = document.createElement('span');
+    box.className = `ekw-top-wert ${cls}`;
+    const spalte = document.createElement('span');
+    spalte.className = 'ekw-top-spalte';
+    const wert = document.createElement('b');
+    wert.dataset.testid = testId;
+    wert.textContent = '0';
+    const klein = document.createElement('i');
+    klein.textContent = label;
+    spalte.append(wert, klein);
+    box.appendChild(spalte);
+    return {box, wert, spalte};
+  };
+  const geldWert = baueWert('ekw-top--geld', 'Geld', 'ek-walk-geld');
+  const mannWert = baueWert('ekw-top--mann', 'Mann', 'ek-walk-mann');
+  const machtWert = baueWert('ekw-top--macht', 'Macht', 'ek-walk-macht');
+  // Politische Macht als kleine Säule (Füllstand von unten).
+  const saeule = document.createElement('span');
+  saeule.className = 'ekw-saeule';
+  saeule.setAttribute('aria-hidden', 'true');
+  const saeuleFuell = document.createElement('span');
+  saeuleFuell.className = 'ekw-saeule-fuell';
+  saeule.appendChild(saeuleFuell);
+  machtWert.box.insertBefore(saeule, machtWert.spalte);
+  const datumWert = baueWert('ekw-top--datum', 'Datum', 'ek-walk-datum');
+  werteBox.append(geldWert.box, mannWert.box, machtWert.box, datumWert.box);
+  info.append(topLand, werteBox);
+  const setzeFlagge = (code: string): void => {
+    const iso = (code || '').toLowerCase();
+    if (!/^[a-z]{2}$/.test(iso)) {
+      flagEl.replaceChildren();
+      return;
+    }
+    if (hasFlagSvg(iso)) {
+      const img = document.createElement('img');
+      img.className = 'ekw-flag-img';
+      img.alt = '';
+      img.decoding = 'async';
+      img.src = getFlag(iso);
+      img.addEventListener('error', () => {
+        flagEl.textContent = getFlagEmoji(iso);
+      });
+      flagEl.replaceChildren(img);
+    } else {
+      flagEl.textContent = getFlagEmoji(iso);
+    }
+  };
 
   // Ein Menü-Knopf oben rechts (44 bis 48 px).
   const knopf = document.createElement('button');
@@ -234,6 +352,39 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     rechtsBox.appendChild(b);
   }
 
+  // v7.2: XP-Anzeige und Server-ID klein neben den linken Knöpfen (oben im Stapel).
+  const meta = document.createElement('div');
+  meta.className = 'ekw-meta';
+  meta.dataset.testid = 'ek-walk-meta';
+  const xpEl = document.createElement('span');
+  xpEl.className = 'ekw-meta-xp';
+  xpEl.dataset.testid = 'ek-walk-xp';
+  xpEl.textContent = 'XP 0';
+  const serverEl = document.createElement('span');
+  serverEl.className = 'ekw-meta-server';
+  serverEl.dataset.testid = 'ek-walk-server';
+  serverEl.textContent = 'Server EU-1000';
+  meta.append(xpEl, serverEl);
+  linksBox.appendChild(meta);
+
+  // v7.2: Kurzes Panel für Attrappen-Knöpfe (Name + "Kommt bald").
+  const bald = document.createElement('div');
+  bald.className = 'ekw-bald';
+  bald.dataset.testid = 'ek-walk-bald';
+  bald.setAttribute('role', 'status');
+  bald.hidden = true;
+  const baldTitel = document.createElement('strong');
+  baldTitel.className = 'ekw-bald-titel';
+  const baldText = document.createElement('span');
+  baldText.className = 'ekw-bald-text';
+  baldText.textContent = 'Kommt bald';
+  const baldZu = document.createElement('button');
+  baldZu.type = 'button';
+  baldZu.className = 'ekw-bald-zu';
+  baldZu.setAttribute('aria-label', 'Hinweis schließen');
+  baldZu.textContent = '✕';
+  bald.append(baldTitel, baldText, baldZu);
+
   // News-Ticker unten (28 bis 34 px hoch).
   const ticker = document.createElement('div');
   ticker.className = 'ekw-ticker';
@@ -243,6 +394,26 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   tickerText.className = 'ekw-ticker-text';
   ticker.appendChild(tickerText);
   el.appendChild(ticker);
+  el.appendChild(bald);
+
+  let baldTimer: number | null = null;
+  const versteckeBald = (): void => {
+    bald.hidden = true;
+    if (baldTimer !== null) {
+      window.clearTimeout(baldTimer);
+      baldTimer = null;
+    }
+  };
+  const zeigeBald = (titel: string): void => {
+    if (baldTimer !== null) window.clearTimeout(baldTimer);
+    baldTitel.textContent = titel;
+    bald.hidden = false;
+    baldTimer = window.setTimeout(() => {
+      bald.hidden = true;
+      baldTimer = null;
+    }, 2600);
+  };
+  baldZu.addEventListener('click', versteckeBald);
 
   let menueOffen = false;
   let kartenModus = false;
@@ -282,8 +453,32 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   return {
     el,
     setzeInfo(text: string): void {
-      if (info.textContent !== text) info.textContent = text;
+      // v7.2: Die alte Textzeile steckt jetzt als lesbare Beschreibung an der Leiste.
+      if (info.title !== text) info.title = text;
+      if (info.getAttribute('aria-label') !== text) info.setAttribute('aria-label', text);
     },
+    setzeDaten(daten: WalkHudDaten): void {
+      const zahl = (n: number): string => Math.round(Number.isFinite(n) ? n : 0).toLocaleString('de-DE');
+      nameEl.textContent = (daten.land || 'Europa').trim() || 'Europa';
+      setzeFlagge(daten.flagge ?? '');
+      geldWert.wert.textContent = zahl(daten.geld);
+      mannWert.wert.textContent = zahl(daten.mannstaerke);
+      machtWert.wert.textContent = zahl(daten.macht);
+      const max = Math.max(1, daten.machtMax ?? 100);
+      const anteil = Math.max(0, Math.min(1, (daten.macht ?? 0) / max));
+      saeuleFuell.style.height = `${Math.round(anteil * 100)}%`;
+      datumWert.wert.textContent = walkDatumText(daten.tag);
+      xpEl.textContent = `XP ${Math.max(0, Math.round(daten.xp ?? 0)).toLocaleString('de-DE')}`;
+      serverEl.textContent = `Server ${daten.serverId ?? 'EU-1000'}`;
+      const text = walkInfoText({land: daten.land, tag: daten.tag, geld: daten.geld, stufe: daten.stufe});
+      info.title = text;
+      info.setAttribute('aria-label', text);
+      geldWert.box.title = `Geld: ${zahl(daten.geld)}`;
+      mannWert.box.title = `Mannstärke: ${zahl(daten.mannstaerke)}`;
+      machtWert.box.title = `Politische Macht: ${zahl(daten.macht)} von ${zahl(max)}`;
+      datumWert.box.title = `Datum: ${walkDatumText(daten.tag)} (Tag ${Math.max(1, Math.round(daten.tag))})`;
+    },
+    zeigeBald,
     setzeTicker(text: string): void {
       if (tickerText.textContent !== text) tickerText.textContent = text;
     },
@@ -296,6 +491,8 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     setzeGrafik,
     setzeKartenModus,
     entfernen(): void {
+      if (baldTimer !== null) window.clearTimeout(baldTimer);
+      baldTimer = null;
       el.remove();
     },
   };

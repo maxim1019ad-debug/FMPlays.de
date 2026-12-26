@@ -3,6 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {EUROPA_MAP} from '../lib/mapData';
 import {parsePath} from '../lib/geo';
 import {
+  BRETT_GRENZE_KARTE_M,
   BRETT_GRENZE_M,
   BRETT_GRENZE_Y,
   EROBERT_RAND_M,
@@ -26,9 +27,12 @@ function flaechen(): BrettLand[] {
 }
 
 describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
-  it('v7.1: Maße: dickes schwarzes Grenzband (1 bis 9 m) und flache Lage knapp über dem Boden', () => {
-    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(1);
-    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(9);
+  it('v7.2: Maße: Lauf-Grenzband schlanker, Karten-Grenzband dick und schwarz, flache Lage', () => {
+    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(0.5);
+    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(1.2);
+    expect(BRETT_GRENZE_KARTE_M).toBeGreaterThanOrEqual(2);
+    expect(BRETT_GRENZE_KARTE_M).toBeLessThanOrEqual(4);
+    expect(BRETT_GRENZE_KARTE_M).toBeGreaterThan(BRETT_GRENZE_M * 2);
     expect(BRETT_GRENZE_Y).toBeGreaterThan(0);
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);
   });
@@ -96,7 +100,7 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     expect(brett.anzahlKloetze).toBeGreaterThanOrEqual(liste.length);
     expect(brett.dreiecke).toBeGreaterThan(1000);
     // Netze mit Index: Eckpunkte > 0.
-    for (const geo of [brett.oben, brett.seiten, brett.kante, brett.grenzen]) {
+    for (const geo of [brett.oben, brett.seiten, brett.kante, brett.grenzen, brett.grenzenDick]) {
       expect(geo.getAttribute('position').count).toBeGreaterThan(0);
       expect(geo.getIndex()?.count ?? 0).toBeGreaterThan(0);
     }
@@ -141,7 +145,7 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     expect(col.getZ(0)).toBeCloseTo(soll.b, 4);
   });
 
-  it('v7.1: Grenzband ist 1,2 m breit um den Umriss eines Quadrats', () => {
+  it('v7.2: Grenzbaender fuer Lauf- und Kartenansicht haben verschiedene Breiten', () => {
     const land: BrettLand = {
       id: 'XX',
       name: 'Testland',
@@ -156,10 +160,15 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     };
     const brett = baueBrett([land]);
     const pos = brett.grenzen.getAttribute('position');
-    // Kante 1 (z = -10): Band reicht von -10 - 0,21 bis -10 + 0,21.
     const zs: number[] = [];
     for (let i = 0; i < 4; i++) zs.push(pos.getZ(i));
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(BRETT_GRENZE_M, 4);
+    // Kartenansicht: deutlich dickeres Band (2,4 m).
+    const dickPos = brett.grenzenDick.getAttribute('position');
+    const dzs: number[] = [];
+    for (let i = 0; i < 4; i++) dzs.push(dickPos.getZ(i));
+    expect(Math.max(...dzs) - Math.min(...dzs)).toBeCloseTo(BRETT_GRENZE_KARTE_M, 4);
+    expect(BRETT_GRENZE_KARTE_M).toBeGreaterThan(BRETT_GRENZE_M);
   });
 });
 

@@ -12,7 +12,7 @@ import {bewegungAbbrechen, bewegungenLage, type BewegungEintrag} from './game/be
 import {rangliste as weltlageBerechnen} from './game/rangliste';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
-import {MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
+import {MAX_POLITICAL_POWER, MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits, unitCost} from './core/balance';
 import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
 import {areAllied, rufText} from './core/diplomacy';
@@ -135,6 +135,7 @@ import {
   erstelleWalkHud,
   erstelleWalkStadtPanel,
   walkInfoText,
+  walkServerId,
   type WalkHud,
   type WalkMenueZiel,
   type WalkStadtAngriff,
@@ -2219,6 +2220,20 @@ function syncWalkHudInfo(): void {
     const nation = state.nations[humanNationId];
     const stufe = spielstufeRegeln(spielstufeAusState(state)).label;
     walkHud.setzeInfo(walkInfoText({land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0, stufe}));
+    // v7.2: Obere Leiste wie im Vorbild (Flagge, Land, Geld, Mannstärke, Macht-Säule, Datum) + XP/Server-ID.
+    const eigeneStaedte = Object.values(state.cities).filter((stadt) => stadt.ownerId === humanNationId).length;
+    walkHud.setzeDaten({
+      land: nation?.name ?? '',
+      flagge: humanNationId,
+      tag: state.tick + 1,
+      geld: nation?.money ?? 0,
+      mannstaerke: nation?.manpower ?? 0,
+      macht: nation?.politicalPower ?? 0,
+      machtMax: MAX_POLITICAL_POWER,
+      xp: eigeneStaedte * 100 + (state.tick + 1) * 10,
+      serverId: walkServerId(humanNationId),
+      stufe,
+    });
   }
 }
 
@@ -2324,10 +2339,15 @@ function zeigeWalkStadt(id: string): void {
 function walkMenueAktion(ziel: WalkMenueZiel): void {
   if (truppenModus || walkTruppenKarte || walkTruppenBanner) beendeWalkTruppenModus();
   if (walkSpawnModus) beendeWalkSpawnModus();
-  if (ziel === 'karte') {
+  if (ziel === 'karte' || ziel === 'globus') {
     // Umschalten zwischen Laufen und Kartenansicht "Karte" (ganze Karte von oben).
     const session = walkSession;
     if (session) setzeKartenmodus(!session.laufwelt.ansichtAktiv());
+    return;
+  }
+  if (ziel === 'shop') {
+    // v7.2: Attrappe – kurzes Panel mit Name und "Kommt bald".
+    walkHud?.zeigeBald('Shop');
     return;
   }
   if (ziel === 'pause') {
@@ -2349,6 +2369,23 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
   }
   if (ziel === 'armee' || ziel === 'wirtschaft' || ziel === 'weltlage' || ziel === 'diplomatie' || ziel === 'einstellungen') {
     openOverlay(ziel);
+    return;
+  }
+  // v7.2: Neue runde Knöpfe aus dem Vorbild, wo eine echte Funktion vorhanden ist.
+  if (ziel === 'pokal') {
+    openOverlay('statistik');
+    return;
+  }
+  if (ziel === 'parlament') {
+    openOverlay('diplomatie');
+    return;
+  }
+  if (ziel === 'technik') {
+    openOverlay('forschung');
+    return;
+  }
+  if (ziel === 'support') {
+    if (mode === 'game') hilfeOeffnen();
     return;
   }
 }
@@ -2927,6 +2964,8 @@ async function enterWalk(): Promise<void> {
       maxLabelsLauf: () => grafikWerteJetzt().labelsLauf,
       maxLabelsKarte: () => grafikWerteJetzt().labelsKarte,
       figurNahM: () => grafikWerteJetzt().figurNah,
+      // v7.2: Stadtovale, Schilder, Sterne und Flaggen sitzen auf terrainY.
+      hoeheBei: (x, z) => Math.max(0, laufwelt.bodenHoehe(x, z)),
     });
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
     spielUhrAnschliessen();

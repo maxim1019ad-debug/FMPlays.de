@@ -117,6 +117,8 @@ export interface Laufwelt {
   /** Zoom der Kartenansicht (1 = ganz raus, 2,4 = etwa halb nah). */
   setzeKartenZoom(zoom: number): void;
   kartenZoom(): number;
+  /** v7.2: Bodenhoehe (terrainY) an einem Weltpunkt; Staedte und Schilder sitzen darauf. */
+  bodenHoehe(x: number, z: number): number;
   /** Kartenmittelpunkt in Weltkoordinaten (Meter, x rechts, z nach Süden), wird begrenzt. */
   setzeKartenMitte(x: number, z: number): void;
   /** Aktueller Kartenmittelpunkt in Weltkoordinaten. */
@@ -1013,7 +1015,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettGrenzenMesh = new THREE.Mesh(brett.grenzen, brettGrenzenMat);
   brettGrenzenMesh.renderOrder = 3;
   brettGrenzenMesh.userData.keinSchatten = true;
-  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh);
+  // v7.2: dicke schwarze Grenzlinien nur in der Kartenansicht (Laufmodus schlanker).
+  const brettGrenzenDickMesh = new THREE.Mesh(brett.grenzenDick, brettGrenzenMat);
+  brettGrenzenDickMesh.renderOrder = 3;
+  brettGrenzenDickMesh.userData.keinSchatten = true;
+  brettGrenzenDickMesh.visible = false;
+  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh, brettGrenzenDickMesh);
   scene.add(plattformGruppe);
   // v5.16: Heller Rand um eroberte Gebiete (wird beim Besitzerwechsel neu gebaut).
   const erobertMaterial = new THREE.MeshBasicMaterial({color: EROBERT_RAND_FARBE, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false});
@@ -1919,6 +1926,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       const an = Boolean(karte);
       if (an === ansichtKarte) return;
       ansichtKarte = an;
+      // v7.2: Grenzlinien in der Karte dick und schwarz, beim Laufen schlanker.
+      brettGrenzenMesh.visible = !an;
+      brettGrenzenDickMesh.visible = an;
       // Figur, Kontaktkreis und Wolken stören die Draufsicht; die Eingabe ist gesperrt.
       avatar.gruppe.visible = !an;
       kontaktKreis.visible = !an;
@@ -1953,6 +1963,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
     ansichtAktiv(): boolean {
       return ansichtKarte;
+    },
+
+    bodenHoehe(x: number, z: number): number {
+      return bodenHoehe(x, z);
     },
 
     setzeKartenZoom(zoom: number): void {

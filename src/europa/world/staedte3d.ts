@@ -6,6 +6,7 @@
 // Karte mit Truppenzahl in Klammern).
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
+import {getFlag, hasFlagSvg} from '../data/flags';
 import {LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
 import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
 import type {UnitType} from '../core/types';
@@ -113,14 +114,34 @@ interface SchildInstanz {
 interface PlattenInstanz {
   x: number;
   z: number;
+  /** v7.2: Bodenhoehe (terrainY) der Stadt. */
+  y: number;
   w: number;
   d: number;
+}
+
+/** v7.2: Stern und kleine Flagge einer Hauptstadt (Kartenblick). */
+interface SternInstanz {
+  x: number;
+  y: number;
+  z: number;
+  groesse: number;
+}
+
+interface FlaggenInstanz {
+  x: number;
+  y: number;
+  z: number;
+  code: string;
+  drehung: number;
 }
 
 interface Layout {
   discMatrizen: THREE.Matrix4[];
   ringMatrizen: THREE.Matrix4[];
   goldMatrizen: THREE.Matrix4[];
+  sterne: SternInstanz[];
+  flaggen: FlaggenInstanz[];
   /** Häuser: nur aus der Nähe (LOD), je Stadt gruppiert. */
   hausJeStadt: {k: BauteilInstanz[]; d: BauteilInstanz[]}[];
   hausAnzahlK: number;
@@ -181,10 +202,12 @@ function matrixSetzen(m: THREE.Matrix4, x: number, y: number, z: number, sx: num
   return m;
 }
 
-function erstelleLayout(daten: StadtAnzeige[]): Layout {
+function erstelleLayout(daten: StadtAnzeige[], hoeheBei?: (x: number, z: number) => number): Layout {
   const discMatrizen: THREE.Matrix4[] = [];
   const ringMatrizen: THREE.Matrix4[] = [];
   const goldMatrizen: THREE.Matrix4[] = [];
+  const sterne: SternInstanz[] = [];
+  const flaggen: FlaggenInstanz[] = [];
   const hausJeStadt: {k: BauteilInstanz[]; d: BauteilInstanz[]}[] = [];
   const figuren: FigurInstanz[] = [];
   const figurStaedte: {start: number; anzahl: number; band: number}[] = [];
@@ -206,8 +229,26 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     const breite = scheibchenDurchmesser(stadt.einwohner);
     const rx = breite / 2;
     const rz = rx * 0.78;
-    discMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.03, pos.z, rx, 1, rz));
-    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.058, pos.z, rx * 1.09, 1, rz * 1.09));
+    // v7.2: Stadtovale und Schilder sitzen auf dem Gelaende (terrainY), auch auf Huegeln.
+    const basis = hoeheBei ? Math.max(0, hoeheBei(pos.x, pos.z)) : 0;
+    discMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, basis + 0.03, pos.z, rx, 1, rz));
+    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, basis + 0.058, pos.z, rx * 1.09, 1, rz * 1.09));
+    if (capital) {
+      // v7.2: Hauptstadt mit Goldring, Stern und kleiner Flagge (wie im Vorbild).
+      goldMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, basis + 0.062, pos.z, rx * 1.22, 1, rz * 1.22));
+      sterne.push({x: pos.x, y: basis + 0.078, z: pos.z, groesse: Math.max(0.72, rx * 1.15)});
+      const fx = pos.x + rx + 0.62;
+      const fz = pos.z - rz * 0.3;
+      const flagBasis = hoeheBei ? Math.max(0, hoeheBei(fx, fz)) : basis;
+      const code = (stadt.flagge ?? stadt.landId ?? 'de').toLowerCase();
+      flaggen.push({
+        x: fx,
+        y: flagBasis + 0.07,
+        z: fz,
+        code,
+        drehung: ([...stadt.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 3 - 1) * 0.22,
+      });
+    }
     const haeuser: {k: BauteilInstanz[]; d: BauteilInstanz[]} = {k: [], d: []};
     hausJeStadt.push(haeuser);
 
@@ -226,13 +267,13 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
         z: pos.z + v.dz,
         farbe: figurenFarbe(stadt.farbe),
         art,
-        y: FIGUR_BODEN_Y + figurHoeheUeberBoden(art),
+        y: basis + FIGUR_BODEN_Y + figurHoeheUeberBoden(art),
         skala: figurSkalierung(art),
       });
     }
     let bandIndex = -1;
     if (paare > 0) {
-      figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe), art: 'infantry', y: FIGUR_BODEN_Y, skala: FIGUR_HOEHE_M});
+      figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe), art: 'infantry', y: basis + FIGUR_BODEN_Y, skala: FIGUR_HOEHE_M});
       bandIndex = figurenBand.length - 1;
     }
     figurStaedte.push({start: figurStart, anzahl: figuren.length - figurStart, band: bandIndex});
@@ -240,7 +281,7 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     // v5.0: Einheiten stehen auf einer weißen Platte (mit Truppenzahl im Stadtschild).
     if (paare > 0) {
       const reihen = Math.floor((paare - 1) / 3); // 1 Reihe bis 3 Paare, 2 Reihen bis 6 Paare
-      platten.push({x: pos.x, z: pos.z + 0.62 + reihen * 0.17, w: 1.5, d: 1.08 + reihen * 0.34});
+      platten.push({x: pos.x, y: basis, z: pos.z + 0.62 + reihen * 0.17, w: 1.5, d: 1.08 + reihen * 0.34});
     }
 
     // v5.7: kein Baustellen-Gerüst mehr an Städten.
@@ -250,7 +291,7 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     anker.push({
       id: stadt.id,
       x: pos.x,
-      y: staedteAnkerHoehe(stadt) + stufe * 0.3,
+      y: basis + staedteAnkerHoehe(stadt) + stufe * 0.3,
       z: pos.z,
       capital,
       wichtigkeit: labelWichtigkeit(capital, stadt.einwohner),
@@ -261,6 +302,8 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     discMatrizen,
     ringMatrizen,
     goldMatrizen,
+    sterne,
+    flaggen,
     hausJeStadt,
     hausAnzahlK,
     hausAnzahlD,
@@ -273,6 +316,156 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     staedte: daten,
     anker,
   };
+}
+
+/** v7.2: Fuenfzackiger Stern (flach auf dem Boden) fuer Hauptstaedte. */
+function erstelleSternGeometrie(): THREE.BufferGeometry {
+  const form = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 0.5 : 0.21;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) form.moveTo(x, y);
+    else form.lineTo(x, y);
+  }
+  form.closePath();
+  const geo = new THREE.ShapeGeometry(form);
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+/** v7.2: Kleiner Flaggen-Atlas (8 Spalten, Zellen 128 x 96) aus den vorhandenen Flaggen-SVGs. */
+interface FlaggenAtlas {
+  canvas: HTMLCanvasElement;
+  spalten: number;
+  zeilen: number;
+  index: Map<string, number>;
+}
+
+const FLAGGE_BREITE_M = 0.96;
+const FLAGGE_HOEHE_M = 0.68;
+
+function ladeFlaggenAtlas(codes: string[], fertig: (atlas: FlaggenAtlas | null) => void): void {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    fertig(null);
+    return;
+  }
+  const einzig: string[] = [];
+  for (const c of codes) if (/^[a-z]{2}$/.test(c) && !einzig.includes(c)) einzig.push(c);
+  if (einzig.length === 0) {
+    fertig(null);
+    return;
+  }
+  const spalten = 8;
+  const zellW = 128;
+  const zellH = 96;
+  const zeilen = Math.ceil(einzig.length / spalten);
+  const canvas = document.createElement('canvas');
+  canvas.width = spalten * zellW;
+  canvas.height = zeilen * zellH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    fertig(null);
+    return;
+  }
+  const index = new Map<string, number>();
+  einzig.forEach((c, i) => index.set(c, i));
+  const zeichne = (i: number, bild: HTMLImageElement | null): void => {
+    const cx = (i % spalten) * zellW;
+    const cy = Math.floor(i / spalten) * zellH;
+    if (bild) ctx.drawImage(bild, cx, cy, zellW, zellH);
+    else {
+      ctx.fillStyle = '#3d586b';
+      ctx.fillRect(cx, cy, zellW, zellH);
+      ctx.fillStyle = '#e7cc8a';
+      ctx.fillRect(cx, cy + zellH * 0.4, zellW, zellH * 0.2);
+    }
+    ctx.strokeStyle = '#f6f3e8';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(cx + 2, cy + 2, zellW - 4, zellH - 4);
+  };
+  let offen = einzig.length;
+  let gerufen = false;
+  const abschluss = (): void => {
+    if (gerufen) return;
+    gerufen = true;
+    fertig({canvas, spalten, zeilen, index});
+  };
+  einzig.forEach((code, i) => {
+    if (!hasFlagSvg(code)) {
+      zeichne(i, null);
+      offen -= 1;
+      if (offen === 0) abschluss();
+      return;
+    }
+    const bild = new Image();
+    bild.decoding = 'async';
+    bild.onload = () => {
+      zeichne(i, bild);
+      offen -= 1;
+      if (offen === 0) abschluss();
+    };
+    bild.onerror = () => {
+      zeichne(i, null);
+      offen -= 1;
+      if (offen === 0) abschluss();
+    };
+    bild.src = getFlag(code);
+  });
+  if (typeof window !== 'undefined') window.setTimeout(() => { if (!gerufen) abschluss(); }, 4000);
+}
+
+/** v7.2: Flache Flaggen-Plaketten (mit dunklem Rand) fuer alle Hauptstaedte, EIN Netz + EIN Bild. */
+function baueFlaggenNetz(
+  flaggen: readonly FlaggenInstanz[],
+  atlas: FlaggenAtlas,
+): {rand: THREE.BufferGeometry; flagge: THREE.BufferGeometry; textur: THREE.CanvasTexture} {
+  const randPos: number[] = [];
+  const randIdx: number[] = [];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const ecken = (f: FlaggenInstanz, hw: number, hh: number, y: number): number[][] => {
+    const cos = Math.cos(f.drehung);
+    const sin = Math.sin(f.drehung);
+    const lokal: [number, number][] = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+    return lokal.map(([lx, lz]) => [f.x + lx * cos + lz * sin, y, f.z - lx * sin + lz * cos]);
+  };
+  for (const f of flaggen) {
+    const i = atlas.index.get(f.code) ?? 0;
+    const sp = i % atlas.spalten;
+    const ze = Math.floor(i / atlas.spalten);
+    const u0 = sp / atlas.spalten;
+    const u1 = (sp + 1) / atlas.spalten;
+    const v1 = 1 - ze / atlas.zeilen;
+    const v0 = 1 - (ze + 1) / atlas.zeilen;
+    // Dunkler Rand knapp unter der Flagge.
+    const rb = randPos.length / 3;
+    for (const p of ecken(f, FLAGGE_BREITE_M / 2 + 0.07, FLAGGE_HOEHE_M / 2 + 0.07, f.y - 0.012)) randPos.push(p[0], p[1], p[2]);
+    randIdx.push(rb, rb + 3, rb + 2, rb, rb + 2, rb + 1);
+    // Flagge (UV: oben = Norden).
+    const b = pos.length / 3;
+    const bl = ecken(f, FLAGGE_BREITE_M / 2, FLAGGE_HOEHE_M / 2, f.y);
+    for (const p of bl) pos.push(p[0], p[1], p[2]);
+    uv.push(u0, v1, u1, v1, u1, v0, u0, v0);
+    idx.push(b, b + 3, b + 2, b, b + 2, b + 1);
+  }
+  const rand = new THREE.BufferGeometry();
+  rand.setAttribute('position', new THREE.Float32BufferAttribute(randPos, 3));
+  rand.setIndex(randIdx);
+  rand.computeBoundingSphere();
+  const flagge = new THREE.BufferGeometry();
+  flagge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  flagge.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  flagge.setIndex(idx);
+  flagge.computeBoundingSphere();
+  const textur = new THREE.CanvasTexture(atlas.canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.minFilter = THREE.LinearFilter;
+  textur.magFilter = THREE.LinearFilter;
+  textur.generateMipmaps = false;
+  return {rand, flagge, textur};
 }
 
 /**
@@ -302,6 +495,8 @@ export function erstelleStaedte3d(daten: {
   maxLabelsKarte?: () => number;
   /** v6.6: Grafikstufe – Abstand in Metern fuer Truppen-Figuren statt Farbklecks. */
   figurNahM?: () => number;
+  /** v7.2: Bodenhoehe (terrainY) fuer Stadtovale, Schilder, Sterne und Flaggen. */
+  hoeheBei?: (x: number, z: number) => number;
 }): Staedte3d {
   const gruppe = new THREE.Group();
   gruppe.name = 'staedte3d';
@@ -347,7 +542,12 @@ export function erstelleStaedte3d(daten: {
   platteGeo.translate(0, 0.5, 0);
   const platteMat = new THREE.MeshLambertMaterial({color: 0xfcfbf6});
   const plattenRandMat = new THREE.MeshLambertMaterial({color: 0xc4ccd6});
+  // v7.2: goldener Stern fuer Hauptstaedte (flach auf dem Oval).
+  const sternGeo = erstelleSternGeometrie();
+  const sternMat = new THREE.MeshBasicMaterial({color: 0xffd75e, side: THREE.DoubleSide});
 
+  let flaggenMesh: THREE.Group | null = null;
+  let flaggenAuftrag = 0;
   let layout: Layout | null = null;
   let signatur = '';
   let aktiv = true;
@@ -380,6 +580,18 @@ export function erstelleStaedte3d(daten: {
   const matrix = new THREE.Matrix4();
 
   function bauteileEntfernen(): void {
+    flaggenAuftrag += 1;
+    if (flaggenMesh) {
+      flaggenMesh.traverse((kind) => {
+        const mesh = kind as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+      });
+      flaggenMesh = null;
+    }
     for (const kind of [...gruppe.children]) {
       if (kind === glow || kind === labelLayer) continue;
       gruppe.remove(kind);
@@ -480,7 +692,7 @@ export function erstelleStaedte3d(daten: {
 
   function aufbauen(neueDaten: StadtAnzeige[]): void {
     bauteileEntfernen();
-    layout = erstelleLayout(neueDaten);
+    layout = erstelleLayout(neueDaten, daten.hoeheBei);
     const ortsLayout = layout;
 
     // Weiße Stadt-Punkte (flache Zylinder) in Besitzerfarbe.
@@ -512,6 +724,37 @@ export function erstelleStaedte3d(daten: {
       gold.instanceMatrix.needsUpdate = true;
       gold.renderOrder = -1;
       gruppe.add(gold);
+    }
+
+    // v7.2: Hauptstaedte bekommen einen goldenen Stern und eine kleine Flagge.
+    if (ortsLayout.sterne.length > 0) {
+      const sterne = new THREE.InstancedMesh(sternGeo, sternMat, ortsLayout.sterne.length);
+      sterne.name = 'hauptstadtSterne';
+      sterne.frustumCulled = false;
+      for (let i = 0; i < ortsLayout.sterne.length; i++) {
+        const s = ortsLayout.sterne[i];
+        matrixSetzen(matrix, s.x, s.y, s.z, s.groesse, 1, s.groesse);
+        sterne.setMatrixAt(i, matrix);
+      }
+      sterne.instanceMatrix.needsUpdate = true;
+      sterne.renderOrder = 2;
+      gruppe.add(sterne);
+    }
+    if (ortsLayout.flaggen.length > 0) {
+      const auftrag = ++flaggenAuftrag;
+      ladeFlaggenAtlas(ortsLayout.flaggen.map((f) => f.code), (atlas) => {
+        if (!atlas || auftrag !== flaggenAuftrag || !aktiv || layout !== ortsLayout) return;
+        const {rand, flagge, textur} = baueFlaggenNetz(ortsLayout.flaggen, atlas);
+        const g = new THREE.Group();
+        g.name = 'hauptstadtFlaggen';
+        const randMesh = new THREE.Mesh(rand, new THREE.MeshBasicMaterial({color: FARBE_RAND, side: THREE.DoubleSide}));
+        randMesh.renderOrder = 2;
+        const flagMesh = new THREE.Mesh(flagge, new THREE.MeshBasicMaterial({map: textur, side: THREE.DoubleSide}));
+        flagMesh.renderOrder = 3;
+        g.add(randMesh, flagMesh);
+        gruppe.add(g);
+        flaggenMesh = g;
+      });
     }
 
     // Häuser (nur aus der Nähe, LOD): je ein InstancedMesh für Körper und Dächer; die Füllung
@@ -553,9 +796,9 @@ export function erstelleStaedte3d(daten: {
           platten.setMatrixAt(i, matrix);
           continue;
         }
-        matrixSetzen(matrix, p.x, 0.015, p.z, p.w + 0.12, 0.06, p.d + 0.12);
+        matrixSetzen(matrix, p.x, p.y + 0.015, p.z, p.w + 0.12, 0.06, p.d + 0.12);
         raender.setMatrixAt(i, matrix);
-        matrixSetzen(matrix, p.x, 0.07, p.z, p.w, 0.1, p.d);
+        matrixSetzen(matrix, p.x, p.y + 0.07, p.z, p.w, 0.1, p.d);
         platten.setMatrixAt(i, matrix);
       }
       raender.instanceMatrix.needsUpdate = true;
@@ -593,7 +836,7 @@ export function erstelleStaedte3d(daten: {
       band.frustumCulled = false;
       for (let i = 0; i < ortsLayout.figurenBand.length; i++) {
         const b = ortsLayout.figurenBand[i];
-        matrixSetzen(matrix, b.x, FIGUR_BODEN_Y + 0.01, b.z, FIGUR_BAND_BREITE, 1, FIGUR_BAND_TIEFE);
+        matrixSetzen(matrix, b.x, b.y + 0.01, b.z, FIGUR_BAND_BREITE, 1, FIGUR_BAND_TIEFE);
         band.setMatrixAt(i, matrix);
         band.setColorAt(i, farbeTemp.set(b.farbe));
       }
@@ -906,10 +1149,10 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, glowGeo, bandGeo, geruestGeo, platteGeo]) geo.dispose();
+    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, glowGeo, bandGeo, geruestGeo, platteGeo, sternGeo]) geo.dispose();
     for (const geo of figurGeos.values()) geo.dispose();
     figurGeos.clear();
-    for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, glowMat, figurMat, figurRandMat, geruestMat, platteMat, plattenRandMat]) mat.dispose();
+    for (const mat of [discMat, ringMat, goldMat, sternMat, bodyMat, roofMat, glowMat, figurMat, figurRandMat, geruestMat, platteMat, plattenRandMat]) mat.dispose();
     bauAtlas?.entfernen();
   }
 

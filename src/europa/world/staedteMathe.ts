@@ -19,6 +19,8 @@ export interface StadtAnzeige {
   stufe?: number;
   /** Aktuelle Hauptstadt ihres Besitzers (Goldring und Krone im Label); fehlt = Karten-Hauptstadt. */
   capital?: boolean;
+  /** v7.2: ISO-2-Code der Flagge (Besitzerland), z. B. "de"; fehlt = Land der Karte. */
+  flagge?: string;
   /** Mannstärke der Truppen in der Stadt (v4.1: je 100 Mann ein Figuren-Paar auf dem Brett). */
   maenner?: number;
   /** Resttage der laengsten laufenden Baustelle in der Stadt (v4.1: Geruest mit Restzeit-Schild). */

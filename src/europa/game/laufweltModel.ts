@@ -73,6 +73,7 @@ export function baueStaedteAnzeige(
       baustelle: resttage > 0 ? resttage : undefined,
       stufe: cityState.level,
       capital: owner ? owner.capitalCityId === city.id : false,
+      flagge: cityState.ownerId,
     };
   });
 }
