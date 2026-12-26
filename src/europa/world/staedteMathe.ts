@@ -55,6 +55,8 @@ export function stadtMitHaeusern(karteAktiv: boolean, abstand: number): boolean 
 
 /** Trefferfläche des Stadt-Labels: 22 px Radius = 44 px Durchmesser um den weißen Punkt. */
 export const TREFFER_RADIUS_PX = 22;
+/** v8.1: In der Kartenansicht sind die Staedte klein und dicht: nur der Punkt selbst (8 px) trifft eine Stadt. */
+export const KARTE_STADT_TREFFER_PX = 8;
 /** Bildschirm-Rechteck eines sichtbaren Stadtschilds (Pille inkl. Versatz). */
 export interface SchildFlaeche {
   id: string;

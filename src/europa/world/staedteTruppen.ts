@@ -124,7 +124,7 @@ export function figurenNah(karteAktiv: boolean, abstand: number): boolean {
 
 /**
  * Stetiger Fortschritt 0..1 einer laufenden Bewegung aus den Resttagen (game/bewegungen.ts)
- * und dem Anteil des laufenden Spieltags (0 = Tag beginnt, 1 = Tag ist um; ein Tag = 20 s).
+ * und dem Anteil des laufenden Spieltags (0 = Tag beginnt, 1 = Tag ist um; ein Tag = 75 s).
  * Bei Resttag 0 oder Anteil 1 ist der Fortschritt 1 (Ankunft am Ziel).
  */
 export function bewegungsFortschritt(resttage: number, gesamtTage: number, tagesAnteil: number): number {

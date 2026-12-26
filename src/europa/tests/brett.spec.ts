@@ -28,10 +28,11 @@ function flaechen(): BrettLand[] {
 
 describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
   it('v7.2: Maße: Lauf-Grenzband schlanker, Karten-Grenzband dick und schwarz, flache Lage', () => {
-    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(0.5);
-    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(1.2);
-    expect(BRETT_GRENZE_KARTE_M).toBeGreaterThanOrEqual(2);
-    expect(BRETT_GRENZE_KARTE_M).toBeLessThanOrEqual(4);
+    // v8.1: kraeftigere Binnengrenzen (vorher 0,9 m / 2,4 m), weiterhin nur zwischen Laendern.
+    expect(BRETT_GRENZE_M).toBeGreaterThanOrEqual(1.4);
+    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(2);
+    expect(BRETT_GRENZE_KARTE_M).toBeGreaterThanOrEqual(4);
+    expect(BRETT_GRENZE_KARTE_M).toBeLessThanOrEqual(6);
     expect(BRETT_GRENZE_KARTE_M).toBeGreaterThan(BRETT_GRENZE_M * 2);
     expect(BRETT_GRENZE_Y).toBeGreaterThan(0);
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);

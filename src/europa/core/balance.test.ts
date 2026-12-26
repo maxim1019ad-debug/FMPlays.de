@@ -50,10 +50,12 @@ test('Startwerte reichen fuer die erste Ausbaustufe, aber nicht fuer alles auf e
   assert.equal(applyCommand(state, 'p1', {type: 'buildUnit', cityId: 'berlin', unit: 'infantry'}).ok, true);
 });
 
-test('Tempo: 10 Minuten Spielzeit ergeben ein paar Tage', () => {
+test('Tempo: ein Tag dauert 60 bis 90 Sekunden, 10 Minuten ergeben ein paar Tage', () => {
   assert.equal(TICKS_PER_DAY, 1);
+  // v8.1: bewusst laenger als die frueheren 20 s, damit man zum Bauen kommt.
+  assert.ok(TICK_SECONDS >= 60 && TICK_SECONDS <= 90, `Tageslaenge: ${TICK_SECONDS} s`);
   const tageInZehnMinuten = 600 / TICK_SECONDS;
-  assert.ok(tageInZehnMinuten >= 10 && tageInZehnMinuten <= 60, `Tage in 10 Minuten: ${tageInZehnMinuten}`);
+  assert.ok(tageInZehnMinuten >= 6 && tageInZehnMinuten <= 10, `Tage in 10 Minuten: ${tageInZehnMinuten}`);
 });
 
 test('Kriegsstrafe: ein Krieg ist gratis, jeder weitere senkt die Einnahmen', () => {

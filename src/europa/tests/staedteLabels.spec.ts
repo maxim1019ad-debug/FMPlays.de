@@ -20,12 +20,41 @@ import {
   type LabelAtlas,
   type LabelKandidat,
 } from '../world/staedteLabels';
+import {
+  KARTE_STADT_TREFFER_PX,
+  TREFFER_RADIUS_PX,
+  lonLatZuWelt,
+  staedteAnkerHoehe,
+  staedteTreffer,
+  type StadtAnzeige,
+} from '../world/staedteMathe';
 
 const flaeche = {links: 6, rechts: 384, oben: 64, unten: 740};
 
 function kand(index: number, x: number, y: number, wichtigkeit: number): LabelKandidat {
   return {index, x, y, links: -10, rechts: 70, hoehe: 24, wichtigkeit};
 }
+
+describe('Stadttreffer v8.1 (Karte: nur der Stadtpunkt, nicht die halbe Karte)', () => {
+  it('trifft in der Karte nur innerhalb von 8 px, im Laufen weiter 22 px', () => {
+    expect(KARTE_STADT_TREFFER_PX).toBeLessThan(TREFFER_RADIUS_PX);
+    expect(KARTE_STADT_TREFFER_PX).toBeGreaterThanOrEqual(4);
+    const stadt: StadtAnzeige = {id: 'berlin', name: 'Berlin', lat: 52.52, lon: 13.405, einwohner: 3_700_000, landId: 'DE', farbe: '#ffd45c'};
+    const w = lonLatZuWelt(stadt.lon, stadt.lat);
+    const kamera = new THREE.PerspectiveCamera(50, 1280 / 720, 0.1, 2000);
+    kamera.position.set(w.x, 40, w.z);
+    kamera.up.set(0, 0, -1);
+    kamera.lookAt(w.x, 0, w.z);
+    kamera.updateMatrixWorld();
+    const p = new THREE.Vector3(w.x, staedteAnkerHoehe(stadt), w.z).project(kamera);
+    const sx = ((p.x + 1) / 2) * 1280;
+    const sy = ((1 - p.y) / 2) * 720;
+    expect(staedteTreffer([stadt], sx, sy, 1280, 720, kamera, KARTE_STADT_TREFFER_PX, [])).toBe('berlin');
+    // 15 px daneben: im Laufen noch Treffer (22 px), in der Karte freie Flaeche (kein Treffer).
+    expect(staedteTreffer([stadt], sx + 15, sy, 1280, 720, kamera, TREFFER_RADIUS_PX, [])).toBe('berlin');
+    expect(staedteTreffer([stadt], sx + 15, sy, 1280, 720, kamera, KARTE_STADT_TREFFER_PX, [])).toBeNull();
+  });
+});
 
 describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
   it('Maße liegen in der Vorgabe: Höhe 20 bis 26 px, Schrift 13 bis 16 px fett, Punkt 8 bis 10 px, 44 px Trefferfläche', () => {

@@ -1,6 +1,6 @@
 // 3D-Ebene fuer laufende Truppenbewegungen (v5.15, v5.16): je Bewegung marschiert eine kleine
 // Figurengruppe (2 x 2) stetig auf der Linie. Resttage aus game/bewegungen.ts bleiben die
-// Wahrheit; die Position wird je Bild aus Resttagen und Tagesanteil (ein Tag = 20 s) gerechnet.
+// Wahrheit; die Position wird je Bild aus Resttagen und Tagesanteil (ein Tag = 75 s) gerechnet.
 // v5.16: Truppenart sichtbar (eigene Klotz-Figur je Art, Flugzeuge fliegen oben), das Schild
 // zeigt kompakt Anzahl UND Art, in der Kartenansicht wandern farbige Markierungen mit Schild,
 // und viele Bewegungen gleichzeitig werden ueberlagungsfrei gesetzt (max. 120, 24 Schilder).

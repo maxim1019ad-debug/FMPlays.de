@@ -165,7 +165,7 @@ function zwischen(a: LichtStimmung, b: LichtStimmung, t: number): LichtStimmung 
 }
 
 /**
- * v4.4: Leichter Tageslauf ueber einen Spieltag (Tagesanteil 0 bis 1, ein Tag = 20 s).
+ * v4.4: Leichter Tageslauf ueber einen Spieltag (Tagesanteil 0 bis 1, ein Tag = 75 s).
  * Erste Haelfte: Morgen -> Mittag -> Abend; zweite Haelfte: Abend -> Mittag -> Morgen.
  * Am Tageswechsel (0 = 1) ist die Stimmung gleich, sie springt also nicht.
  * Bei Pause bleibt der Tagesanteil stehen, damit auch das Licht.

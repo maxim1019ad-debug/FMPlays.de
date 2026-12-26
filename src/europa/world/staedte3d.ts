@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {getFlag, hasFlagSvg} from '../data/flags';
-import {LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
+import {KARTE_STADT_TREFFER_PX, LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
 import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
 import type {UnitType} from '../core/types';
 import {
@@ -50,6 +50,8 @@ export type {StadtAnzeige} from './staedteMathe';
 export interface Staedte3d {
   aktualisiere(daten: StadtAnzeige[]): void;
   treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null;
+  /** v8.1: Kartenansicht – nur der kleine Stadtpunkt zählt (8 px), keine großen Schildflächen. */
+  trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null;
   /** Bildschirmposition des weißen Punktes einer Stadt (für das kleine Stadtpanel) oder null. */
   bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null;
   /** Wie viele Schilder gerade sichtbar sind (für Test und Doku). */
@@ -1163,6 +1165,9 @@ export function erstelleStaedte3d(daten: {
     aktualisiere,
     treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
       return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, LABEL_TREFFER_PX, schildFlaechenJetzt);
+    },
+    trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
+      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, KARTE_STADT_TREFFER_PX, []);
     },
     bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null {
       const a = layout?.anker.find((e) => e.id === id);

@@ -665,7 +665,7 @@ let humanNationId: string | null = null;
 let nationColors: Record<string, string> = {};
 let paused = false;
 
-// v4.2/v4.3: Spieluhr fuer die stetige Bewegung der marschierenden Gruppen (1 Tag = TICK_SECONDS = 20 s).
+// v4.2/v4.3/v8.1: Spieluhr fuer die stetige Bewegung der marschierenden Gruppen (1 Tag = TICK_SECONDS = 75 s).
 // Sie zaehlt nur, solange das Spiel laeuft (nicht in Pause, Hilfe oder ausserhalb des Spiels).
 // Die Resttage aus game/bewegungen.ts bleiben die Wahrheit; die Uhr liefert nur den Tagesanteil 0..1.
 // v4.3: Die Uhr laeuft ueber den Tageswechsel hinweg weiter (kein Neustart, kein Deckel). Der Tick
@@ -1288,7 +1288,7 @@ function truppZielStadtUnter(
   touch: boolean,
 ): TruppZielErgebnis | null {
   if (!state || !humanNationId) return null;
-  const treffer = staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
+  const treffer = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe);
   if (treffer && state.cities[treffer]) {
     const feld = state.cities[treffer];
     const karte = cityById.get(treffer);
@@ -1808,7 +1808,7 @@ function walkStadtSchildUnter(
   hoehe: number,
 ): {karte: (typeof mapData.cities)[number]; feld: CityState; art: 'eigen' | 'feind' | 'neutral'} | null {
   if (!state || !humanNationId) return null;
-  const stadtId = staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
+  const stadtId = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe);
   if (!stadtId) return null;
   const karte = mapData.cities.find((c) => c.id === stadtId);
   const feld = state.cities[stadtId];
@@ -1936,6 +1936,20 @@ function walkFlieseUnter(
   const zielStadt = gameState.cities[wahl.id];
   const art: 'eigen' | 'feind' = zielStadt.ownerId === humanNationId ? 'eigen' : 'feind';
   return {x: punkt.x, z: punkt.z, landId, stadtId: wahl.id, name: zielStadt.name || wahl.name, art};
+}
+
+/** v8.1: Stadt unter dem Zeiger – in der Karte mit kleinem Punkt-Radius, damit freie Fläche das Land trifft. */
+function stadtTreffer(
+  laufwelt: Laufwelt,
+  staedte: Staedte3d,
+  lx: number,
+  ly: number,
+  breite: number,
+  hoehe: number,
+): string | null {
+  return laufwelt.ansichtAktiv()
+    ? staedte.trefferKarte(lx, ly, breite, hoehe, laufwelt.kamera)
+    : staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
 }
 
 /** Zeigt die Truppenwahl-Karte (Einheit + Menge) für eine eigene Stadt im Lauf-Modus. */
@@ -3265,7 +3279,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       return;
     }
     // Stadt nur innerhalb von 44 px um den weißen Punkt (sonst gilt das Land).
-    const treffer = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
+    const treffer = stadtTreffer(laufwelt, staedte, lx, ly, rect.width, rect.height);
     if (treffer) {
       const stadtKarte = cityById.get(treffer);
       const stadtPunkt = stadtKarte ? lonLatZuWelt(stadtKarte.lon, stadtKarte.lat) : null;
@@ -4307,7 +4321,7 @@ for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab
 
 // --- Tick-Schleife -----------------------------------------------------------
 /**
- * v4.3: Plant den naechsten Tick so, dass er feuert, wenn die Spieluhr den Tag voll hat (1 Tag = 20 s).
+ * v4.3: Plant den naechsten Tick so, dass er feuert, wenn die Spieluhr den Tag voll hat (1 Tag = TICK_SECONDS = 75 s).
  * So bleibt der Tageswechsel auch dann genau, wenn ein Tick etwas Rechenzeit braucht.
  */
 function planeNaechstenTick(): void {

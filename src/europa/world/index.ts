@@ -77,7 +77,7 @@ export interface LaufweltOptionen {
   startStadt?: {lat: number; lon: number};
   /** Farbe der Figur und des eigenen Landes (#rrggbb). */
   farbe: string;
-  /** v4.4: Tagesanteil des Spieltages (0 bis 1, ein Tag = 20 s) fuer den leichten Tageslauf des Lichts. */
+  /** v4.4: Tagesanteil des Spieltages (0 bis 1, ein Tag = 75 s) fuer den leichten Tageslauf des Lichts. */
   tagesAnteil?: () => number;
   /** v6.6: Grafik-Qualitaetsstufe beim Start (Standard: mittel). */
   grafik?: GrafikStufe;

@@ -1,13 +1,13 @@
 // Europa-Krone – alle Balance-Zahlen an einem Ort.
-// 1 Tick = 1 Spieltag = 20 Sekunden. Keine Zufallswerte.
-// Tempo: 10 Minuten Spielzeit sind so 30 Tage. Jeder Tag hat genug Zeit,
-// Ereignisse zu lesen, ohne dass man ewig auf den naechsten Tag wartet.
+// 1 Tick = 1 Spieltag = 75 Sekunden (v8.1; vorher 20 s). Keine Zufallswerte.
+// Tempo: 10 Minuten Spielzeit sind so 8 Tage. Jeder Tag hat genug Zeit zum Bauen,
+// Ereignisse zu lesen und Truppen zu schicken, ohne dass man ewig wartet.
 
 import type {UnitCount, UnitType} from './types';
 
 // --- Zeit ---
 
-export const TICK_SECONDS = 20;
+export const TICK_SECONDS = 75;
 export const TICKS_PER_DAY = 1;
 
 // --- Startwerte ---

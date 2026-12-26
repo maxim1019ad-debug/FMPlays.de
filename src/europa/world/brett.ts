@@ -14,10 +14,10 @@ import {
 /** v8.0: Abstand der Probe nach außen, um Küste (Wasser) von einer Grenze zwischen Ländern zu trennen. */
 const GRENZ_PROBE_M = 1.1;
 
-/** v7.2: Grenzlinie im Laufmodus schlanker (0,9 m), in der Kartenansicht dick und schwarz (2,4 m). */
-export const BRETT_GRENZE_M = 0.9;
-/** v7.2: Grenzlinie in der Kartenansicht (ganze Karte von oben, wie im Vorbild kraeftig schwarz). */
-export const BRETT_GRENZE_KARTE_M = 2.4;
+/** v8.1: Grenzlinie im Laufmodus kraeftiger (1,6 m statt 0,9 m in v8.0), nur zwischen Laendern. */
+export const BRETT_GRENZE_M = 1.6;
+/** v8.1: Grenzlinie in der Kartenansicht deutlich dicker (4,8 m statt 2,4 m in v8.0), nur zwischen Laendern. */
+export const BRETT_GRENZE_KARTE_M = 4.8;
 /** Höhe der Grenzlinie über dem Boden (Meter): 6 cm über dem Gelände, dazu polygonOffset und depthWrite: false. */
 export const BRETT_GRENZE_Y = 0.06;
 /** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */
