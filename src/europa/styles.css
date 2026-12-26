@@ -9290,3 +9290,338 @@ body {
   min-width: 28px;
   text-align: right;
 }
+
+/* ==========================================================================
+   v8.2: Handy-Bedienung
+   Startmenue bleibt in jeder Hoehe im Bild (Listen scrollen, Starten-Leiste
+   bleibt sichtbar); groessere Tippflaechen; kein Doppel-Tap-Zoom.
+   ========================================================================== */
+html,
+body {
+  touch-action: manipulation;
+}
+
+.ek-start {
+  align-items: center;
+  padding: calc(8px + var(--ek-safe-top)) 10px calc(8px + var(--ek-safe-bottom));
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+.ek-start-card {
+  width: min(980px, 100%);
+  max-width: 980px;
+  height: calc(100dvh - 16px - var(--ek-safe-top) - var(--ek-safe-bottom));
+  max-height: 860px;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+.ek-start-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ek-start-pane {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ek-start-pane > .ek-start-grid,
+.ek-start-pane > .ek-server-list {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.ek-start-pick {
+  flex: 0 0 auto;
+}
+
+/* Kleine Hoehen (Handy quer, Laptop mit wenig Platz): kompakter Kopf und Fuss,
+   Laenderliste und Serverliste scrollen, Starten-Leiste bleibt stehen. */
+@media (max-height: 520px) {
+  .ek-start-card {
+    padding: 10px 12px 8px;
+    gap: 6px;
+  }
+
+  .ek-start-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    /* Platz fuer den runden Ton-Knopf oben rechts, damit er nichts verdeckt. */
+    padding-right: 104px;
+  }
+
+  .ek-start-brand {
+    align-items: flex-start;
+    text-align: left;
+    min-width: 0;
+  }
+
+  .ek-start .ek-kicker {
+    font-size: 9px;
+  }
+
+  .ek-start .ek-title {
+    font-size: clamp(24px, 3.4vw, 32px);
+    line-height: 1;
+    text-align: left;
+  }
+
+  .ek-start-tagline {
+    display: none;
+  }
+
+  .ek-start-actions {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .ek-start-card .ek-btn {
+    min-height: 40px;
+    padding: 4px 12px;
+    font-size: 13px;
+  }
+
+  .ek-continue-main {
+    font-size: 13px;
+  }
+
+  .ek-continue-sub {
+    font-size: 9.5px;
+  }
+
+  .ek-start-tabs {
+    gap: 6px;
+  }
+
+  .ek-start-tab {
+    min-height: 40px;
+  }
+
+  .ek-start-body {
+    gap: 8px;
+  }
+
+  .ek-start-pane {
+    gap: 5px;
+  }
+
+  .ek-start-pane-title {
+    font-size: 11px;
+  }
+
+  .ek-start-search {
+    height: 36px;
+  }
+
+  .ek-difficulty--start {
+    padding: 4px 6px;
+  }
+
+  .ek-difficulty--start .ek-diff-btn {
+    min-height: 38px;
+  }
+
+  .ek-start-pick {
+    gap: 4px;
+    padding: 5px 6px;
+  }
+
+  .ek-start-play {
+    min-height: 40px;
+    font-size: 14px;
+  }
+
+  .ek-start-pane--server {
+    padding: 8px;
+  }
+
+  .ek-server-hinweis {
+    font-size: 9.5px;
+  }
+
+  .ek-server-row {
+    height: 44px;
+  }
+
+  .ek-server-join-btn,
+  .ek-server-beitreten {
+    min-height: 38px;
+  }
+
+  .ek-server-create {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .ek-start-foot {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ek-start-foot .ek-btn--ghost {
+    width: auto;
+    min-height: 36px;
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+
+  .ek-start-download {
+    font-size: 11px;
+  }
+
+  .ek-start-card .ek-foot {
+    font-size: 9px;
+    line-height: 1.1;
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .ek-start {
+    align-items: flex-start;
+  }
+
+  .ek-start-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ek-start-foot {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ek-start-foot .ek-btn--ghost {
+    width: auto;
+    min-height: 38px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
+  .ek-start-download {
+    font-size: 11.5px;
+  }
+}
+
+/* Tippflaechen: Stadt-X und Truppen-X mindestens 42 px (vorher 36/38). */
+.ekw-stadt-zu {
+  width: 42px;
+  height: 42px;
+}
+
+.ek-trupp-close {
+  width: 42px;
+  height: 42px;
+}
+
+.ek-info,
+.ek-sheet,
+.ekw-stadt,
+.ekw-menue,
+.ek-land-aktion {
+  touch-action: manipulation;
+}
+
+/* v8.2: In kleinen Hoehen scrollt der ganze Bereich (Land oder Server), die
+   Starten-Leiste bleibt als klebende Leiste unten sichtbar. */
+.ek-start-pane > :not(.ek-start-grid):not(.ek-server-list) {
+  flex: 0 0 auto;
+}
+
+@media (max-height: 520px) and (orientation: landscape), (max-width: 760px) and (orientation: portrait) and (max-height: 700px) {
+  .ek-start-pane--laender,
+  .ek-start-pane--server {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding-right: 2px;
+  }
+
+  .ek-start-pane > .ek-start-grid,
+  .ek-start-pane > .ek-server-list {
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .ek-start-pick {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: #17261e;
+    box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.25);
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 700px) {
+  .ek-start-head {
+    padding-top: 32px;
+    gap: 4px;
+  }
+
+  .ek-start .ek-kicker {
+    font-size: 9px;
+  }
+
+  .ek-start .ek-title {
+    font-size: 26px;
+  }
+
+  .ek-start-tagline {
+    display: none;
+  }
+
+  .ek-start-card .ek-btn {
+    min-height: 44px;
+  }
+
+  .ek-start-tabs .ek-start-tab {
+    min-height: 40px;
+  }
+
+  .ek-country-card {
+    min-height: 50px;
+    padding: 5px 7px;
+  }
+
+  .ek-country-card.is-active {
+    padding: 4px 6px;
+  }
+
+  .ek-country-card .ek-option-flag {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+
+  .ek-country-card .ek-option-name {
+    font-size: 11px;
+  }
+
+  .ek-country-info {
+    font-size: 8.5px;
+  }
+
+  .ek-start-pick {
+    gap: 4px;
+    padding: 5px 6px;
+  }
+
+  .ek-start-play {
+    min-height: 42px;
+    font-size: 14px;
+  }
+}

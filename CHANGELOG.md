@@ -1,5 +1,11 @@
 # Changelog – FMPlays / Europa-Krone
 
+## Europa-Krone v8.2 – Handy-Bedienung
+- Stadttreffer: Mit dem Finger gilt in der Karte wieder ein größerer Trefferbereich (24 px um den Stadtpunkt, nächste Stadt). Mit der Maus bleibt der kleine Treffer (8 px), damit freie Fläche weiter das Land-Menü öffnet.
+- Startmenü: Die Karte passt in jede Höhe (auch Handy quer und kleine Laptop-Bildschirme). Länderliste und Server-Bereich scrollen innen; die Starten-Leiste unten bleibt sichtbar (klebend).
+- Spielansicht am Handy: Schließen-Knöpfe in Stadt- und Truppenfenster auf 42 px vergrößert, alle Knöpfe mindestens 38 px, kein Doppel-Tap-Zoom, kein seitlicher Überlauf ab 360 px.
+- Version v8.2 in Anzeige, `package.json`, `package-lock.json` und hier.
+
 ## Europa-Krone v8.1 – Längere Spieltage und klarere Binnengrenzen
 - Spieltakt: Ein Spieltag dauert jetzt 75 Sekunden statt 20 Sekunden (`TICK_SECONDS`). Gold-Einnahmen, Bauzeiten, Truppenwegen, Diplomatie-Fristen und die Datumsanzeige rechnen weiter in Tagen und bleiben im selben Verhältnis.
 - Binnengrenzen: Grenzlinien zwischen Ländern sind kräftiger (Laufmodus 1,6 m statt 0,9 m, Karte 4,8 m statt 2,4 m). Nur Binnengrenzen bekommen die dunkle Linie, die Küste bleibt weiter ohne schwarze Zacken.

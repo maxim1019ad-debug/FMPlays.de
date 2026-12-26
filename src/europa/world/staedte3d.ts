@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {getFlag, hasFlagSvg} from '../data/flags';
-import {KARTE_STADT_TREFFER_PX, LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
+import {KARTE_STADT_TREFFER_PX, KARTE_STADT_TREFFER_TOUCH_PX, LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
 import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
 import type {UnitType} from '../core/types';
 import {
@@ -50,8 +50,8 @@ export type {StadtAnzeige} from './staedteMathe';
 export interface Staedte3d {
   aktualisiere(daten: StadtAnzeige[]): void;
   treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null;
-  /** v8.1: Kartenansicht – nur der kleine Stadtpunkt zählt (8 px), keine großen Schildflächen. */
-  trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null;
+  /** v8.1/v8.2: Kartenansicht – Maus trifft nur den Stadtpunkt (8 px), Finger die nächste Stadt im 24-px-Umkreis. */
+  trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera, touch?: boolean): string | null;
   /** Bildschirmposition des weißen Punktes einer Stadt (für das kleine Stadtpanel) oder null. */
   bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null;
   /** Wie viele Schilder gerade sichtbar sind (für Test und Doku). */
@@ -1166,8 +1166,9 @@ export function erstelleStaedte3d(daten: {
     treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
       return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, LABEL_TREFFER_PX, schildFlaechenJetzt);
     },
-    trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
-      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, KARTE_STADT_TREFFER_PX, []);
+    trefferKarte(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera, touch = false): string | null {
+      const radius = touch ? KARTE_STADT_TREFFER_TOUCH_PX : KARTE_STADT_TREFFER_PX;
+      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, radius, []);
     },
     bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null {
       const a = layout?.anker.find((e) => e.id === id);

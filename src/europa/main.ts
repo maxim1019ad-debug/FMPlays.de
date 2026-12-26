@@ -1288,7 +1288,7 @@ function truppZielStadtUnter(
   touch: boolean,
 ): TruppZielErgebnis | null {
   if (!state || !humanNationId) return null;
-  const treffer = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe);
+  const treffer = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe, touch);
   if (treffer && state.cities[treffer]) {
     const feld = state.cities[treffer];
     const karte = cityById.get(treffer);
@@ -1806,9 +1806,10 @@ function walkStadtSchildUnter(
   ly: number,
   breite: number,
   hoehe: number,
+  touch = false,
 ): {karte: (typeof mapData.cities)[number]; feld: CityState; art: 'eigen' | 'feind' | 'neutral'} | null {
   if (!state || !humanNationId) return null;
-  const stadtId = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe);
+  const stadtId = stadtTreffer(laufwelt, staedte, lx, ly, breite, hoehe, touch);
   if (!stadtId) return null;
   const karte = mapData.cities.find((c) => c.id === stadtId);
   const feld = state.cities[stadtId];
@@ -1830,7 +1831,7 @@ function walkFeldUnter(
 ): WalkFliese | null {
   if (mode !== 'game' || !state || !humanNationId) return null;
   // v6.9: Ein Klick auf ein Stadtschild nimmt immer die Stadt des Schildes (auch wenn der Boden darunter woanders liegt).
-  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe);
+  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe, touch);
   if (schild) {
     const w = lonLatZuWelt(schild.karte.lon, schild.karte.lat);
     return {
@@ -1879,7 +1880,7 @@ function walkFlieseUnter(
 ): WalkFliese | null {
   if (mode !== 'game' || !state || !humanNationId) return null;
   // v6.9: Ein Klick auf ein Stadtschild nimmt immer die Stadt des Schildes.
-  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe);
+  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe, touch);
   if (schild) {
     const w = lonLatZuWelt(schild.karte.lon, schild.karte.lat);
     return {
@@ -1946,9 +1947,10 @@ function stadtTreffer(
   ly: number,
   breite: number,
   hoehe: number,
+  touch = false,
 ): string | null {
   return laufwelt.ansichtAktiv()
-    ? staedte.trefferKarte(lx, ly, breite, hoehe, laufwelt.kamera)
+    ? staedte.trefferKarte(lx, ly, breite, hoehe, laufwelt.kamera, touch)
     : staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
 }
 
@@ -3278,8 +3280,8 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       walkStadtPanel?.verstecke();
       return;
     }
-    // Stadt nur innerhalb von 44 px um den weißen Punkt (sonst gilt das Land).
-    const treffer = stadtTreffer(laufwelt, staedte, lx, ly, rect.width, rect.height);
+    // Stadt nur im Trefferbereich (Maus 44 px; in der Karte Maus 16 px, Finger 48 px; sonst gilt das Land).
+    const treffer = stadtTreffer(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
     if (treffer) {
       const stadtKarte = cityById.get(treffer);
       const stadtPunkt = stadtKarte ? lonLatZuWelt(stadtKarte.lon, stadtKarte.lat) : null;

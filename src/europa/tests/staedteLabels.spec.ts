@@ -22,6 +22,7 @@ import {
 } from '../world/staedteLabels';
 import {
   KARTE_STADT_TREFFER_PX,
+  KARTE_STADT_TREFFER_TOUCH_PX,
   TREFFER_RADIUS_PX,
   lonLatZuWelt,
   staedteAnkerHoehe,
@@ -36,9 +37,11 @@ function kand(index: number, x: number, y: number, wichtigkeit: number): LabelKa
 }
 
 describe('Stadttreffer v8.1 (Karte: nur der Stadtpunkt, nicht die halbe Karte)', () => {
-  it('trifft in der Karte nur innerhalb von 8 px, im Laufen weiter 22 px', () => {
+  it('trifft in der Karte mit der Maus nur 8 px, mit dem Finger 24 px, im Laufen 22 px', () => {
     expect(KARTE_STADT_TREFFER_PX).toBeLessThan(TREFFER_RADIUS_PX);
     expect(KARTE_STADT_TREFFER_PX).toBeGreaterThanOrEqual(4);
+    expect(KARTE_STADT_TREFFER_TOUCH_PX).toBeGreaterThanOrEqual(22);
+    expect(KARTE_STADT_TREFFER_TOUCH_PX).toBeLessThanOrEqual(26);
     const stadt: StadtAnzeige = {id: 'berlin', name: 'Berlin', lat: 52.52, lon: 13.405, einwohner: 3_700_000, landId: 'DE', farbe: '#ffd45c'};
     const w = lonLatZuWelt(stadt.lon, stadt.lat);
     const kamera = new THREE.PerspectiveCamera(50, 1280 / 720, 0.1, 2000);
@@ -53,6 +56,9 @@ describe('Stadttreffer v8.1 (Karte: nur der Stadtpunkt, nicht die halbe Karte)',
     // 15 px daneben: im Laufen noch Treffer (22 px), in der Karte freie Flaeche (kein Treffer).
     expect(staedteTreffer([stadt], sx + 15, sy, 1280, 720, kamera, TREFFER_RADIUS_PX, [])).toBe('berlin');
     expect(staedteTreffer([stadt], sx + 15, sy, 1280, 720, kamera, KARTE_STADT_TREFFER_PX, [])).toBeNull();
+    // v8.2: Finger trifft die naechste Stadt im 24-px-Umkreis.
+    expect(staedteTreffer([stadt], sx + 15, sy, 1280, 720, kamera, KARTE_STADT_TREFFER_TOUCH_PX, [])).toBe('berlin');
+    expect(staedteTreffer([stadt], sx + 27, sy, 1280, 720, kamera, KARTE_STADT_TREFFER_TOUCH_PX, [])).toBeNull();
   });
 });
 
