@@ -1,5 +1,13 @@
 # Changelog
 
+## V1.9 – Europa-Krone v0.2 mit KI-Ländern (27.12.2026)
+
+- **Europa-Krone v0.2**: In allen 35 Ländern laufen eigene KI-Figuren im blockigen Klötzchen-Stil des Avatars.
+- Jedes Land hat ein Profil (`leicht`, `normal`, `schwer`, `profi`) mit eigenem Tempo, Pausen, Fehlerquote und Angriffslust.
+- Figuren laufen durch ihre Städte, bleiben auf eigenem Land, machen an Grenzen Halt und bewegen sich in kleinen Gruppen.
+- Performance: Figuren als InstancedMeshes (wenige Draw-Calls), nur Figuren in der Nähe des Spielers werden voll animiert.
+- Portal-Version V1.8 → V1.9 (`package.json` 9.5.0), Service-Worker-Cache `fmplays-app-v6`, Spieleliste zeigt Europa-Krone v0.2.
+
 ## V1.8 – Europa-Krone v0.1 (27.12.2026)
 
 - Neues Spiel **Europa-Krone v0.1** auf eigener Seite `/europa`: blockige 3D-Karte von Europa mit Ländern, Grenzen, Namen und Städten (u. a. Hamburg, Kiel, Magdeburg).

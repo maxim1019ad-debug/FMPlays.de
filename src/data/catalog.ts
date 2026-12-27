@@ -123,16 +123,29 @@ export const CHANGELOG_V18: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V19: ChangelogEntry = {
+  version: 'V1.9',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.2: KI-Länder und Figuren laufen über die Karte',
+  items: [
+    'Europa-Krone (v0.2): In allen 35 Ländern laufen jetzt eigene KI-Figuren im gleichen blockigen Klötzchen-Stil wie dein Avatar',
+    'Jedes Land hat ein Profil von leicht bis profi: Tempo, Pausen, Fehler und Angriffslust unterscheiden sich',
+    'Figuren laufen durch ihre Städte, bleiben auf eigenem Land, machen an Grenzen Halt und bewegen sich in kleinen Gruppen',
+    'Für Handys optimiert: wenige Draw-Calls, nur Figuren in der Nähe werden voll animiert',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.2',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V1.8',
-  statusLabel: 'V1.8',
+  title: 'FMPlays Portal V1.9',
+  statusLabel: 'V1.9',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.1 ist das erste neue Spiel.',
-  roadmapTarget: 'Europa-Krone: KI-Länder, Strategie und Multiplayer',
-  highlights: ['Europa-Krone v0.1', 'KI-Länder und Strategie geplant'],
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.2 bringt KI-Länder und Figuren auf die Karte.',
+  roadmapTarget: 'Europa-Krone: Strategie und Multiplayer',
+  highlights: ['Europa-Krone v0.2', 'KI-Figuren in 35 Ländern', 'Strategie geplant'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

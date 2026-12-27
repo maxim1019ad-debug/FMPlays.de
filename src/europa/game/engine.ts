@@ -144,6 +144,8 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
         input: move,
         player,
         camera: cameraState,
+        scene,
+        grid,
       };
       for (const mod of modules) mod.update(context);
 
@@ -204,6 +206,7 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
+      for (const mod of modules) mod.dispose();
       avatar.dispose();
       world.dispose();
       renderer.dispose();

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { attachKeyboard } from './controls/keyboard.ts';
 import { attachPointerLook } from './controls/pointerLook.ts';
 import { InputState } from './controls/inputState.ts';
+import { createAiController } from './ai/aiController.ts';
 import { createEuropaEngine, type EuropaEngine } from './game/engine.ts';
 import { GameHud } from './hud/GameHud.tsx';
 import { GameMenu } from './hud/GameMenu.tsx';
@@ -54,7 +55,12 @@ export default function EuropaPage() {
 
     let engine: EuropaEngine | null = null;
     try {
-      engine = createEuropaEngine({ canvas, input, onSnapshot: setSnapshot });
+      engine = createEuropaEngine({
+        canvas,
+        input,
+        onSnapshot: setSnapshot,
+        modules: [createAiController()],
+      });
     } catch (error) {
       console.error('[Europa-Krone] 3D-Start fehlgeschlagen:', error);
       return;

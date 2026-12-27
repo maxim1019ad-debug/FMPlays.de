@@ -3,7 +3,7 @@
 ## Antworten
 - Deutsch, kurz und direkt.
 - Nur das umsetzen, was gefragt ist; bestehende Features (Login, Neon-DB, Profile, Admin, Einstellungen) nicht kaputt machen.
-- Stand V1.8: Europa-Krone v0.1 ist das erste neue Spiel (Seite `/europa`, Eintrag in `src/data/games.ts`). Der Bauplan für das Spiel steht in `docs/europa-plan.md`.
+- Stand V1.9: Europa-Krone v0.2 ist das erste neue Spiel (Seite `/europa`, Eintrag in `src/data/games.ts`). Baustein C (KI-Länder und Figuren) ist fertig, der Bauplan steht in `docs/europa-plan.md`.
 
 ## Rahmenbedingungen
 - Vercel Hobby: nur **eine** Serverless Function (`api/index.ts`). Keine zusätzlichen Functions/WebSockets.

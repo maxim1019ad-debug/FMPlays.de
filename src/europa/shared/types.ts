@@ -3,6 +3,9 @@
  * Regel: nur additiv ergänzen, nichts Bestehendes ohne Absprache umbenennen.
  */
 
+import type { Scene } from 'three';
+import type { EuropeGrid } from '../world/grid.ts';
+
 export type GameMode = 'walk' | 'strategy' | 'multiplayer';
 
 /** KI-Stärke. 'leicht' spielt vorsichtig und langsam, 'profi' schnell und zielstrebig. */
@@ -157,6 +160,10 @@ export interface EuropaModuleContext {
   input: PlayerInput;
   player: PlayerState;
   camera: CameraState;
+  /** Szene der Engine, damit Module eigene Figuren hinzufügen können (Baustein C). */
+  scene?: Scene;
+  /** Karte der Engine für Land- und Höhenabfragen (Baustein C). */
+  grid?: EuropeGrid;
 }
 
 /**

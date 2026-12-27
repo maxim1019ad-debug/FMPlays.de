@@ -1,7 +1,7 @@
 // Service Worker für die FMPlays-App (Portal unter /).
 // Cacht nur das Gerüst der Portal-Startseite: Startseite, Manifest, Symbole und
 // die CSS/JS-Dateien des Portals. Fremde Seiten und API-Aufrufe werden nie gecacht.
-const CACHE = 'fmplays-app-v5';
+const CACHE = 'fmplays-app-v6';
 const PORTAL_START = ['/', '/index.html'];
 const ICONS = [
   '/icons/fmplays-192.png',
