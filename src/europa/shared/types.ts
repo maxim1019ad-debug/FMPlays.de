@@ -132,6 +132,8 @@ export interface StrategyCountryState {
   owner: CountryCode;
   troops: number;
   controlled: boolean;
+  /** Truppen im Bunker des Landes (Baustein D, v0.5); fehlt in alten Ständen. */
+  bunkerTroops?: number;
 }
 
 /** Spielstand für spätere Modi (Strategie, Multiplayer). */

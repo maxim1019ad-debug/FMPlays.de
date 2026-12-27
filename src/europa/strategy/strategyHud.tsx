@@ -8,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  ShieldOff,
   Swords,
   Target,
   Trophy,
@@ -129,21 +130,34 @@ export function StrategyHud({ strategy, onExitToWalk }: StrategyHudProps) {
           >
             <section
               data-testid="strategy-panel"
-              className="pointer-events-auto w-full max-w-md rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038]/95 via-[#0b1628]/95 to-[#08101c]/95 p-2.5 shadow-xl backdrop-blur-sm"
+              className="pointer-events-auto max-h-[58dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038]/95 via-[#0b1628]/95 to-[#08101c]/95 p-2.5 shadow-xl backdrop-blur-sm"
             >
               {!selected && (
                 <div className="space-y-1.5">
                   {info && !info.isPlayer && (
-                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
-                      <span
-                        className="inline-block h-3 w-3 shrink-0 rounded-sm border border-white/30"
-                        style={{ backgroundColor: info.ownerColor }}
-                      />
-                      <span className="truncate">{info.name}</span>
-                      <span className="truncate font-semibold text-slate-300">
-                        · gehört {info.ownerName} · {info.troops} Truppen
-                      </span>
-                    </p>
+                    <div className="space-y-1">
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-100">
+                        <span
+                          className="inline-block h-3 w-3 shrink-0 rounded-sm border border-white/30"
+                          style={{ backgroundColor: info.ownerColor }}
+                        />
+                        <span className="truncate">{info.name}</span>
+                        <span className="truncate font-semibold text-slate-300">
+                          · gehört {info.ownerName} · {info.troops} Truppen
+                        </span>
+                        {info.bunkerTroops > 0 && (
+                          <span className="rounded-full border border-slate-300/50 bg-slate-300/15 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-100">
+                            {info.bunkerTroops} im Bunker
+                          </span>
+                        )}
+                      </p>
+                      <p
+                        data-testid="strategy-info-bunker"
+                        className="text-[11px] font-bold text-slate-200"
+                      >
+                        Bunker: {info.bunkerLevel} · Schutz {info.bunkerProtection} %
+                      </p>
+                    </div>
                   )}
                   <p className="text-[11px] leading-snug text-slate-300">
                     Tippe ein eigenes Land <span className="font-extrabold text-amber-300">(gold)</span> an,
@@ -164,6 +178,12 @@ export function StrategyHud({ strategy, onExitToWalk }: StrategyHudProps) {
                       <span className="ml-1.5 text-[11px] font-bold text-amber-200">
                         {selected.troops} Truppen
                       </span>
+                      <span
+                        data-testid="strategy-selected-bunker-troops"
+                        className="ml-1.5 inline-flex items-center rounded-full border border-slate-300/50 bg-slate-300/15 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-100"
+                      >
+                        Bunker {selected.bunkerTroops}
+                      </span>
                     </p>
                     <button
                       type="button"
@@ -178,9 +198,43 @@ export function StrategyHud({ strategy, onExitToWalk }: StrategyHudProps) {
 
                   {!target && (
                     <>
+                      <p
+                        data-testid="strategy-selected-bunker"
+                        className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-200"
+                      >
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                        Bunker: {selected.bunkerLevel} · Schutz {selected.bunkerProtection} %
+                        {selected.bunkerTroops > 0 && (
+                          <span className="rounded-full border border-slate-300/50 bg-slate-300/15 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-100">
+                            {selected.bunkerTroops} Truppen im Bunker
+                          </span>
+                        )}
+                      </p>
                       <p className="text-[11px] leading-snug text-slate-300">
                         Tippe ein Nachbarland an, um Truppen zu schicken oder anzugreifen.
                       </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => strategy.storeInBunker()}
+                          disabled={selected.troops < 1}
+                          data-testid="strategy-bunker-in-btn"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300/50 bg-gradient-to-r from-slate-300 to-slate-400 px-2 text-xs font-extrabold text-[#08101c] transition-colors hover:from-slate-200 hover:to-slate-300 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Shield className="h-4 w-4 shrink-0" />
+                          In Bunker
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => strategy.takeFromBunker()}
+                          disabled={selected.bunkerTroops < 1}
+                          data-testid="strategy-bunker-out-btn"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#08101c] px-2 text-xs font-extrabold text-sky-100 transition-colors hover:bg-[#132238] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <ShieldOff className="h-4 w-4 shrink-0" />
+                          Aus Bunker
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => strategy.gather()}
@@ -205,6 +259,18 @@ export function StrategyHud({ strategy, onExitToWalk }: StrategyHudProps) {
                         <span className="rounded-full border border-sky-400/25 bg-[#08101c] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-300">
                           {target.isPlayer ? 'eigenes Land' : `gehört ${target.ownerName}`}
                         </span>
+                      </p>
+                      <p
+                        data-testid="strategy-target-bunker"
+                        className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-200"
+                      >
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                        Bunker: {target.bunkerLevel} · Schutz {target.bunkerProtection} %
+                        {target.bunkerTroops > 0 && (
+                          <span className="rounded-full border border-slate-300/50 bg-slate-300/15 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-100">
+                            {target.bunkerTroops} Truppen im Bunker
+                          </span>
+                        )}
                       </p>
                       <div className="flex items-center gap-2">
                         <div className="flex shrink-0 items-center gap-1">

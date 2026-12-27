@@ -1,5 +1,16 @@
 # Changelog
 
+## V2.2 – Europa-Krone v0.5 mit Bunkern und Schutz (27.12.2026)
+
+- **Europa-Krone v0.5 (Baustein D):** Bunker und Schutz in `src/europa/strategy/`: Bunkertabelle `bunkers.ts` je Land (Schweiz Stufe 5 / 60 %, Schweden, Finnland, Norwegen, Österreich, Albanien viel Schutz, flache Länder wenig).
+- Bunker-Symbol mit Stufe über jedem Land, Zeile „Bunker: Stufe · Schutz %“ im Länder-Panel, Bunker-Truppen silbern getrennt von normalen Truppen.
+- „In Bunker“ steckt die Hälfte der Truppen eines eigenen Landes in den Bunker, „Aus Bunker“ holt alle zurück; Bunker-Truppen verteidigen nur und greifen nicht mit an.
+- Kampfregeln: normale Truppen verteidigen zuerst, dann Bunker-Truppen mit Schutzbonus; Angreifer brauchen deutlich mehr Truppen und verlieren mehr. Ohne Bunker-Truppen bleibt der Kampf wie bisher.
+- KI nutzt Bunker über `strategyTendencies`: vorsichtige Profile (leicht/normal) stecken Truppen hinein, aggressive (schwer/profi) lassen sie draußen; KI-Angriffe rechnen Bunker-Truppen mit ein.
+- Handy ab 360 px: neue Knöpfe mindestens 44 px, Panel scrollbar, keine Überlappung.
+- `src/europa/world/` und `src/europa/ai/` wurden nicht umgebaut.
+- Portal-Version V2.1 → V2.2 (`PORTAL_VERSION`, `MAIN_GAME`, `CHANGELOG_V22`, Titel, Metadaten, Server/API), Spieleliste zeigt Europa-Krone v0.5.
+
 ## V2.1 – Europa-Krone v0.4 mit Strategie-Modus (27.12.2026)
 
 - **Europa-Krone v0.4 (Baustein D):** Strategie-Modus als `EuropaModule` in `src/europa/strategy/`: Karte von oben, Umschalten per Knopf „Karte“ oben rechts oder Taste K.

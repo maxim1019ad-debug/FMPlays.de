@@ -4,6 +4,7 @@ import { createRng } from '../ai/figureLogic.ts';
 import { createCountryProfile, createCountryProfiles } from '../ai/profiles.ts';
 import type { CountryCode } from '../shared/types.ts';
 import { createEuropeGrid } from '../world/grid.ts';
+import { BUNKER_TABLE, bunkerFor, bunkerProtectionPercent } from './bunkers.ts';
 import {
   buildAdjacency,
   createInitialStrategyState,
@@ -13,6 +14,8 @@ import {
   playerCountryCount,
   resolveCombat,
   runAiDecision,
+  storeInBunker,
+  takeFromBunker,
   STRATEGY_GOAL_COUNTRIES,
   STRATEGY_PLAYER,
   STRATEGY_START_TROOPS,
@@ -266,4 +269,147 @@ test('Anzeige des Führenden zählt Länder und Truppen', () => {
   assert.equal(leader.name, 'Polen');
   assert.equal(leader.count, 3);
   assert.equal(leader.isPlayer, false);
+});
+
+test('Bunker-Tabelle: Schweiz hat den höchsten Schutz, flache Länder wenig', () => {
+  assert.ok(bunkerFor('W').level >= 4);
+  assert.ok(bunkerProtectionPercent('W') >= 50, 'Schweiz soll starken Schutz haben');
+  for (const code of Object.keys(BUNKER_TABLE)) {
+    if (code === 'W') continue;
+    assert.ok(bunkerFor(code).protection < bunkerFor('W').protection, `${code} soll weniger Schutz als die Schweiz haben`);
+    assert.ok(bunkerFor(code).level <= bunkerFor('W').level);
+  }
+  for (const strong of ['S', 'f', 'N', 'A', 'n']) {
+    assert.ok(bunkerFor(strong).protection >= 0.3, `${strong} soll viel Schutz haben`);
+    assert.ok(bunkerFor(strong).protection > bunkerFor('P').protection);
+  }
+  assert.ok(bunkerFor('P').protection <= 0.15, 'Polen (flach) bekommt wenig Schutz');
+  assert.ok(bunkerFor('U').protection <= 0.15, 'Ukraine (flach) bekommt wenig Schutz');
+  // Jedes Land der Karte hat einen Eintrag.
+  for (const code of Object.keys(grid.countries)) {
+    assert.ok(BUNKER_TABLE[code], `${code}: fehlt in der Bunkertabelle`);
+  }
+});
+
+test('Kampfregeln: ohne Bunker und mit leerem Bunker läuft alles wie bisher', () => {
+  const plain = resolveCombat(9, 4);
+  assert.deepEqual(plain, { attackerWins: true, attackerRemaining: 5, defenderRemaining: 0 });
+  assert.deepEqual(resolveCombat(9, 4, 0, 0.6), plain, 'leerer Bunker ändert nichts');
+  assert.deepEqual(resolveCombat(9, 4, 0, 0), plain);
+  const failed = resolveCombat(3, 4);
+  assert.deepEqual(failed, { attackerWins: false, attackerRemaining: 0, defenderRemaining: 2 });
+  assert.deepEqual(resolveCombat(3, 4, 0, 0.6), failed);
+});
+
+test('Kampfregeln: Bunker-Truppen verteidigen nach den normalen Truppen und kosten den Angreifer mehr', () => {
+  // 8 Angreifer gegen 2 normale + 4 Bunker-Truppen mit 50 % Schutz.
+  const withBunker = resolveCombat(8, 2, 4, 0.5);
+  assert.equal(withBunker.attackerWins, false);
+  assert.equal(withBunker.attackerRemaining, 0);
+  assert.equal(withBunker.defenderRemaining, 0, 'normale Truppen sind zuerst gefallen');
+  assert.ok((withBunker.defenderBunkerRemaining ?? 0) >= 1, 'Bunker hält und kostet den Angreifer alles');
+  // Ohne Bunker gewinnt derselbe Angriff deutlich.
+  const withoutBunker = resolveCombat(8, 6);
+  assert.equal(withoutBunker.attackerWins, true);
+  assert.equal(withoutBunker.attackerRemaining, 2);
+
+  // Mit genug Truppen gewinnt der Angreifer, verliert aber mehr als ohne Bunker.
+  const enough = resolveCombat(12, 2, 4, 0.5);
+  const plainEnough = resolveCombat(12, 6);
+  assert.equal(enough.attackerWins, true);
+  assert.ok(enough.attackerRemaining < plainEnough.attackerRemaining, 'Angreifer verliert mehr');
+  assert.equal(enough.defenderBunkerRemaining, 0);
+
+  // Schutz verringert die Verluste des Verteidigers: 4 Angreifer gegen 2 normale + 3 Bunker.
+  const defended = resolveCombat(4, 2, 3, 0.6);
+  assert.equal(defended.attackerWins, false);
+  assert.equal(defended.attackerRemaining, 0);
+  assert.ok((defended.defenderBunkerRemaining ?? 0) >= 1);
+});
+
+test('Kampfregeln: Schweiz gegen flaches Land bei gleicher Aufstellung', () => {
+  // 2 normale + 4 Bunker-Truppen, Angriff mit 8 Truppen.
+  const swiss = resolveCombat(8, 2, 4, bunkerFor('W').protection);
+  const flat = resolveCombat(8, 2, 4, bunkerFor('P').protection);
+  assert.equal(swiss.attackerWins, false, 'Schweiz hält den Angriff');
+  assert.equal(flat.attackerWins, true, 'flaches Land wird erobert');
+  assert.ok(flat.attackerRemaining >= 1);
+  // Auch mit 10 Angreifern verliert der Angreifer in der Schweiz mehr Truppen.
+  const swiss10 = resolveCombat(10, 2, 4, bunkerFor('W').protection);
+  const flat10 = resolveCombat(10, 2, 4, bunkerFor('P').protection);
+  assert.equal(swiss10.attackerWins, true);
+  assert.equal(flat10.attackerWins, true);
+  assert.ok(swiss10.attackerRemaining < flat10.attackerRemaining);
+});
+
+test('Ein- und Ausbunkern: Bunker-Truppen greifen nicht mit an und verteidigen im Kampf', () => {
+  const state = createInitialStrategyState(grid, profiles, 909);
+  state.countries['G']!.troops = 10;
+  state.countries['G']!.bunkerTroops = 0;
+  const stored = storeInBunker(state, 'G', undefined, grid);
+  assert.equal(stored.ok, true);
+  assert.equal(stored.moved, 5, 'die Hälfte kommt in den Bunker');
+  assert.equal(state.countries['G']!.troops, 5);
+  assert.equal(state.countries['G']!.bunkerTroops, 5);
+
+  // Bunker-Truppen zählen nicht als Angreifer.
+  state.countries['P']!.owner = 'P';
+  state.countries['P']!.troops = 1;
+  state.countries['P']!.bunkerTroops = 0;
+  const tooBig = orderMove(state, 'G', 'P', 6, adjacency, grid, true);
+  assert.equal(tooBig.ok, false, 'nur 5 normale Truppen verfügbar');
+
+  // Ausbunkern holt alle Truppen zurück.
+  const taken = takeFromBunker(state, 'G', undefined, grid);
+  assert.equal(taken.ok, true);
+  assert.equal(taken.moved, 5);
+  assert.equal(state.countries['G']!.troops, 10);
+  assert.equal(state.countries['G']!.bunkerTroops, 0);
+  const empty = takeFromBunker(state, 'G', undefined, grid);
+  assert.equal(empty.ok, false, 'leerer Bunker meldet Fehler');
+
+  // Angriff auf ein Land mit Bunker-Truppen: Angreifer verliert, Bunker hält.
+  state.countries['A']!.owner = 'P';
+  state.countries['G']!.owner = 'G';
+  state.countries['G']!.troops = 4;
+  state.countries['G']!.bunkerTroops = 0;
+  state.countries['A']!.owner = 'A';
+  state.countries['A']!.troops = 1;
+  state.countries['A']!.bunkerTroops = 4;
+  const attack = orderMove(state, 'G', 'A', 4, adjacency, grid, true);
+  assert.equal(attack.ok, true);
+  assert.equal(attack.attackerWins, false, 'Bunker in Österreich hält 4 Angreifer ab');
+  assert.equal(state.countries['A']!.owner, 'A');
+  assert.ok((state.countries['A']!.bunkerTroops ?? 0) >= 1, 'Bunker-Truppen bleiben übrig');
+
+  // Eroberung räumt den Bunker leer.
+  state.countries['G']!.troops = 20;
+  state.countries['A']!.troops = 0;
+  state.countries['A']!.bunkerTroops = 1;
+  const win = orderMove(state, 'G', 'A', 20, adjacency, grid, true);
+  assert.equal(win.attackerWins, true);
+  assert.equal(state.countries['A']!.owner, 'G');
+  assert.equal(state.countries['A']!.bunkerTroops, 0);
+});
+
+test('KI: vorsichtige Profile bunkern Truppen, aggressive lassen sie draußen', () => {
+  let cautiousStored = 0;
+  for (let i = 0; i < 100; i += 1) {
+    const state = createInitialStrategyState(grid, profiles, 6000 + i);
+    state.countries['P']!.troops = 8;
+    const profile = createCountryProfile('P', 'leicht');
+    runAiDecision(state, 'P', profile, adjacency, grid, createRng(7000 + i));
+    if ((state.countries['P']!.bunkerTroops ?? 0) > 0) cautiousStored += 1;
+  }
+  assert.ok(cautiousStored > 0, 'leichte (vorsichtige) KI soll Truppen einbunkern');
+
+  let aggressiveStored = 0;
+  for (let i = 0; i < 100; i += 1) {
+    const state = createInitialStrategyState(grid, profiles, 8000 + i);
+    state.countries['P']!.troops = 8;
+    const profile = createCountryProfile('P', 'profi');
+    runAiDecision(state, 'P', profile, adjacency, grid, createRng(9000 + i));
+    if ((state.countries['P']!.bunkerTroops ?? 0) > 0) aggressiveStored += 1;
+  }
+  assert.equal(aggressiveStored, 0, 'profi (aggressiv) lässt Truppen draußen');
 });

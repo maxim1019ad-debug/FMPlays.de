@@ -163,16 +163,30 @@ export const CHANGELOG_V21: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V22: ChangelogEntry = {
+  version: 'V2.2',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.5: Bunker und Schutz im Strategie-Modus',
+  items: [
+    'Europa-Krone (v0.5): Jedes Land hat einen Bunker mit Stufe und Schutz, die Schweiz hat den höchsten Schutz (60 %)',
+    'Bunker-Symbol mit Zahl über jedem Land und Zeile „Bunker: Stufe · Schutz %“ im Länder-Panel',
+    'Truppen im Panel in den Bunker stecken („In Bunker“) oder zurückholen („Aus Bunker“); Bunker-Truppen verteidigen nur und greifen nicht mit an',
+    'Kampf: normale Truppen verteidigen zuerst, dann die Bunker-Truppen mit Schutzbonus; Angreifer brauchen deutlich mehr Truppen und verlieren mehr',
+    'KI nutzt Bunker nach Profil: vorsichtige stecken Truppen hinein, aggressive lassen sie draußen; Bunker-Truppen sind silbern markiert',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.5',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.1',
-  statusLabel: 'V2.1',
+  title: 'FMPlays Portal V2.2',
+  statusLabel: 'V2.2',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.4 bringt den Strategie-Modus mit Truppen, KI-Gegnern und Ziel.',
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.5 bringt Bunker und Schutz in den Strategie-Modus.',
   roadmapTarget: 'Europa-Krone: Multiplayer',
-  highlights: ['Europa-Krone v0.4', 'Strategie-Modus', 'Truppen und KI-Gegner'],
+  highlights: ['Europa-Krone v0.5', 'Bunker und Schutz', 'Strategie-Modus'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

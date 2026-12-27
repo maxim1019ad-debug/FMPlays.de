@@ -9,6 +9,7 @@ import type {
   StrategyCountryState,
 } from '../shared/types.ts';
 import type { EuropeGrid } from '../world/grid.ts';
+import { bunkerFor, bunkerProtectionPercent } from './bunkers.ts';
 import {
   buildAdjacency,
   createInitialStrategyState,
@@ -18,6 +19,8 @@ import {
   playerCountryCount,
   STRATEGY_PLAYER,
   tickStrategy,
+  storeInBunker,
+  takeFromBunker,
   troopTotal,
   type AdjacencyMap,
   type LeaderInfo,
@@ -35,6 +38,9 @@ export interface StrategyCountryView {
   ownerName: string;
   ownerColor: string;
   troops: number;
+  bunkerTroops: number;
+  bunkerLevel: number;
+  bunkerProtection: number;
   isPlayer: boolean;
   adjacent: boolean;
   selected: boolean;
@@ -71,6 +77,8 @@ export interface StrategyModule extends EuropaModule {
   tapCountry(code: CountryCode | null): void;
   clearSelection(): void;
   gather(): void;
+  storeInBunker(): void;
+  takeFromBunker(): void;
   send(amount: number): void;
   reset(): void;
   zoomBy(factor: number): void;
@@ -131,6 +139,14 @@ interface BadgeEntry {
   drawnKey: string;
 }
 
+interface BunkerBadgeEntry {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  sprite: THREE.Sprite;
+  drawnKey: string;
+}
+
 export function createStrategyModule(options: StrategyModuleOptions = {}): StrategyModule {
   const seed = options.seed ?? 20261228;
 
@@ -160,6 +176,7 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
   let selectedOutline: THREE.LineSegments | null = null;
   let targetOutline: THREE.LineSegments | null = null;
   const badgeEntries: Record<CountryCode, BadgeEntry> = {};
+  const bunkerBadges: Record<CountryCode, BunkerBadgeEntry> = {};
   const cells: CellRef[] = [];
   const cellsByCountry: Record<CountryCode, CellRef[]> = {};
   let ownershipDirty = true;
@@ -234,6 +251,9 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
         ownerName: ownerDef?.name ?? country.owner,
         ownerColor: country.owner === STRATEGY_PLAYER ? '#fbbf24' : ownerDef?.color ?? '#38bdf8',
         troops: country.troops,
+        bunkerTroops: country.bunkerTroops ?? 0,
+        bunkerLevel: bunkerFor(code).level,
+        bunkerProtection: bunkerProtectionPercent(code),
         isPlayer: country.owner === STRATEGY_PLAYER,
         adjacent: selectedCode ? targetCodes.includes(code) : false,
         selected: code === selectedCode,
@@ -323,8 +343,14 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     old.dispose();
   }
 
-  function drawBadge(entry: BadgeEntry, code: CountryCode, troops: number, owner: CountryCode): void {
-    const key = `${owner}:${troops}`;
+  function drawBadge(
+    entry: BadgeEntry,
+    code: CountryCode,
+    troops: number,
+    bunkerTroops: number,
+    owner: CountryCode,
+  ): void {
+    const key = `${owner}:${troops}:${bunkerTroops}`;
     if (entry.drawnKey === key) return;
     entry.drawnKey = key;
     const ctx = entry.ctx;
@@ -339,13 +365,61 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     ctx.lineWidth = 8;
     ctx.strokeStyle = isPlayer ? '#fff7d6' : ownerColor;
     ctx.stroke();
-    ctx.font = '800 50px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+    const hasBunker = bunkerTroops > 0;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = isPlayer ? '#08101c' : '#e0f2fe';
-    ctx.fillText(String(troops), w / 2, h / 2 + 3);
+    if (hasBunker) {
+      // Normale Truppen oben, Bunker-Truppen silbern darunter.
+      ctx.font = '800 42px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = isPlayer ? '#08101c' : '#e0f2fe';
+      ctx.fillText(String(troops), w / 2, 38);
+      roundRect(ctx, w / 2 - 38, 56, 76, 30, 14);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fill();
+      ctx.font = '800 24px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#08101c';
+      ctx.fillText(`B${bunkerTroops}`, w / 2, 72);
+    } else {
+      ctx.font = '800 50px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = isPlayer ? '#08101c' : '#e0f2fe';
+      ctx.fillText(String(troops), w / 2, h / 2 + 3);
+    }
     entry.texture.needsUpdate = true;
     void code;
+  }
+
+  /** Kleines Bunker-Symbol mit Stufenzahl; höhere Stufe = kräftigere Farbe. */
+  function drawBunkerBadge(entry: BunkerBadgeEntry, code: CountryCode): void {
+    const spec = bunkerFor(code);
+    const key = String(spec.level);
+    if (entry.drawnKey === key) return;
+    entry.drawnKey = key;
+    const ctx = entry.ctx;
+    const w = entry.canvas.width;
+    const h = entry.canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const strong = spec.level >= 4;
+    const mid = spec.level >= 2;
+    // Blockiger Bunker: dunkler Körper, silberner Rand, Zinnen oben.
+    ctx.fillStyle = strong ? 'rgba(226,232,240,0.96)' : mid ? 'rgba(148,163,184,0.95)' : 'rgba(71,85,105,0.92)';
+    ctx.fillRect(18, 20, 20, 16);
+    ctx.fillRect(46, 20, 20, 16);
+    ctx.fillRect(74, 20, 20, 16);
+    roundRect(ctx, 14, 32, 84, 52, 10);
+    ctx.fillStyle = strong ? '#e2e8f0' : mid ? '#94a3b8' : '#475569';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.stroke();
+    // Schießscharte
+    ctx.fillStyle = '#08101c';
+    ctx.fillRect(34, 44, 44, 10);
+    ctx.font = '800 28px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#08101c';
+    ctx.fillText(String(spec.level), w / 2, 72);
+    entry.texture.needsUpdate = true;
   }
 
   function buildVisuals(scene: THREE.Scene, gridRef: EuropeGrid): void {
@@ -463,6 +537,23 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       root.add(badge.sprite);
     }
 
+    // Bunker-Symbol mit Stufe ueber jedem Land.
+    for (const code of Object.keys(gridRef.countries)) {
+      const bunker = bunkerBadges[code];
+      if (!bunker) continue;
+      bunker.sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: bunker.texture,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      bunker.sprite.renderOrder = 29;
+      root.add(bunker.sprite);
+    }
+
     refreshOwnership();
     refreshBadges();
     refreshSelection();
@@ -501,6 +592,26 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
         drawnKey: '',
       };
     }
+    if (!bunkerBadges[code]) {
+      const bunkerCanvas = document.createElement('canvas');
+      bunkerCanvas.width = 112;
+      bunkerCanvas.height = 96;
+      const bunkerCtx = bunkerCanvas.getContext('2d');
+      if (bunkerCtx) {
+        const bunkerTexture = new THREE.CanvasTexture(bunkerCanvas);
+        bunkerTexture.colorSpace = THREE.SRGBColorSpace;
+        bunkerTexture.minFilter = THREE.LinearFilter;
+        bunkerTexture.magFilter = THREE.LinearFilter;
+        bunkerBadges[code] = {
+          canvas: bunkerCanvas,
+          ctx: bunkerCtx,
+          texture: bunkerTexture,
+          sprite: null as unknown as THREE.Sprite,
+          drawnKey: '',
+        };
+        drawBunkerBadge(bunkerBadges[code]!, code);
+      }
+    }
   }
 
   function refreshOwnership(): void {
@@ -522,8 +633,14 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       if (!entry || !entry.sprite) continue;
       const country = state.countries[code];
       if (!country) continue;
-      drawBadge(entry, code, country.troops, country.owner);
+      drawBadge(entry, code, country.troops, country.bunkerTroops ?? 0, country.owner);
       entry.sprite.visible = true;
+    }
+    for (const code of Object.keys(bunkerBadges)) {
+      const bunker = bunkerBadges[code];
+      if (!bunker || !bunker.sprite) continue;
+      drawBunkerBadge(bunker, code);
+      bunker.sprite.visible = true;
     }
     badgeDirty = false;
   }
@@ -585,6 +702,16 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       if (!entry.sprite) continue;
       entry.sprite.position.set(entry.anchor.x, entry.anchor.y, entry.anchor.z + offsetZ);
       entry.sprite.scale.set(pxW * wpp, pxH * wpp, 1);
+    }
+    for (const [code, bunker] of Object.entries(bunkerBadges)) {
+      if (!bunker.sprite) continue;
+      const anchor = badgeEntries[code]?.anchor;
+      if (!anchor) continue;
+      const bw = pxW * 0.62;
+      const bh = pxH * 0.78;
+      // Bunker-Symbol sitzt links neben der Truppenzahl.
+      bunker.sprite.position.set(anchor.x - (pxW * 0.68) * wpp, anchor.y, anchor.z + offsetZ);
+      bunker.sprite.scale.set(bw * wpp, bh * wpp, 1);
     }
   }
 
@@ -759,6 +886,28 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     notify();
   }
 
+  function putInBunker(): void {
+    if (!state || !grid || !selected) return;
+    const outcome = storeInBunker(state, selected, undefined, grid, true);
+    notice = outcome.ok ? null : outcome.message;
+    badgeDirty = true;
+    selectionDirty = true;
+    notify();
+  }
+
+  function pullFromBunker(): void {
+    if (!state || !grid || !selected) return;
+    const outcome = takeFromBunker(state, selected, undefined, grid, true);
+    notice = outcome.ok ? null : outcome.message;
+    if (outcome.ok) {
+      target = null;
+      info = selected;
+    }
+    badgeDirty = true;
+    selectionDirty = true;
+    notify();
+  }
+
   function send(amount: number): void {
     if (!state || !grid || !selected || !target) return;
     const outcome = orderMove(state, selected, target, amount, adjacency, grid, true);
@@ -842,6 +991,8 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     tapCountry,
     clearSelection,
     gather,
+    storeInBunker: putInBunker,
+    takeFromBunker: pullFromBunker,
     send,
     reset,
     zoomBy,
@@ -909,6 +1060,10 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       for (const code of Object.keys(badgeEntries)) {
         badgeEntries[code]?.texture.dispose();
         delete badgeEntries[code];
+      }
+      for (const code of Object.keys(bunkerBadges)) {
+        bunkerBadges[code]?.texture.dispose();
+        delete bunkerBadges[code];
       }
       ownershipMesh = null;
       borderLines = null;
