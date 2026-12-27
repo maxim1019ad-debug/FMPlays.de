@@ -97,7 +97,7 @@ export function AdventCalendarModal({
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-extrabold tracking-wider text-sky-300 uppercase">
               <Snowflake className="h-4 w-4" />
-              <span>24-Kapitel-Story-Adventskalender · V1.5</span>
+              <span>24-Kapitel-Story-Adventskalender · V1.6</span>
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               Die Jagd nach dem gestohlenen Weihnachtsexpress
@@ -194,7 +194,10 @@ export function AdventCalendarModal({
                   <button
                     key={chapter.day}
                     type="button"
-                    onClick={() => setSelectedDay(chapter.day)}
+                    onClick={() => {
+                      setSelectedDay(chapter.day);
+                      setClaimFeedback(null);
+                    }}
                     data-testid={`advent-door-${chapter.day}`}
                     aria-label={`Türchen ${chapter.day}: ${chapter.title}`}
                     className={`relative flex aspect-square flex-col items-center justify-between rounded-xl border p-2 transition-colors ${
@@ -386,6 +389,12 @@ export function AdventCalendarModal({
                       <span className="inline-flex items-center gap-1 text-sky-200">
                         <KeyRound className="h-3.5 w-3.5" />
                         +{activeChapter.reward.keys} Schlüssel
+                      </span>
+                    )}
+                    {activeChapter.reward.badgeLabel && (
+                      <span className="inline-flex items-center gap-1 text-emerald-200">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Abzeichen „{activeChapter.reward.badgeLabel}“
                       </span>
                     )}
                   </div>

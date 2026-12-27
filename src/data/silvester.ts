@@ -61,8 +61,8 @@ export interface SilvesterStatus {
 
 export function getSilvesterStatus(nowMs: number = Date.now()): SilvesterStatus {
   const now = new Date(nowMs);
-  const year = now.getFullYear();
-  const newYearTarget = new Date(year, 11, 31, 23, 59, 59, 0).getTime();
+  // Ziel bleibt der Jahreswechsel 2026/27; danach bleibt der Countdown abgelaufen.
+  const newYearTarget = new Date(2026, 11, 31, 23, 59, 59, 0).getTime();
   const partyStart = new Date(2026, 11, 30, 18, 0, 0).getTime();
   const partyEnd = new Date(2027, 0, 2, 12, 0, 0).getTime();
   const seasonStart = new Date(2026, 11, 28, 0, 0, 0).getTime();

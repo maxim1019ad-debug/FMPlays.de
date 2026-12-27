@@ -424,7 +424,7 @@ export function SubwayLobby({
 
             <section className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-sky-200">
-                Steuerung &amp; V1.5 Features
+                Steuerung &amp; V1.6 Features
               </h2>
               <ul className="space-y-2 text-xs text-slate-300">
                 <li className="flex items-center justify-between rounded-xl bg-[#08101c] px-3 py-2">
@@ -475,11 +475,13 @@ export function SubwayLobby({
                           {board.rarityLabel}
                         </span>
                         <span className="font-mono text-xs font-bold text-white">
-                          {board.price === 0
-                            ? 'Basis'
-                            : board.currency === 'fm'
-                              ? formatFmCoins(board.price)
-                              : formatNormalCoins(board.price)}
+                          {board.eventExclusive
+                            ? 'Exklusiv'
+                            : board.price === 0
+                              ? 'Basis'
+                              : board.currency === 'fm'
+                                ? formatFmCoins(board.price)
+                                : formatNormalCoins(board.price)}
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-base font-extrabold text-white">{board.name}</h3>
@@ -501,6 +503,17 @@ export function SubwayLobby({
                           className="w-full rounded-xl bg-white py-2 text-xs font-extrabold text-[#08101c]"
                         >
                           Ausrüsten
+                        </button>
+                      ) : board.eventExclusive ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full rounded-xl border border-amber-400/35 bg-amber-950/35 py-2 text-xs font-bold text-amber-200 cursor-not-allowed"
+                        >
+                          <Lock className="inline h-3 w-3 mr-1" />
+                          {board.id === 'feuerwerk-board'
+                            ? 'Nur im Silvester-Geschenk'
+                            : 'Nur im Event-Geschenk'}
                         </button>
                       ) : affordable ? (
                         <button
@@ -556,7 +569,9 @@ export function SubwayLobby({
                             {skin.price === 0
                               ? 'Kostenlos'
                               : skin.eventExclusive
-                                ? '24.12.'
+                                ? skin.id === 'silvester-koenig'
+                                  ? '31.12.'
+                                  : '24.12.'
                                 : skin.currency === 'fm'
                                   ? formatFmCoins(skin.price)
                                   : formatNormalCoins(skin.price)}
@@ -601,7 +616,11 @@ export function SubwayLobby({
                           disabled
                           className="w-full rounded-xl border border-slate-700 bg-[#08101c] py-2 text-xs font-semibold text-slate-500 cursor-not-allowed"
                         >
-                          {skin.eventExclusive ? 'Heiligabend-Exklusiv' : 'Gesperrt'}
+                          {skin.eventExclusive
+                            ? skin.id === 'silvester-koenig'
+                              ? 'Silvester-Exklusiv'
+                              : 'Heiligabend-Exklusiv'
+                            : 'Gesperrt'}
                         </button>
                       )}
                     </div>

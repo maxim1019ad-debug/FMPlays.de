@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { InstallBanner } from './InstallBanner';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
-import { CHANGELOG_V15, MAIN_GAME, getRankTier } from '../data/catalog';
+import { CHANGELOG_V16, MAIN_GAME, getRankTier } from '../data/catalog';
+import { EUROPA_VERSION } from '../europa/version';
 import { getSilvesterStatus } from '../data/silvester';
 import type { RoomSnapshot } from '../utils/multiplayerProtocol';
 import { PORTAL_VERSION, formatDurationMs, matchesGameSearch } from '../utils/portalLogic';
@@ -67,11 +68,13 @@ export function GamesHub({
   const [imgError, setImgError] = useState(false);
   const [countdown, setCountdown] = useState(() => getChristmasCountdown());
   const [silvesterStatus, setSilvesterStatus] = useState(() => getSilvesterStatus());
+  const [maxAdventDay, setMaxAdventDay] = useState(() => getUnlockedAdventMaxDay());
 
   useEffect(() => {
     const t = window.setInterval(() => {
       setCountdown(getChristmasCountdown());
       setSilvesterStatus(getSilvesterStatus());
+      setMaxAdventDay(getUnlockedAdventMaxDay());
     }, 1000);
     return () => window.clearInterval(t);
   }, []);
@@ -80,7 +83,6 @@ export function GamesHub({
   const mainMatches = matchesGameSearch(MAIN_GAME, searchQuery);
   const anyGameMatches = mainMatches;
   const rankTier = getRankTier(rankPoints);
-  const maxAdventDay = getUnlockedAdventMaxDay();
 
   return (
     <main className="relative z-20 mx-auto w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 space-y-7">
@@ -162,7 +164,7 @@ export function GamesHub({
         </div>
       </section>
 
-      {/* Europa-Krone – neues Strategiespiel (Grundgerüst v0.1) */}
+      {/* Europa-Krone – Strategiespiel */}
       <section
         aria-label="Europa-Krone"
         data-testid="europa-banner"
@@ -178,15 +180,15 @@ export function GamesHub({
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300/35 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-amber-200">
                 <Gamepad2 className="h-3.5 w-3.5" />
-                Strategie · v0.1
+                Strategie · {EUROPA_VERSION}
               </span>
             </div>
             <h2 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               Europa-Krone
             </h2>
             <p className="max-w-xl text-xs leading-relaxed text-amber-50/85 sm:text-sm">
-              Kostenloses Strategiespiel im Browser: Große Europa-Karte mit allen Ländern und Städten.
-              Erste Version mit Karte – Regeln, Truppen und Forschung folgen.
+              Kostenloses Strategiespiel im Browser: Große Europa-Karte mit Ländern und Städten,
+              Truppen, Forschung, Handel, Bündnissen und Runden-Modus für PC und Handy.
             </p>
           </div>
           <a
@@ -411,7 +413,7 @@ export function GamesHub({
         </div>
       </section>
 
-      {/* Main Content Grid: Active Games (Subway Surfers) + Compact Changelog V1.5 */}
+      {/* Main Content Grid: Active Games (Subway Surfers) + Compact Changelog V1.6 */}
       <section className="grid gap-6 lg:grid-cols-12" aria-label="Aktive Spiele & Update Heute">
         {/* Left: Active Game Catalog */}
         <div className="lg:col-span-7 space-y-4">
@@ -522,30 +524,30 @@ export function GamesHub({
           )}
         </div>
 
-        {/* Right: Compact UPDATE HEUTE / Changelog V1.5 */}
+        {/* Right: Compact UPDATE HEUTE / Changelog V1.6 */}
         <aside className="lg:col-span-5 space-y-4">
           <div
-            data-testid="changelog-v15-card"
+            data-testid="changelog-v16-card"
             className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-sky-400/15 pb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-cyan-300" />
                 <h2 className="font-display text-base font-extrabold text-white">
-                  {CHANGELOG_V15.dateLabel} · Changelog {CHANGELOG_V15.version}
+                  {CHANGELOG_V16.dateLabel} · Changelog {CHANGELOG_V16.version}
                 </h2>
               </div>
               <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-                {CHANGELOG_V15.version}
+                {CHANGELOG_V16.version}
               </span>
             </div>
 
             <p className="text-xs font-extrabold text-sky-300 uppercase">
-              {CHANGELOG_V15.title}
+              {CHANGELOG_V16.title}
             </p>
 
             <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-              {CHANGELOG_V15.items.map((item) => (
+              {CHANGELOG_V16.items.map((item) => (
                 <li
                   key={item}
                   className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2"
@@ -556,7 +558,7 @@ export function GamesHub({
             </ul>
 
             <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3 text-xs text-slate-300">
-              <strong className="text-white">Ausblick:</strong> In den nächsten V1.5-Etappen folgen{' '}
+              <strong className="text-white">Ausblick:</strong> In den nächsten V1.6-Etappen folgen{' '}
               <span className="font-bold text-fuchsia-300">weitere Subway-Inhalte &amp; Web-GTA-Updates</span>.
             </div>
           </div>

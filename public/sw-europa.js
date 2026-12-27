@@ -1,7 +1,7 @@
 // Service Worker für Europa-Krone (/europa).
 // Cacht nur eigene, gebaute Dateien der Seite (gleiche Herkunft, /assets/, /src/assets/, /icons/).
 // Keine externen Sachen, keine API-Aufrufe. Gilt nur für Seiten unter /europa.
-const CACHE = 'europa-krone-v1';
+const CACHE = 'europa-krone-v2';
 const START = '/europa';
 const BASIS = [
   '/europa',

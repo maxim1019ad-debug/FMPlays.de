@@ -85,9 +85,9 @@ export function AdminDashboardModal({
 
   const isAdmin = authUser?.role === 'admin';
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (silent = false) => {
     if (!isAdmin) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await fetchAdminOverview();
@@ -98,7 +98,7 @@ export function AdminDashboardModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin-Daten konnten nicht geladen werden.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [isAdmin]);
 
@@ -106,7 +106,7 @@ export function AdminDashboardModal({
     if (!isAdmin) return;
     void loadOverview();
     const timer = window.setInterval(() => {
-      void loadOverview();
+      void loadOverview(true);
     }, 6000);
     return () => window.clearInterval(timer);
   }, [isAdmin, loadOverview]);
@@ -219,7 +219,7 @@ export function AdminDashboardModal({
           </div>
           <div>
             <h1 className="font-display text-2xl font-extrabold text-white">
-              FM Plays Admin-Dashboard · V1.5
+              FM Plays Admin-Dashboard · V1.6
             </h1>
             <p className="text-xs text-amber-200/80">
               Live-Moderation, Online-Monitoring &amp; Streamer-Lobbys (Anti-Cheat aktiv · Kein Münz-Generator)

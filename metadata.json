@@ -1,6 +1,6 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V1.5 – Gaming-Plattform mit Web GTA, stabilem HTTP-/Neon-Multiplayer ohne WebSockets sowie Subway Surfers, Silvester-Event, Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
+  "description": "FMPlays V1.6 – Gaming-Plattform mit Web GTA, stabilem HTTP-/Neon-Multiplayer ohne WebSockets sowie Subway Surfers, Silvester-Event, Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

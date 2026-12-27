@@ -253,6 +253,7 @@ export function SubwayRunnerGame({
 
   const [muted, setMuted] = useState(!portalSettings.audioEnabled);
   const [modMenuOpen, setModMenuOpen] = useState(false);
+  const modMenuResumeOnCloseRef = useRef(false);
   const [bindingTarget, setBindingTarget] = useState<keyof KeyBindings | null>(null);
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
 
@@ -686,12 +687,16 @@ export function SubwayRunnerGame({
   const handleExitToLobby = useCallback(() => {
     persistProgressBeforeLeave();
     setModMenuOpen(false);
+    modMenuResumeOnCloseRef.current = false;
+    engineRef.current?.setMenuOpen(false);
     onExitToLobby();
   }, [persistProgressBeforeLeave, onExitToLobby]);
 
   const handleExitToPortal = useCallback(() => {
     persistProgressBeforeLeave();
     setModMenuOpen(false);
+    modMenuResumeOnCloseRef.current = false;
+    engineRef.current?.setMenuOpen(false);
     onExitToPortal();
   }, [persistProgressBeforeLeave, onExitToPortal]);
 
@@ -737,25 +742,36 @@ export function SubwayRunnerGame({
 
   const handleOpenModMenu = useCallback(() => {
     setBindingTarget(null);
+    const phase = engineRef.current?.getSnapshot().phase;
+    modMenuResumeOnCloseRef.current = phase === 'playing';
+    engineRef.current?.setMenuOpen(true);
     setModMenuOpen(true);
-    engineRef.current?.pauseRun();
+    if (phase === 'playing') engineRef.current?.pauseRun();
   }, []);
 
   const handleCloseModMenu = useCallback(() => {
     setBindingTarget(null);
     setModMenuOpen(false);
-    engineRef.current?.resumeRun();
+    engineRef.current?.setMenuOpen(false);
+    if (modMenuResumeOnCloseRef.current) {
+      modMenuResumeOnCloseRef.current = false;
+      engineRef.current?.resumeRun();
+    }
   }, []);
 
   const handleInGameRespawn = useCallback(() => {
     setBindingTarget(null);
     setModMenuOpen(false);
+    modMenuResumeOnCloseRef.current = false;
+    engineRef.current?.setMenuOpen(false);
     handleStartOrRestart();
   }, [handleStartOrRestart]);
 
   const handleTrainingRespawn = useCallback(() => {
     setBindingTarget(null);
     setModMenuOpen(false);
+    modMenuResumeOnCloseRef.current = false;
+    engineRef.current?.setMenuOpen(false);
     reportedThisRunRef.current = true;
     engineRef.current?.startRun(buildRunConfig(effectiveMapId, 'training'));
   }, [buildRunConfig, effectiveMapId]);
@@ -774,12 +790,14 @@ export function SubwayRunnerGame({
       if (isHost && room) {
         mpClient.updateConfig(mapId, room.modeId, room.prize);
       }
+      persistProgressBeforeLeave();
       reportedThisRunRef.current = false;
       resetSubmittedTotals();
+      engineRef.current?.setMenuOpen(false);
       engineRef.current?.startRun(buildRunConfig(mapId, effectiveModeId));
       setModMenuOpen(false);
     },
-    [isGuestInRoom, onSelectMap, isHost, room, mpClient, effectiveModeId, buildRunConfig, resetSubmittedTotals],
+    [isGuestInRoom, onSelectMap, isHost, room, mpClient, effectiveModeId, buildRunConfig, resetSubmittedTotals, persistProgressBeforeLeave],
   );
 
   const handleInGameModeSelect = useCallback(
@@ -789,12 +807,14 @@ export function SubwayRunnerGame({
       if (isHost && room) {
         mpClient.updateConfig(room.mapId, modeId, room.prize);
       }
+      persistProgressBeforeLeave();
       reportedThisRunRef.current = false;
       resetSubmittedTotals();
+      engineRef.current?.setMenuOpen(false);
       engineRef.current?.startRun(buildRunConfig(effectiveMapId, modeId));
       setModMenuOpen(false);
     },
-    [isGuestInRoom, onSelectMode, isHost, room, mpClient, effectiveMapId, buildRunConfig, resetSubmittedTotals],
+    [isGuestInRoom, onSelectMode, isHost, room, mpClient, effectiveMapId, buildRunConfig, resetSubmittedTotals, persistProgressBeforeLeave],
   );
 
   const activeMap = getMapById(effectiveMapId);
@@ -832,7 +852,7 @@ export function SubwayRunnerGame({
     hud.hoverboardCooldownTimer > 0 ||
     hud.hoverboardsOwned > 0;
 
-  const displayedNoCoinBest = Math.max(bestNoCoinTimeSec, hud.runTimeSec);
+  const displayedNoCoinBest = bestNoCoinTimeSec;
 
   return (
     <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#08101c] select-none">
@@ -1457,7 +1477,7 @@ export function SubwayRunnerGame({
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-extrabold text-[#08101c] hover:bg-sky-300"
                 >
                   <Users className="h-4 w-4" />
-                  Lobby
+                  Multiplayer
                 </button>
               ) : (
                 <button
@@ -1508,7 +1528,7 @@ export function SubwayRunnerGame({
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-white">
-                    Subway Surfers V1.5 · FM Menü
+                    Subway Surfers V1.6 · FM Menü
                   </h2>
                   <p className="text-xs text-slate-400">
                     Grafik-Upgrade, Low-Spec, Training-Sandbox, Tasten, Maps &amp; Modi
@@ -1899,7 +1919,7 @@ export function SubwayRunnerGame({
                       type="button"
                       onClick={() =>
                         onUpdateGameSettings({
-                          speedLimit: gameSettings.speedLimit === null ? 24 : null,
+                          speedLimit: gameSettings.speedLimit === null ? 28 : null,
                         })
                       }
                       className="rounded-md border border-sky-400/30 bg-[#0d1726] px-2 py-0.5 text-[11px] font-bold text-sky-300"

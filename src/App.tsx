@@ -413,7 +413,7 @@ export default function App() {
   const handleSubmitRunReport = useCallback(
     (report: RunCompletionReport) => {
       if (report.modeId === 'training') return;
-      recordWeeklyQuestProgress(getSeasonalEventSnapshot().rotation, report);
+      recordWeeklyQuestProgress(getSeasonalEventSnapshot().rotation, report, !report.isContinuation);
       setSeasonSnapshot(getSeasonalEventSnapshot());
       setPortalState((prev) => {
         const res = creditValidatedRunRewards(prev, report);

@@ -91,15 +91,28 @@ export const CHANGELOG_V15: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V16: ChangelogEntry = {
+  version: 'V1.6',
+  dateLabel: 'Update Heute',
+  title: 'Bug-Fix-Runde für Portal, Shop & Spiele',
+  items: [
+    'Shop & Lobby zeigen Silvester-Exklusivware korrekt an (Skin & Feuerwerk-Board statt „Zu wenig FM“ oder „24.12.“)',
+    'Runner: FM-Menü-Pause, Doppeltipp-Zoom am Handy, No-Coin-Bestzeit und doppelter Lobby-Knopf behoben',
+    'Adventskalender, Silvester-Countdown, Europa-Krone-Anzeige und Download-Seite mit richtiger Version und Daten',
+    'Server & Cache: lokaler Admin-Verifizieren-Knopf funktioniert, Service Worker lädt neue Builds sauber nach',
+    'Alle V1.5-Features bleiben erhalten: Handy-Feinschliff, stabiler HTTP-Multiplayer, Silvester-Event, Adventskalender, Map-Builder, Profile, Login & Admin',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'subway-surfers-fm',
-  title: 'Subway Surfers: FM Winter V1.5',
-  statusLabel: 'V1.5',
+  title: 'Subway Surfers: FM Winter V1.6',
+  statusLabel: 'V1.6',
   genre: 'Endless Runner & Mega-Multiplayer',
   studio: 'FMPlays',
   thumbnail: subwayCoverThumb,
   description:
-    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.5: Handy-Feinschliff, stabiler HTTP-Multiplayer.',
+    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.6: Bug-Fix-Runde für Shop, Runner, Adventskalender und Downloads.',
   roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
   highlights: [
     '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',

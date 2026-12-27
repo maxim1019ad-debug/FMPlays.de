@@ -3983,6 +3983,7 @@ function renderLandAktion(): void {
 function beendeLaufwelt(): void {
   bannerLeeren();
   tickerLeeren();
+  if (truppWahl) schliesseTruppWahl();
   if (!walkMode && !walkSession) return;
   const session = walkSession;
   walkSession = null;
@@ -4665,7 +4666,7 @@ function befuelleServerListe(): void {
     joinBtn.textContent = 'Beitreten';
     joinBtn.addEventListener('click', () => {
       zeigeServerMeldung('', true);
-      startNewGame(startLandId);
+      starteNeuesSpielMitFrage();
     });
     row.append(idEl, meta, spieler, joinBtn);
     serverList.appendChild(row);
@@ -4681,7 +4682,7 @@ countrySearch.addEventListener('input', () => {
 
 $('ek-server-create').addEventListener('click', () => {
   zeigeServerMeldung('', true);
-  startNewGame(startLandId);
+  starteNeuesSpielMitFrage();
 });
 
 $('ek-server-join-btn').addEventListener('click', () => {
@@ -4691,7 +4692,7 @@ $('ek-server-join-btn').addEventListener('click', () => {
     return;
   }
   zeigeServerMeldung('', true);
-  startNewGame(startLandId);
+  starteNeuesSpielMitFrage();
 });
 
 for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab')) {

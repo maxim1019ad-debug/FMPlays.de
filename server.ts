@@ -469,7 +469,7 @@ async function main(): Promise<void> {
         database,
         websocketAvailable: false,
         transport: 'http',
-        version: 'V1.5',
+        version: 'V1.6',
         rooms: rooms.size,
       }))
       .catch(() => res.status(503).json({
@@ -571,6 +571,7 @@ async function main(): Promise<void> {
   };
   app.post('/api/auth/claim-admin', handleClaimAdmin);
   app.post('/api/admin/claim', handleClaimAdmin);
+  app.post('/api/admin/verify', handleClaimAdmin);
 
   const handleAiAutopilot = async (req: Request, res: Response) => {
     const acc = requireAuth(req, res);
@@ -1594,7 +1595,7 @@ async function main(): Promise<void> {
 
   if (!process.env.VERCEL) {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`[FMPlays V1.5 Server] Listening on http://0.0.0.0:${PORT}`);
+      console.log(`[FMPlays V1.6 Server] Listening on http://0.0.0.0:${PORT}`);
     });
   }
 }

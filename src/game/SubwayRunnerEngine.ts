@@ -279,6 +279,7 @@ export class SubwayRunnerEngine {
   private lastFrameRenderMs = 0;
 
   private phase: GamePhase = 'title';
+  private menuOpen = false;
   private physics: RunnerPhysicsState = createInitialRunnerState();
   private activeSkinId: string;
   private activeBoardId: string;
@@ -490,6 +491,7 @@ export class SubwayRunnerEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
 
@@ -1587,6 +1589,10 @@ export class SubwayRunnerEngine {
     this.pushHud(true);
   }
 
+  setMenuOpen(open: boolean): void {
+    this.menuOpen = open;
+  }
+
   pauseRun(): void {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
@@ -2007,6 +2013,7 @@ export class SubwayRunnerEngine {
     if (e.repeat) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (this.menuOpen) return;
 
     if (this.phase === 'playing' || this.phase === 'spectating') {
       // Quick Multiplayer Emotes on keys 1, 2, 3

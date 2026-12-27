@@ -3,6 +3,7 @@ import { Download, Gamepad2, MonitorDown, Play, Snowflake } from 'lucide-react';
 import groessen from '../data/downloadGroessen.json';
 import desktopPakete from '../data/desktopPakete.json';
 import { gelisteteDownloads } from '../data/games';
+import { PORTAL_VERSION } from '../utils/portalLogic';
 
 interface Groesse {
   bytes: number;
@@ -246,7 +247,7 @@ export function DownloadSeite() {
           <a href="/" className="text-slate-400 no-underline hover:underline">
             FMPlays.de
           </a>{' '}
-          · Version v7.0
+          · Version {PORTAL_VERSION}
         </p>
       </main>
     </div>

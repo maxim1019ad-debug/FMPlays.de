@@ -36,7 +36,7 @@ import {
   type UpgradeLevels,
 } from '../data/maps.ts';
 
-export const PORTAL_VERSION = 'V1.5';
+export const PORTAL_VERSION = 'V1.6';
 
 export type NavTab =
   | 'home'

@@ -85,7 +85,7 @@ export function SkinsLocker({
       <header className="flex flex-col gap-4 border-b border-sky-400/20 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <span className="font-mono text-xs font-bold tracking-wider text-cyan-300 uppercase">
-            FM Plays Premium- &amp; Standard-Shop · V1.5
+            FM Plays Premium- &amp; Standard-Shop · V1.6
           </span>
           <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Skins, Legendäre Hoverboards &amp; Upgrades
@@ -181,7 +181,11 @@ export function SkinsLocker({
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="text-lg font-extrabold text-white">{skin.name}</h3>
                       <span className="font-mono text-xs font-extrabold text-cyan-300 tabular-nums shrink-0">
-                        {skin.eventExclusive ? '24.12. Exklusiv' : formatFmCoins(skin.price)}
+                        {skin.eventExclusive
+                          ? skin.id === 'silvester-koenig'
+                            ? '31.12. Exklusiv'
+                            : '24.12. Exklusiv'
+                          : formatFmCoins(skin.price)}
                       </span>
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
@@ -211,7 +215,9 @@ export function SkinsLocker({
                   ) : skin.eventExclusive ? (
                     <div className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/35 px-4 py-2.5 text-xs font-bold text-amber-200">
                       <Gift className="h-4 w-4" />
-                      Nur im Heiligabend-Mega-Geschenk
+                      {skin.id === 'silvester-koenig'
+                        ? 'Nur im Silvester-Geschenk'
+                        : 'Nur im Heiligabend-Mega-Geschenk'}
                     </div>
                   ) : affordable ? (
                     <button
@@ -277,11 +283,13 @@ export function SkinsLocker({
                       </span>
                     )}
                     <span className="font-mono text-xs font-extrabold text-white">
-                      {board.price === 0
-                        ? 'Basis'
-                        : board.currency === 'fm'
-                          ? formatFmCoins(board.price)
-                          : formatNormalCoins(board.price)}
+                      {board.eventExclusive
+                        ? 'Exklusiv'
+                        : board.price === 0
+                          ? 'Basis'
+                          : board.currency === 'fm'
+                            ? formatFmCoins(board.price)
+                            : formatNormalCoins(board.price)}
                     </span>
                   </div>
                   <div
@@ -314,6 +322,13 @@ export function SkinsLocker({
                     >
                       Ausrüsten
                     </button>
+                  ) : board.eventExclusive ? (
+                    <div className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-950/35 py-2 text-xs font-bold text-amber-200">
+                      <Gift className="h-3.5 w-3.5" />
+                      {board.id === 'feuerwerk-board'
+                        ? 'Nur im Silvester-Geschenk'
+                        : 'Nur im Event-Geschenk'}
+                    </div>
                   ) : affordable ? (
                     <button
                       type="button"

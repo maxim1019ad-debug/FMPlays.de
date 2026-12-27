@@ -67,7 +67,8 @@ export function getSeasonalEventSnapshot(now: Date = new Date()): SeasonalEventS
   const month = now.getMonth();
   const day = now.getDate();
   const winterActive = (month === 10 && day >= 25) || month === 11 || (month === 0 && day <= 6);
-  const targetAt = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 0).getTime();
+  // Jahreswechsel 2026/27; danach bleibt der Countdown abgelaufen.
+  const targetAt = new Date(2026, 11, 31, 23, 59, 59, 0).getTime();
   const remainingSeconds = Math.max(0, Math.floor((targetAt - now.getTime()) / 1000));
   return {
     winterActive,
@@ -105,13 +106,14 @@ export function getWeeklyQuestProgress(rotation: WeeklyRotation): number {
 export function recordWeeklyQuestProgress(
   rotation: WeeklyRotation,
   run: { distance: number; coinsEarned: number },
+  countRun = true,
 ): number {
   const before = getWeeklyQuestProgress(rotation);
   const increment = rotation.quest.metric === 'distance'
     ? Math.max(0, run.distance)
     : rotation.quest.metric === 'coins'
       ? Math.max(0, run.coinsEarned)
-      : 1;
+      : countRun ? 1 : 0;
   const value = Math.min(rotation.quest.target, before + increment);
   try {
     window.localStorage.setItem(

@@ -4,7 +4,7 @@
 // /europa und /webgta werden nicht vorab geladen. Wenn ein Spiel einmal
 // geöffnet wurde, kommt seine Startseite bei wackligem Netz aus dem Cache.
 // Fremde Seiten und API-Aufrufe werden nie gecacht.
-const CACHE = 'fmplays-app-v2';
+const CACHE = 'fmplays-app-v3';
 const PORTAL_START = ['/', '/index.html'];
 const SPIEL_START = ['/europa', '/europa/', '/europa.html', '/webgta', '/webgta/', '/web-gta.html'];
 const ICONS = [
@@ -118,7 +118,19 @@ async function portalStartAusNetz(request) {
   try {
     const antwort = await fetch(request);
     if (antwort && antwort.ok) {
+      const neuesHtml = await antwort.clone().text();
+      const altAntwort = await cache.match('/');
+      const altesHtml = altAntwort ? await altAntwort.text() : '';
       cache.put('/', antwort.clone()).catch(() => {});
+      // Neues Deployment erkannt: Bundle-Liste und gehashte Dateien nachziehen.
+      if (neuesHtml !== altesHtml) {
+        const alteListe = await portalAssetListe(cache);
+        await cachePortalbau(cache, neuesHtml);
+        const neueListe = await portalAssetListe(cache);
+        await Promise.all(
+          [...alteListe].filter((adresse) => !neueListe.has(adresse)).map((adresse) => cache.delete(adresse)),
+        );
+      }
     }
     return antwort;
   } catch {

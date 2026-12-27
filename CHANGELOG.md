@@ -1,5 +1,17 @@
 # Changelog – FMPlays / Europa-Krone
 
+## FMPlays V1.6 – Bug-Fix-Runde für Portal, Shop & Spiele
+- **Version:** Portal und Spiel heißen jetzt V1.6 (Startseite, Top-Leiste, Lobby, FM-Menü, Shop, Adventskalender, Admin, Server/API, Titel, Metadaten und `/downloads`); `package.json`/`package-lock.json` um +0,1 auf `9.2.0`; Europa-Krone auf v9.1.
+- **Shop & Lobby:** Silvester-Exklusivware ist korrekt beschriftet (`Silvester-König` mit 31.12., Feuerwerk-Board als „Nur im Silvester-Geschenk“ statt „Zu wenig FM“).
+- **Runner:** Das FM-Menü setzt das Spiel nur noch fort, wenn es aus dem laufenden Spiel geöffnet wurde; Escape/P startet das Spiel nicht mehr im Hintergrund, während das Menü offen ist. Canvas hat `touch-action: none` (kein Doppeltipp-Zoom am Handy). No-Coin-Bestzeit zeigt nicht mehr die laufende Zeit als Rekord. Map-/Modus-Wechsel mitten im Lauf schreibt die bisherigen Münzen gut. Im Gameover für Gäste heißt der Multiplayer-Knopf nicht mehr doppelt „Lobby“. Speed-Limit-Schalter setzt denselben Wert wie der Regler (28 m/s). Wochen-Quest „Läufe“ zählt keine Fortsetzungen (Revive) mehr.
+- **Startseite & Adventskalender:** Europa-Krone zeigt `v9.1` mit aktuellem Text statt „v0.1“. Adventszähler aktualisiert sich um Mitternacht, Türchen 24 zeigt das Abzeichen, Feedback wird beim Türchenwechsel geleert, Tippfehler „Alpenschnee“ behoben.
+- **Silvester-Countdown:** Bleibt nach dem Jahreswechsel 2026/27 abgelaufen statt wieder 364 Tage zu zählen (Portal und Wochen-Event).
+- **Admin:** Das automatische Aktualisieren alle 6 Sekunden lässt den Knopf nicht mehr dauerhaft drehen.
+- **Server & PWA:** Lokaler Dev-Server beantwortet `POST /api/admin/verify` (Admin-Verifizierung); Service Worker `fmplays-app-v3` liest nach einem neuen Deployment die neuen Bundle-Namen nach und löscht alte.
+- **Europa-Krone v9.1:** Server-Beitritt und „Neuer Server“ fragen vor dem Überschreiben eines Spielstands nach; das Truppenfenster bleibt nach Spielende nicht mehr offen; doppelte Test-ID im Lauf-HUD aufgelöst.
+- **Downloads:** Die ZIP-Pakete unter `/downloads` wurden neu gebaut und enthalten jetzt V1.6 (Runner) und v9.1 (Europa-Krone); Größen in `downloadGroessen.json` aktualisiert.
+- **Tests:** Typprüfung, Build, `npm test` (Portal/Runner/Server) und `npm run test:europa` grün.
+
 ## FMPlays V1.5 – Sonntags-Update für Subway Surfers: FM Winter
 - **Version:** Portal und Spiel heißen jetzt V1.5 (Startseite, Top-Leiste, Lobby, FM-Menü, Shop, Adventskalender, Admin, Server/API, Titel und Metadaten); `package.json`/`package-lock.json` um +0,1 auf `9.1.0`.
 - **Runner-Fixes:** Wisch-Geste am Handy merkt sich den ersten Finger (ein zweiter Daumen unterbricht sie nicht mehr), `touchcancel` bricht sauber ab, Tab-Wechsel pausiert das Spiel automatisch.

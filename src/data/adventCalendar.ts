@@ -227,7 +227,7 @@ export const ADVENT_CHAPTERS: AdventDayChapter[] = [
     city: 'London → München',
     title: 'Kurs Richtung Alpen',
     storyParagraphs: [
-      'Aus den abgefangenen Funkdaten entschlüsselt Nova das nächste Reiseziel des Zuges. „Er fährt nach Süden Richtung München, um dort den ganzen Alpenschnnee in seinen Eis-Kessel zu laden!“, ruft Nova alarmiert.',
+      'Aus den abgefangenen Funkdaten entschlüsselt Nova das nächste Reiseziel des Zuges. „Er fährt nach Süden Richtung München, um dort den ganzen Alpenschnee in seinen Eis-Kessel zu laden!“, ruft Nova alarmiert.',
       '„Niemand verdirbt mir meinen ewigen Winter!“, grollt der Shadow-Grinch über die Leitung. „Wir brauchen mehr Spiel-Münzen für deine Power-Up-Upgrades, bevor wir die Alpen erreichen“, erinnert dich Nova.',
       'Du aktivierst deinen Münz-Spürsinn und sammelst auf der langen Süd-Etappe jedes einzelne Goldstück ein.',
     ],
@@ -397,7 +397,7 @@ export const ADVENT_CHAPTERS: AdventDayChapter[] = [
     storyParagraphs: [
       'Der goldene Weihnachtsexpress rollt pünktlich um 18:00 Uhr unter strahlenden Nordlichtern zurück in den Nordpol-Bahnhof! Alle Geschenke glänzen unversehrt in den festlich beleuchteten Waggons.',
       'Elf-Technikerin Nova fällt dir jubelnd um den Hals: „Wir haben es geschafft, FM-Runner!“ Selbst der Shadow-Grinch muss schmunzeln, als er eine Tasse heißen Kakao bekommt: „Okay, dieses Rennen war wirklich legendär.“',
-      'Frohe Weihnachten in FM Plays V1.5 und viel Spaß mit dem großen Heiligabend-Mega-Geschenk!',
+      'Frohe Weihnachten in FM Plays V1.6 und viel Spaß mit dem großen Heiligabend-Mega-Geschenk!',
     ],
     mission: { id: 'm24', label: 'Sammle 150 Spiel-Münzen für die große Bescherung', metric: 'classic-coins', target: 150 },
     reward: { coins: 1500, fmCoins: 150, hoverboards: 5, keys: 5, badgeLabel: 'Retter des Weihnachtsexpress' },
