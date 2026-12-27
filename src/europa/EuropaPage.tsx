@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { attachKeyboard } from './controls/keyboard.ts';
 import { attachPointerLook } from './controls/pointerLook.ts';
 import { InputState } from './controls/inputState.ts';
@@ -26,13 +26,17 @@ function detectTouch(): boolean {
 
 /** Spielseite /europa: Canvas, Engine, HUD, Menü und Touch-Steuerung. */
 export default function EuropaPage() {
+  const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<EuropaEngine | null>(null);
   const input = useMemo(() => new InputState(), []);
   const [snapshot, setSnapshot] = useState<EuropaGameSnapshot>(FALLBACK_SNAPSHOT);
   const [menuOpen, setMenuOpen] = useState(true);
   const menuOpenRef = useRef(true);
+  const [started, setStarted] = useState(false);
   const [touch, setTouch] = useState<boolean>(() => detectTouch());
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(false);
 
   useEffect(() => {
     document.title = `${EUROPA_TITLE} ${EUROPA_VERSION} – FMPlays`;
@@ -47,6 +51,32 @@ export default function EuropaPage() {
       query?.removeEventListener?.('change', detect);
       window.removeEventListener('touchstart', detect);
     };
+  }, []);
+
+  useEffect(() => {
+    const supported =
+      typeof document !== 'undefined' &&
+      document.fullscreenEnabled === true &&
+      typeof pageRef.current?.requestFullscreen === 'function';
+    setFullscreenSupported(supported);
+    const handleChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', handleChange);
+    handleChange();
+    return () => document.removeEventListener('fullscreenchange', handleChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch((error) => {
+        console.warn('[Europa-Krone] Vollbild beenden fehlgeschlagen:', error);
+      });
+      return;
+    }
+    const target = pageRef.current ?? document.documentElement;
+    if (typeof target.requestFullscreen !== 'function') return;
+    void target.requestFullscreen().catch((error) => {
+      console.warn('[Europa-Krone] Vollbild starten fehlgeschlagen:', error);
+    });
   }, []);
 
   useEffect(() => {
@@ -69,6 +99,10 @@ export default function EuropaPage() {
     engine.setPaused(menuOpenRef.current);
 
     const detachKeys = attachKeyboard(input, () => {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+        return;
+      }
       setMenuOpen((open) => !open);
     });
     const detachLook = attachPointerLook(canvas, input);
@@ -95,9 +129,16 @@ export default function EuropaPage() {
     if (menuOpen) input.reset();
   }, [menuOpen, input]);
 
+  const handleStart = useCallback(() => {
+    setStarted(true);
+    setMenuOpen(false);
+  }, []);
+
   return (
     <div
+      ref={pageRef}
       data-testid="europa-page"
+      data-fullscreen={fullscreen ? 'true' : 'false'}
       className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#08101c] text-white select-none"
     >
       <canvas
@@ -107,11 +148,28 @@ export default function EuropaPage() {
         className="absolute inset-0 block h-full w-full touch-none"
       />
 
-      <GameHud snapshot={snapshot} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
+      {!menuOpen && (
+        <GameHud
+          snapshot={snapshot}
+          onOpenMenu={() => setMenuOpen(true)}
+          fullscreen={fullscreen}
+          fullscreenSupported={fullscreenSupported}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      )}
 
       {!menuOpen && touch && <TouchControls input={input} />}
 
-      {menuOpen && <GameMenu touch={touch} onStart={() => setMenuOpen(false)} />}
+      {menuOpen && (
+        <GameMenu
+          mode={started ? 'pause' : 'start'}
+          touch={touch}
+          fullscreen={fullscreen}
+          fullscreenSupported={fullscreenSupported}
+          onToggleFullscreen={toggleFullscreen}
+          onStart={handleStart}
+        />
+      )}
     </div>
   );
 }

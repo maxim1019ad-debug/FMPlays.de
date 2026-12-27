@@ -1,6 +1,6 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V1.9 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.2 bringt KI-Länder und Figuren auf die Karte.",
+  "description": "FMPlays V2.0 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.3 bringt neues HUD, Pausenmenü und Vollbild.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
