@@ -13,4 +13,4 @@ Kurz:
 - `hud/`, `EuropaPage.tsx` – HUD, Menü, Handy-Steuerung (Baustein E).
 - `game/engine.ts` – Gerüst, verbindet alles.
 
-Stand: v0.4.
+Stand: v0.5.

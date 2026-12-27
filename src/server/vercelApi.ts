@@ -394,7 +394,7 @@ export async function handleHealth(
       database,
       websocketAvailable: false,
       transport: 'http',
-      version: 'V2.1',
+      version: 'V2.2',
       rooms: await countActiveRooms(),
     });
   });
@@ -1279,7 +1279,7 @@ export async function handleRoomList(
       })),
       websocketAvailable: false,
       transport: 'http',
-      version: 'V2.1',
+      version: 'V2.2',
     });
   });
 }
@@ -1354,7 +1354,7 @@ export async function handleRoomsRequest(
           })),
           websocketAvailable: false,
           transport: 'http',
-          version: 'V2.1',
+          version: 'V2.2',
         });
         return;
       }

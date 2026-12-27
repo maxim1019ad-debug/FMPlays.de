@@ -2,6 +2,7 @@ import { createRng, type RandomSource } from '../ai/figureLogic.ts';
 import { strategyTendencies, type AiCountryBehaviorProfile } from '../ai/profiles.ts';
 import type { CountryCode, StrategyCountryState } from '../shared/types.ts';
 import type { EuropeGrid } from '../world/grid.ts';
+import { bunkerFor, bunkerProtectionPercent } from './bunkers.ts';
 
 /** Baustein D: reine Spielregeln für den Strategie-Modus (ohne Three.js und DOM). */
 
@@ -41,7 +42,7 @@ export type AdjacencyMap = Record<CountryCode, CountryCode[]>;
 export interface ActionOutcome {
   ok: boolean;
   message: string;
-  kind?: 'move' | 'attack' | 'gather';
+  kind?: 'move' | 'attack' | 'gather' | 'bunker';
   moved?: number;
   conquered?: boolean;
   attackerWins?: boolean;
@@ -53,6 +54,8 @@ export interface CombatResult {
   attackerWins: boolean;
   attackerRemaining: number;
   defenderRemaining: number;
+  /** Nur gesetzt, wenn Bunker-Truppen im Spiel sind. */
+  defenderBunkerRemaining?: number;
 }
 
 export interface LeaderInfo {
@@ -66,7 +69,7 @@ export interface LeaderInfo {
 
 export interface AiDecisionOutcome {
   acted: boolean;
-  kind: 'attack' | 'gather' | 'hesitate' | 'idle';
+  kind: 'attack' | 'gather' | 'bunker' | 'hesitate' | 'idle';
   source?: CountryCode;
   target?: CountryCode;
   send?: number;
@@ -131,6 +134,7 @@ export function createInitialStrategyState(
         difficulty: 'normal',
       } as AiCountryBehaviorProfile, rng),
       controlled: isPlayer,
+      bunkerTroops: 0,
     };
     if (!isPlayer && profile) {
       const span = Math.max(0.2, profile.decisionMaxSec - profile.decisionMinSec);
@@ -161,14 +165,62 @@ export function pushEvent(state: StrategyState, text: string, kind: StrategyEven
 /**
  * Einfache Kampfregel: Mehr Truppen gewinnen, die Verlierer werden aufgerieben,
  * der Sieger behält die Differenz. Bei Gleichstand hält der Verteidiger mit 1 Truppe.
+ * Ohne Bunker-Truppen läuft alles wie bisher.
+ *
+ * Mit Bunker: erst verteidigen die normalen Truppen, dann die Bunker-Truppen.
+ * Jede Bunker-Truppe zählt (1 + protection)-mal, der Angreifer braucht also
+ * deutlich mehr Truppen und verliert mehr; übrige Bunker-Truppen überleben
+ * einen gescheiterten Angriff.
  */
-export function resolveCombat(attackers: number, defenders: number): CombatResult {
+export function resolveCombat(
+  attackers: number,
+  defenders: number,
+  bunkerTroops = 0,
+  protection = 0,
+): CombatResult {
   const a = Math.max(1, Math.floor(attackers));
   const d = Math.max(0, Math.floor(defenders));
-  if (a > d) {
-    return { attackerWins: true, attackerRemaining: Math.max(1, a - d), defenderRemaining: 0 };
+  const b = Math.max(0, Math.floor(bunkerTroops));
+  const p = Math.max(0, Math.min(0.9, protection));
+  if (b <= 0) {
+    if (a > d) {
+      return { attackerWins: true, attackerRemaining: Math.max(1, a - d), defenderRemaining: 0 };
+    }
+    return { attackerWins: false, attackerRemaining: 0, defenderRemaining: Math.max(1, d - a + 1) };
   }
-  return { attackerWins: false, attackerRemaining: 0, defenderRemaining: Math.max(1, d - a + 1) };
+  // Normale Truppen verteidigen zuerst.
+  if (a <= d) {
+    return {
+      attackerWins: false,
+      attackerRemaining: 0,
+      defenderRemaining: Math.max(1, d - a + 1),
+      defenderBunkerRemaining: b,
+    };
+  }
+  const left = a - d;
+  const bunkerStrength = b * (1 + p);
+  if (left > bunkerStrength) {
+    return {
+      attackerWins: true,
+      attackerRemaining: Math.max(1, Math.ceil(left - bunkerStrength)),
+      defenderRemaining: 0,
+      defenderBunkerRemaining: 0,
+    };
+  }
+  // Angreifer bricht am Bunker: er fällt ganz, der Bunker verliert weniger.
+  const bunkerLeft = Math.max(1, Math.ceil(b - left / (1 + p)));
+  return {
+    attackerWins: false,
+    attackerRemaining: 0,
+    defenderRemaining: 0,
+    defenderBunkerRemaining: Math.min(b, bunkerLeft),
+  };
+}
+
+/** Wirksame Verteidigungskraft eines Landes inklusive Bunker (für KI-Anzeige). */
+export function defenseStrength(country: StrategyCountryState): number {
+  const spec = bunkerFor(country.country);
+  return country.troops + (country.bunkerTroops ?? 0) * (1 + spec.protection);
 }
 
 export function ownedCountries(state: StrategyState, owner: CountryCode): CountryCode[] {
@@ -305,8 +357,10 @@ export function orderMove(
   const targetName = countryName(grid, target);
   const defenderName = countryName(grid, defenderOwner);
   src.troops -= count;
-  const combat = resolveCombat(count, dst.troops);
+  const bunkerSpec = bunkerFor(target);
+  const combat = resolveCombat(count, dst.troops, dst.bunkerTroops ?? 0, bunkerSpec.protection);
   const involvesPlayer = attacker === STRATEGY_PLAYER || defenderOwner === STRATEGY_PLAYER;
+  const hadBunkerTroops = (dst.bunkerTroops ?? 0) > 0;
 
   let text: string;
   let kind: StrategyEventKind = attacker === STRATEGY_PLAYER ? 'player' : 'ai';
@@ -314,6 +368,7 @@ export function orderMove(
     dst.owner = attacker;
     dst.controlled = attacker === STRATEGY_PLAYER;
     dst.troops = combat.attackerRemaining;
+    dst.bunkerTroops = 0;
     if (attacker === STRATEGY_PLAYER) {
       text = `${attackerName} erobert ${targetName} (${combat.attackerRemaining} Truppen übrig).`;
     } else if (defenderOwner === STRATEGY_PLAYER) {
@@ -323,12 +378,16 @@ export function orderMove(
     }
   } else {
     dst.troops = combat.defenderRemaining;
+    dst.bunkerTroops = combat.defenderBunkerRemaining ?? 0;
+    const bunkerLeft = dst.bunkerTroops;
+    const defenderLeft = dst.troops + bunkerLeft;
+    const bunkerNote = hadBunkerTroops ? `, ${bunkerLeft} im Bunker` : '';
     if (attacker === STRATEGY_PLAYER) {
-      text = `Angriff auf ${targetName} scheitert (${combat.defenderRemaining} Verteidiger übrig).`;
+      text = `Angriff auf ${targetName} scheitert (${defenderLeft} Verteidiger übrig${bunkerNote}).`;
     } else if (defenderOwner === STRATEGY_PLAYER) {
-      text = `${attackerName} greift dein ${targetName} an und scheitert (${combat.defenderRemaining} übrig).`;
+      text = `${attackerName} greift dein ${targetName} an und scheitert (${defenderLeft} übrig${bunkerNote}).`;
     } else {
-      text = `${attackerName} greift ${targetName} an und scheitert.`;
+      text = `${attackerName} greift ${targetName} an und scheitert${hadBunkerTroops ? ' am Bunker' : ''}.`;
     }
   }
 
@@ -350,6 +409,61 @@ export function orderMove(
     source,
     target,
   };
+}
+
+/**
+ * Truppen in den Bunker eines eigenen Landes stecken (Standard: die Hälfte,
+ * mindestens 1). Bunker-Truppen verteidigen nur und greifen nicht mit an.
+ */
+export function storeInBunker(
+  state: StrategyState,
+  code: CountryCode,
+  amount?: number,
+  grid?: EuropeGrid,
+  byPlayer = true,
+): ActionOutcome {
+  if (state.status !== 'running') return { ok: false, message: 'Die Partie ist beendet.' };
+  const country = state.countries[code];
+  if (!country) return { ok: false, message: 'Unbekanntes Land.' };
+  if (byPlayer && country.owner !== STRATEGY_PLAYER) {
+    return { ok: false, message: 'Dieses Land gehört dir nicht.' };
+  }
+  const troops = Math.max(0, country.troops);
+  if (troops < 1) return { ok: false, message: 'Keine Truppen zum Einbunkern.' };
+  const wanted = amount === undefined ? Math.max(1, Math.floor(troops / 2)) : Math.floor(amount);
+  const count = Math.max(1, Math.min(troops, wanted));
+  country.troops -= count;
+  country.bunkerTroops = (country.bunkerTroops ?? 0) + count;
+  const name = grid ? countryName(grid, code) : code;
+  const text = `${count} Truppen in ${name} in den Bunker gebracht (Schutz ${bunkerProtectionPercent(code)} %).`;
+  if (byPlayer) pushEvent(state, text, 'player');
+  return { ok: true, message: text, kind: 'bunker', moved: count, source: code, target: code };
+}
+
+/** Truppen aus dem Bunker zurück auf normale Verteidigung holen (Standard: alle). */
+export function takeFromBunker(
+  state: StrategyState,
+  code: CountryCode,
+  amount?: number,
+  grid?: EuropeGrid,
+  byPlayer = true,
+): ActionOutcome {
+  if (state.status !== 'running') return { ok: false, message: 'Die Partie ist beendet.' };
+  const country = state.countries[code];
+  if (!country) return { ok: false, message: 'Unbekanntes Land.' };
+  if (byPlayer && country.owner !== STRATEGY_PLAYER) {
+    return { ok: false, message: 'Dieses Land gehört dir nicht.' };
+  }
+  const inBunker = country.bunkerTroops ?? 0;
+  if (inBunker < 1) return { ok: false, message: 'Der Bunker ist leer.' };
+  const wanted = amount === undefined ? inBunker : Math.floor(amount);
+  const count = Math.max(1, Math.min(inBunker, wanted));
+  country.bunkerTroops = inBunker - count;
+  country.troops += count;
+  const name = grid ? countryName(grid, code) : code;
+  const text = `${count} Truppen in ${name} aus dem Bunker geholt.`;
+  if (byPlayer) pushEvent(state, text, 'player');
+  return { ok: true, message: text, kind: 'bunker', moved: count, source: code, target: code };
 }
 
 /** Truppen aus eigenen Nachbarländern in einem eigenen Land sammeln. */
@@ -406,6 +520,22 @@ export function runAiDecision(
   const hesitation = Math.min(0.85, profile.pauseChance * (1.15 - tendencies.attack * 0.65));
   if (rng() < hesitation) return { acted: false, kind: 'hesitate' };
 
+  // Vorsichtige Profile stecken Truppen in Bunker, aggressive lassen sie draußen.
+  if (tendencies.defend >= 0.5) {
+    const borderCountries = owned.filter((code) => {
+      const src = state.countries[code];
+      if (!src || src.troops < 2) return false;
+      return (adjacency[code] ?? []).some((neighbor) => state.countries[neighbor]?.owner !== owner);
+    });
+    if (borderCountries.length > 0 && rng() < tendencies.defend * 0.5) {
+      const pick = borderCountries[Math.floor(rng() * borderCountries.length)] ?? borderCountries[0]!;
+      const outcome = storeInBunker(state, pick, undefined, grid, false);
+      if (outcome.ok) {
+        return { acted: true, kind: 'bunker', source: pick, target: pick, send: outcome.moved };
+      }
+    }
+  }
+
   interface Candidate {
     source: CountryCode;
     target: CountryCode;
@@ -425,10 +555,10 @@ export function runAiDecision(
       const push = rng() < tendencies.attack * 0.16;
       const wanted = Math.round(src.troops * (0.45 + tendencies.attack * 0.35));
       const send = push ? maxSend : Math.max(1, Math.min(maxSend, wanted));
-      const needed = dst.troops * (1 + tendencies.defend * 0.7);
-      const bold = push && send > dst.troops;
+      const needed = defenseStrength(dst) * (1 + tendencies.defend * 0.7);
+      const bold = push && send > defenseStrength(dst);
       if (!bold && send <= needed) continue;
-      candidates.push({ source, target, send, margin: send - dst.troops, push });
+      candidates.push({ source, target, send, margin: send - defenseStrength(dst), push });
     }
   }
 
