@@ -409,6 +409,7 @@ export class SubwayRunnerEngine {
   private lastTimeMs = 0;
   private resizeObserver: ResizeObserver;
 
+  private touchStartId: number | null = null;
   private touchStartX: number | null = null;
   private touchStartY: number | null = null;
   private lastTapTimeMs = 0;
@@ -630,7 +631,11 @@ export class SubwayRunnerEngine {
     this.renderer.domElement.addEventListener('touchend', this.handleTouchEnd, {
       passive: true,
     });
+    this.renderer.domElement.addEventListener('touchcancel', this.handleTouchCancel, {
+      passive: true,
+    });
     this.renderer.domElement.addEventListener('dblclick', this.handleDoubleClick);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.rebuildActiveMapEnvironment();
 
@@ -1913,25 +1918,60 @@ export class SubwayRunnerEngine {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private handleWindowBlur = (): void => {
+  private resetTouch(): void {
+    this.touchStartId = null;
     this.touchStartX = null;
     this.touchStartY = null;
+  }
+
+  private handleWindowBlur = (): void => {
+    this.resetTouch();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (!document.hidden) return;
+    this.resetTouch();
+    if (this.phase === 'playing') {
+      this.pauseRun();
+    }
   };
 
   private handleTouchStart = (e: TouchEvent): void => {
-    if (e.touches.length === 0) return;
-    this.touchStartX = e.touches[0].clientX;
-    this.touchStartY = e.touches[0].clientY;
+    // Nur der erste Finger steuert die Wisch-Geste; weitere Finger werden ignoriert,
+    // damit ein zweiter Daumen die laufende Geste nicht überschreibt.
+    if (this.touchStartId !== null) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    this.touchStartId = touch.identifier;
+    this.touchStartX = touch.clientX;
+    this.touchStartY = touch.clientY;
+  };
+
+  private handleTouchCancel = (e: TouchEvent): void => {
+    if (this.touchStartId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.touchStartId) {
+        this.resetTouch();
+        return;
+      }
+    }
   };
 
   private handleTouchEnd = (e: TouchEvent): void => {
-    if (this.touchStartX === null || this.touchStartY === null || e.changedTouches.length === 0) {
+    if (this.touchStartId === null || this.touchStartX === null || this.touchStartY === null) {
       return;
     }
-    const dx = e.changedTouches[0].clientX - this.touchStartX;
-    const dy = e.changedTouches[0].clientY - this.touchStartY;
-    this.touchStartX = null;
-    this.touchStartY = null;
+    let ended: Touch | null = null;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.touchStartId) {
+        ended = e.changedTouches[i];
+        break;
+      }
+    }
+    if (!ended) return;
+    const dx = ended.clientX - this.touchStartX;
+    const dy = ended.clientY - this.touchStartY;
+    this.resetTouch();
 
     if (this.phase !== 'playing') return;
     const threshold = Math.round(36 / this.swipeSensitivity);
@@ -3317,7 +3357,9 @@ export class SubwayRunnerEngine {
     window.removeEventListener('blur', this.handleWindowBlur);
     this.renderer.domElement.removeEventListener('touchstart', this.handleTouchStart);
     this.renderer.domElement.removeEventListener('touchend', this.handleTouchEnd);
+    this.renderer.domElement.removeEventListener('touchcancel', this.handleTouchCancel);
     this.renderer.domElement.removeEventListener('dblclick', this.handleDoubleClick);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.sound.dispose();
     this.envRT?.dispose();

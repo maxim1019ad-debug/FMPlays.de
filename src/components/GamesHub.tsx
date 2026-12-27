@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { InstallBanner } from './InstallBanner';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
-import { CHANGELOG_V14, MAIN_GAME, getRankTier } from '../data/catalog';
+import { CHANGELOG_V15, MAIN_GAME, getRankTier } from '../data/catalog';
 import { getSilvesterStatus } from '../data/silvester';
 import type { RoomSnapshot } from '../utils/multiplayerProtocol';
 import { PORTAL_VERSION, formatDurationMs, matchesGameSearch } from '../utils/portalLogic';
@@ -411,7 +411,7 @@ export function GamesHub({
         </div>
       </section>
 
-      {/* Main Content Grid: Active Games (Subway Surfers) + Compact Changelog V1.4 */}
+      {/* Main Content Grid: Active Games (Subway Surfers) + Compact Changelog V1.5 */}
       <section className="grid gap-6 lg:grid-cols-12" aria-label="Aktive Spiele & Update Heute">
         {/* Left: Active Game Catalog */}
         <div className="lg:col-span-7 space-y-4">
@@ -522,30 +522,30 @@ export function GamesHub({
           )}
         </div>
 
-        {/* Right: Compact UPDATE HEUTE / Changelog V1.4 */}
+        {/* Right: Compact UPDATE HEUTE / Changelog V1.5 */}
         <aside className="lg:col-span-5 space-y-4">
           <div
-            data-testid="changelog-v14-card"
+            data-testid="changelog-v15-card"
             className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-sky-400/15 pb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-cyan-300" />
                 <h2 className="font-display text-base font-extrabold text-white">
-                  {CHANGELOG_V14.dateLabel} · Changelog {CHANGELOG_V14.version}
+                  {CHANGELOG_V15.dateLabel} · Changelog {CHANGELOG_V15.version}
                 </h2>
               </div>
               <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-                {CHANGELOG_V14.version}
+                {CHANGELOG_V15.version}
               </span>
             </div>
 
             <p className="text-xs font-extrabold text-sky-300 uppercase">
-              {CHANGELOG_V14.title}
+              {CHANGELOG_V15.title}
             </p>
 
             <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-              {CHANGELOG_V14.items.map((item) => (
+              {CHANGELOG_V15.items.map((item) => (
                 <li
                   key={item}
                   className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2"
@@ -556,7 +556,7 @@ export function GamesHub({
             </ul>
 
             <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3 text-xs text-slate-300">
-              <strong className="text-white">Ausblick:</strong> In den nächsten V1.4-Etappen folgen{' '}
+              <strong className="text-white">Ausblick:</strong> In den nächsten V1.5-Etappen folgen{' '}
               <span className="font-bold text-fuchsia-300">weitere Subway-Inhalte &amp; Web-GTA-Updates</span>.
             </div>
           </div>

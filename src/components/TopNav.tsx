@@ -228,7 +228,7 @@ export function TopNav({
             onClick={onToggleLowSpec}
             data-testid="topnav-lowspec-toggle"
             aria-pressed={lowSpecMode}
-            title="Low-Spec-Modus: erzwungt Low-Grafik, schaltet Schnee, Feuerwerk & Partikel ab"
+            title="Low-Spec-Modus: erzwingt Low-Grafik, schaltet Schnee, Feuerwerk & Partikel ab"
             className={`hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
               lowSpecMode
                 ? 'border-amber-300 bg-amber-400 text-[#08101c]'
@@ -313,7 +313,7 @@ export function TopNav({
       <nav
         aria-label="Mobile Navigation"
         role="tablist"
-        className="flex lg:hidden border-t border-sky-400/15 bg-[#08101c] px-1 overflow-x-auto"
+        className="nav-mobil flex lg:hidden border-t border-sky-400/15 bg-[#08101c] px-1 overflow-x-auto"
       >
         {navItems.map((item) => {
           const isActive = activeTab === item.id;
@@ -330,7 +330,7 @@ export function TopNav({
                   onSelectTab(item.id);
                 }
               }}
-              className={`flex-1 px-2 py-2.5 text-center text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`flex-1 px-1.5 py-2.5 text-center text-[10px] sm:px-2 sm:text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 isActive
                   ? 'border-sky-300 text-white'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -343,7 +343,7 @@ export function TopNav({
         <a
           href="/downloads"
           data-testid="nav-download-mobil"
-          className="flex-1 px-2 py-2.5 text-center text-[11px] font-bold text-slate-300 no-underline transition-colors hover:text-white whitespace-nowrap shrink-0 border-b-2 border-transparent"
+          className="flex-1 px-1.5 py-2.5 text-center text-[10px] sm:px-2 sm:text-[11px] font-bold text-slate-300 no-underline transition-colors hover:text-white whitespace-nowrap shrink-0 border-b-2 border-transparent"
         >
           Download
         </a>

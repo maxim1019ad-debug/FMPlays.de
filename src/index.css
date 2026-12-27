@@ -45,6 +45,15 @@
   text-wrap: balance;
 }
 
+.nav-mobil {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.nav-mobil::-webkit-scrollbar {
+  display: none;
+}
+
 .gta-mobile-menu-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(56, 189, 248, 0.4) transparent;

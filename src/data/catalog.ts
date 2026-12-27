@@ -79,15 +79,27 @@ export const CHANGELOG_V14: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V15: ChangelogEntry = {
+  version: 'V1.5',
+  dateLabel: 'Update Heute',
+  title: 'Handy-Feinschliff & Stabilität für Subway Surfers',
+  items: [
+    'Handy-Navigation ab 360 px aufgeräumt: kein sichtbarer Scrollbalken mehr, Tabs bleiben erreichbar',
+    'Subway Surfers: Mehrfinger-Wischen und Touch-Abbruch stabil, automatische Pause beim Tab-Wechsel, mobiler Board-Hinweis „Doppeltipp“',
+    'Einstellungen: Steuerungsempfindlichkeit schon ab 0,5x wie im FM-Menü, kleinere Text- und Tippfehler behoben',
+    'Alle V1.4-Features bleiben erhalten: stabiler HTTP-Multiplayer, Silvester-Event, Adventskalender, Map-Builder, Profile, Login & Admin',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'subway-surfers-fm',
-  title: 'Subway Surfers: FM Winter V1.4',
-  statusLabel: 'V1.4',
+  title: 'Subway Surfers: FM Winter V1.5',
+  statusLabel: 'V1.5',
   genre: 'Endless Runner & Mega-Multiplayer',
   studio: 'FMPlays',
   thumbnail: subwayCoverThumb,
   description:
-    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.4: stabiler HTTP-Multiplayer.',
+    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.5: Handy-Feinschliff, stabiler HTTP-Multiplayer.',
   roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
   highlights: [
     '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',

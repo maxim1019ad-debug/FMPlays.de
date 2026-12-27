@@ -4,7 +4,7 @@
 // /europa und /webgta werden nicht vorab geladen. Wenn ein Spiel einmal
 // geöffnet wurde, kommt seine Startseite bei wackligem Netz aus dem Cache.
 // Fremde Seiten und API-Aufrufe werden nie gecacht.
-const CACHE = 'fmplays-app-v1';
+const CACHE = 'fmplays-app-v2';
 const PORTAL_START = ['/', '/index.html'];
 const SPIEL_START = ['/europa', '/europa/', '/europa.html', '/webgta', '/webgta/', '/web-gta.html'];
 const ICONS = [

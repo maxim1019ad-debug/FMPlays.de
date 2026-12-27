@@ -1,5 +1,12 @@
 # Changelog – FMPlays / Europa-Krone
 
+## FMPlays V1.5 – Sonntags-Update für Subway Surfers: FM Winter
+- **Version:** Portal und Spiel heißen jetzt V1.5 (Startseite, Top-Leiste, Lobby, FM-Menü, Shop, Adventskalender, Admin, Server/API, Titel und Metadaten); `package.json`/`package-lock.json` um +0,1 auf `9.1.0`.
+- **Runner-Fixes:** Wisch-Geste am Handy merkt sich den ersten Finger (ein zweiter Daumen unterbricht sie nicht mehr), `touchcancel` bricht sauber ab, Tab-Wechsel pausiert das Spiel automatisch.
+- **Handy-Feinschliff:** Mobile Tab-Leiste auf der Startseite ohne sichtbaren Scrollbalken und etwas kompakter (ab 360 px nutzbar), Board-Knopf zeigt am Handy „Doppeltipp“ statt „[Leertaste]“.
+- **Einstellungen:** Steuerungsempfindlichkeit schon ab 0,5x einstellbar (wie im FM-Menü), Tooltip-Tippfehler beim Low-Spec-Schalter behoben.
+- **Cache:** Service Worker des Portals auf `fmplays-app-v2`, damit das neue Build sauber offline kommt.
+
 ## Europa-Krone v9.0 – Spielgefühl repariert
 - **Spawnen:** Neues Spawn-Fenster `#ek-spawn` mit Einheiten-Karten, Menge als großer Zahl, `−`/`+`/„Alle“ und großem Knopf „Aufstellen: N Art“; erreichbar über HUD-Knopf „Truppen“, Stadtpanel und Menü. Kosten und Dauer werden gezeigt.
 - **Figur:** Modell schaut immer in Laufrichtung (`halter.rotation.y = 0`, Blick folgt der Bewegung, auch beim Drehen/Zurücklaufen); Armhaltung des Menschenmodells korrigiert.

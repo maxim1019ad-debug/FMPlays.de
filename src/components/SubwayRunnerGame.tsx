@@ -1246,7 +1246,11 @@ export function SubwayRunnerGame({
                       >
                         <Shield className="h-3.5 w-3.5 text-purple-300" />
                         <span>
-                          {activeBoard.name} ({hud.hoverboardsOwned}) · [{formatKeyCodeLabel(gameSettings.keybindings.hoverboard)}]
+                          {activeBoard.name} ({hud.hoverboardsOwned}) ·{' '}
+                          <span className="hidden sm:inline">
+                            [{formatKeyCodeLabel(gameSettings.keybindings.hoverboard)}]
+                          </span>
+                          <span className="sm:hidden">Doppeltipp</span>
                         </span>
                       </button>
                     )
@@ -1504,7 +1508,7 @@ export function SubwayRunnerGame({
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-white">
-                    Subway Surfers V1.4 · FM Menü
+                    Subway Surfers V1.5 · FM Menü
                   </h2>
                   <p className="text-xs text-slate-400">
                     Grafik-Upgrade, Low-Spec, Training-Sandbox, Tasten, Maps &amp; Modi

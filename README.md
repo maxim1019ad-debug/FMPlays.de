@@ -72,7 +72,7 @@ Voraussetzungen: Node.js (Version aus der Umgebung), npm. Für die E2E-Tests sie
 
 - Vercel Hobby: nur **eine** Serverless Function (`api/index.ts`), keine zusätzlichen Functions
   oder WebSockets in Produktion.
-- Bestehende Features (Login, Neon-DB, Profile, Admin, V1.4, Web GTA) nicht kaputt machen.
+- Bestehende Features (Login, Neon-DB, Profile, Admin, V1.5, Web GTA) nicht kaputt machen.
 - Web GTA hat keinen eigenen Server; Spielstand und Einstellungen liegen im LocalStorage
   (`nebelhafen.save.v1`, `webgta.settings.v1`; der alte Wetter-Schlüssel `webgta.weather.v1` wird
   beim Laden einmalig übernommen und entfernt).
