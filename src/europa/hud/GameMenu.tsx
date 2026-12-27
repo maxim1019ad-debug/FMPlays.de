@@ -1,4 +1,4 @@
-import { ArrowLeft, Crown, Gamepad2, Maximize, Minimize, Play } from 'lucide-react';
+import { ArrowLeft, Crown, Gamepad2, Maximize, Minimize, Play, Users } from 'lucide-react';
 import { EUROPA_TITLE, EUROPA_VERSION } from '../shared/constants.ts';
 import { PORTAL_VERSION } from '../../utils/portalLogic.ts';
 
@@ -11,6 +11,7 @@ interface GameMenuProps {
   fullscreenSupported: boolean;
   onToggleFullscreen: () => void;
   onStart: () => void;
+  onOpenMultiplayer: () => void;
 }
 
 const ACTION_BUTTON =
@@ -23,6 +24,7 @@ export function GameMenu({
   fullscreenSupported,
   onToggleFullscreen,
   onStart,
+  onOpenMultiplayer,
 }: GameMenuProps) {
   const isPause = mode === 'pause';
 
@@ -132,6 +134,15 @@ export function GameMenu({
             <Play className="h-4 w-4" />
             {isPause ? 'Weiter' : 'Loslaufen'}
           </button>
+          <button
+            type="button"
+            onClick={onOpenMultiplayer}
+            data-testid="europa-multiplayer-btn"
+            className={`${ACTION_BUTTON} border border-sky-400/25 bg-[#08101c] text-xs text-slate-200 hover:text-white`}
+          >
+            <Users className="h-4 w-4" />
+            Mehrspieler (Raumcode)
+          </button>
           {fullscreenSupported && (
             <button
               type="button"
@@ -157,11 +168,13 @@ export function GameMenu({
           <div className="mt-3 space-y-1 rounded-xl border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-50/90 sm:mt-4 sm:py-2.5">
             <p>
               <span className="font-extrabold text-amber-200">Schon da:</span> Karte von Europa mit
-              36 Ländern und Städten (neu: Island), dein Avatar mit Rennen, Springen und Kollision,
-              KI-Figuren und der Strategie-Modus mit Truppen, Bunkern und Ziel.
+              36 Ländern und Städten (Island), dein Avatar mit Rennen, Springen und Kollision,
+              KI-Figuren, der Strategie-Modus mit Truppen, Bunkern und Ziel und Multiplayer mit
+              Raumcode (bis zu 4 Spieler).
             </p>
             <p>
-              <span className="font-extrabold text-amber-200">Nächstes Ziel:</span> Multiplayer.
+              <span className="font-extrabold text-amber-200">Nächstes Ziel:</span> Mehr Feinschliff
+              an der Welt.
             </p>
           </div>
         )}

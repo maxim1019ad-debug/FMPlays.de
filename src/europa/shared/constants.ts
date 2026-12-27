@@ -1,6 +1,6 @@
 /** Sichtbarer Name und Version des Spiels Europa-Krone. */
 export const EUROPA_TITLE = 'Europa-Krone';
-export const EUROPA_VERSION = 'v0.7';
+export const EUROPA_VERSION = 'v0.8';
 
 /** Raster der Europakarte: 1 Spalte = 1 Längengrad, 1 Zeile = 1 Breitengrad (inkl. Island im Westen). */
 export const GRID_COLS = 70;

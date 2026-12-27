@@ -207,16 +207,32 @@ export const CHANGELOG_V24: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V25: ChangelogEntry = {
+  version: 'V2.5',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.8: Multiplayer mit Raumcode',
+  items: [
+    'Europa-Krone (v0.8): Mehrspieler für bis zu 4 Spieler mit 4-stelligem Raumcode erstellen und beitreten',
+    'Spieler sehen sich in der Lauf-Sicht als Figuren mit Namen und wechselnder Avatar-Farbe',
+    'Position und Blickrichtung werden über Supabase Realtime abgeglichen',
+    'Eroberte Länder und Bunker bleiben beim Besitzer und sind für alle im Raum in der Spielerliste sichtbar',
+    'Verbindungsabbruch: Figur verschwindet, der Raum bleibt für die anderen nutzbar',
+    'Ohne Internet oder ohne Supabase-Tabellen läuft der Einzelspieler normal weiter, mit klarem Hinweis',
+    'Handyfreundliche Mehrspieler-Oberfläche ab 360 px Breite',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.8',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.4',
-  statusLabel: 'V2.4',
+  title: 'FMPlays Portal V2.5',
+  statusLabel: 'V2.5',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.7 bringt flacheres Gelände, dicke Grenzen, durchlaufbare Bäume und Island.',
-  roadmapTarget: 'Europa-Krone: Multiplayer',
-  highlights: ['Europa-Krone v0.7', 'Neue Lauf-Welt', 'Island'],
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.8 bringt Multiplayer mit Raumcode, Figuren mit Namen und Besitz-Anzeige.',
+  roadmapTarget: 'Europa-Krone: weitere Feinarbeit',
+  highlights: ['Europa-Krone v0.8', 'Multiplayer', 'Raumcode'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

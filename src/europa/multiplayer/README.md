@@ -1,9 +1,13 @@
-# Baustein F: Multiplayer über Supabase (noch leer)
+# Baustein F: Multiplayer (v0.8)
 
-Gehört zu Europa-Krone, siehe `docs/europa-plan.md`, Abschnitt „Baustein F“.
+Mehrspieler für Europa-Krone, komplett clientseitig über Supabase Realtime:
 
-Aufgabe: Räume über Supabase, Spielerstände regelmäßig abgleichen, fremde Spieler als Avatare anzeigen. Wegen Vercel Hobby keine eigenen WebSockets und keine zusätzlichen Serverless Functions. Schlüssel nur über `VITE_SUPABASE_*`.
+- `roomLogic.ts`: reine Raumlogik (Code, Plätze, Host, Aufräumen).
+- `roomService.ts`: Supabase Realtime (Presence, Broadcast `pos`/`claims`) und Tabellen `europa_rooms`/`europa_players`.
+- `supabaseClient.ts`: Zugang, Fehlererkennung und komplettes Setup-SQL.
+- `mpSync.ts`: reine Hilfsfunktionen für Positionen, Besitz/Bunker und Rückfallmeldungen.
+- `multiplayerModule.ts` + `remoteFigures.ts`: fremde Spieler als Figuren mit Namen in der Lauf-Sicht.
+- `MultiplayerPanel.tsx` + `MultiplayerStatus.tsx`: Raum erstellen/beitreten, Mitgliederliste mit Ländern/Bunkern, Status im Spiel.
 
-Gemeinsame Types: `GameMode` (`multiplayer`), `PlayerState`, `EuropaModule` aus `../shared/types.ts`.
-
-Nur Dateien in diesem Ordner anlegen und ändern.
+Ohne Supabase-Tabellen läuft der Raum live weiter (mit Hinweis) und der Einzelspieler bleibt spielbar.
+SQL für Max: `docs/europa-multiplayer-sql.md`.
