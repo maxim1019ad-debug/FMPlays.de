@@ -1,11 +1,10 @@
 # CHAT-HANDOFF – FMPlays
 
-## Runde: Neustart V1.7 (27.12.2026)
+## Runde: Europa-Krone v0.1 / Portal V1.8 (27.12.2026)
 
-- **Ziel:** Alle Spiele komplett löschen, Startseite/Portal behalten, Spieleliste leer zeigen („Neue Spiele kommen bald“), Version V1.6 → V1.7, direkt auf main.
-- **Backup:** Git-Tag `vor-neustart-27-12-2026` und Branch `backup-vor-neustart-27-12-2026` (auf origin), Stand Commit `1b82a6e` (V1.6).
-- **Gelöscht:** `src/europa`, `src/webgta`, `src/game`, `src/assets`, `src/downloads`, Spiele-Komponenten (SubwayLobby, SubwayRunnerGame, SkinsLocker, SilvesterHub, AdventCalendarModal, MapBuilder, FriendsModal, MultiplayerModal), `europa.html`, `web-gta.html`, `downloads.html`, `subway-download.html`, alle `.glb`/`.bundle` im Root, `public/assets`, `public/downloads`, `public/images`, `public/models`, `sw-europa.js`, `manifest-europa.webmanifest`, `src/server/europaKi.ts`, `src/server/webgtaTurn.ts`, `supabase/`, `desktop/`, `scripts/`, `e2e/`, `docs/`, alte tsconfig/vite-Download-Configs, `vitest.config.ts`.
-- **Behalten / angepasst:** Startseite (`App.tsx`, `GamesHub.tsx` neu auf leere Spieleliste), `TopNav` (Menü nur noch Spiele/Einstellungen/Admin), Login (`AuthModal`), `PortalSettings`, `AdminDashboardModal`, PWA + Service Worker (`sw-fmplays.js`, Cache `fmplays-app-v4`), Backend (`server.ts`, `src/server/*`, Konto-/Profil-API) unverändert bis auf entfernte Spiel-Routen (`/api/ki`, TURN, `/webgta`, `/europa`, `/downloads`).
-- **Version:** V1.7 in `src/utils/portalLogic.ts`, `catalog.ts`, `AdminDashboardModal`, `index.html`, `metadata.json`, `server.ts`, `vercelApi.ts`, `package.json`/`package-lock.json` `9.3.0`.
+- **Ziel:** Europa-Krone neu von null bauen, zuerst Plan (`docs/europa-plan.md`) und lauffähiges Grundgerüst v0.1 auf `/europa`, Portal-Version V1.7 → V1.8, Eintrag in der Spieleliste.
+- **Neu:** `src/europa/` mit `shared/` (Types, Werte), `world/` (Raster, Länder, Städte, Gelände, Himmel, Beschriftung), `player/` (Bewegung, Kamera, Avatar), `controls/` (Tastatur, Maus/Touch-Ziehen, Eingabe-Zustand), `hud/` (HUD, Menü, Joystick), `game/engine.ts`, `EuropaPage.tsx`. Leere Baustein-Ordner `ai/`, `strategy/`, `multiplayer/` mit README.
+- **Geändert:** `src/main.tsx` (Pfad `/europa` lädt die Spielseite nach), `src/data/games.ts` (Eintrag Europa-Krone v0.1, Feld `version`), `src/components/GamesHub.tsx` (Spieleliste mit Karte), `src/data/catalog.ts` (`CHANGELOG_V18`, `MAIN_GAME` V1.8), `src/utils/portalLogic.ts` (`PORTAL_VERSION` V1.8), `src/App.tsx` (Fußzeile), `index.html`, `metadata.json`, `package.json`/`package-lock.json` 9.4.0, `server.ts` und `src/server/vercelApi.ts` (Versionsstrings), `public/sw-fmplays.js` (Cache v5), Tests in `src/data/games.test.ts`, `src/utils/portalLogic.test.ts`, neue Tests unter `src/europa/**`.
 - **Befehle:** `npx tsc --noEmit`, `npm test`, `npm run build`.
-- **Offen:** Keine rechtlichen Seiten (Impressum/Datenschutz) im Projekt vorhanden; Multiplayer-/Shop-/Advent-Reste im Backend und in `portalLogic.ts`/`catalog.ts`/`maps.ts` sind noch da (werden vom Portal nicht mehr angezeigt).
+- **Nächster Schritt:** Baustein C (KI-Länder und Figuren) in `src/europa/ai/`, danach Welt-Feinschliff, Spieler/Kamera, HUD/Handy, Strategie, Multiplayer. Jeder Chat erhöht die Spielversion um +0,1 und das Portal um +0,1.
+- **Offen:** Keine Markennamen im sichtbaren Text. Alte Multiplayer-/Shop-Reste im Backend sind noch da, werden vom Portal aber nicht angezeigt.

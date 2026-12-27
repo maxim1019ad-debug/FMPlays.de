@@ -1,0 +1,111 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { attachKeyboard } from './controls/keyboard.ts';
+import { attachPointerLook } from './controls/pointerLook.ts';
+import { InputState } from './controls/inputState.ts';
+import { createEuropaEngine, type EuropaEngine } from './game/engine.ts';
+import { GameHud } from './hud/GameHud.tsx';
+import { GameMenu } from './hud/GameMenu.tsx';
+import { TouchControls } from './hud/TouchControls.tsx';
+import { EUROPA_TITLE, EUROPA_VERSION } from './shared/constants.ts';
+import type { EuropaGameSnapshot } from './shared/types.ts';
+
+const FALLBACK_SNAPSHOT: EuropaGameSnapshot = {
+  version: EUROPA_VERSION,
+  mode: 'walk',
+  player: { x: 0, y: 0, z: 0, yaw: 0, moving: false },
+  camera: { yaw: 0, pitch: 0, distance: 0 },
+  region: { countryName: 'Deutschland', cityName: 'Magdeburg', nearCityName: null },
+};
+
+function detectTouch(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return coarse || (navigator.maxTouchPoints ?? 0) > 0;
+}
+
+/** Spielseite /europa: Canvas, Engine, HUD, Menü und Touch-Steuerung. */
+export default function EuropaPage() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<EuropaEngine | null>(null);
+  const input = useMemo(() => new InputState(), []);
+  const [snapshot, setSnapshot] = useState<EuropaGameSnapshot>(FALLBACK_SNAPSHOT);
+  const [menuOpen, setMenuOpen] = useState(true);
+  const menuOpenRef = useRef(true);
+  const [touch, setTouch] = useState<boolean>(() => detectTouch());
+
+  useEffect(() => {
+    document.title = `${EUROPA_TITLE} ${EUROPA_VERSION} – FMPlays`;
+  }, []);
+
+  useEffect(() => {
+    const detect = () => setTouch(detectTouch());
+    const query = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+    query?.addEventListener?.('change', detect);
+    window.addEventListener('touchstart', detect, { once: true, passive: true });
+    return () => {
+      query?.removeEventListener?.('change', detect);
+      window.removeEventListener('touchstart', detect);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let engine: EuropaEngine | null = null;
+    try {
+      engine = createEuropaEngine({ canvas, input, onSnapshot: setSnapshot });
+    } catch (error) {
+      console.error('[Europa-Krone] 3D-Start fehlgeschlagen:', error);
+      return;
+    }
+    engineRef.current = engine;
+    engine.setPaused(menuOpenRef.current);
+
+    const detachKeys = attachKeyboard(input, () => {
+      setMenuOpen((open) => !open);
+    });
+    const detachLook = attachPointerLook(canvas, input);
+    const handleVisibility = () => {
+      if (document.hidden) {
+        input.reset();
+        setMenuOpen(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      detachLook();
+      detachKeys();
+      engine?.dispose();
+      engineRef.current = null;
+    };
+  }, [input]);
+
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+    engineRef.current?.setPaused(menuOpen);
+    if (menuOpen) input.reset();
+  }, [menuOpen, input]);
+
+  return (
+    <div
+      data-testid="europa-page"
+      className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#08101c] text-white select-none"
+    >
+      <canvas
+        ref={canvasRef}
+        data-testid="europa-canvas"
+        aria-label="3D-Weltkarte von Europa"
+        className="absolute inset-0 block h-full w-full touch-none"
+      />
+
+      <GameHud snapshot={snapshot} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
+
+      {!menuOpen && touch && <TouchControls input={input} />}
+
+      {menuOpen && <GameMenu touch={touch} onStart={() => setMenuOpen(false)} />}
+    </div>
+  );
+}

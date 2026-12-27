@@ -1,6 +1,7 @@
-import { Gamepad2, Settings, Sparkles, Snowflake } from 'lucide-react';
+import { Crown, Gamepad2, Play, Settings, Sparkles, Snowflake } from 'lucide-react';
 import { InstallBanner } from './InstallBanner';
-import { CHANGELOG_V17, getRankTier } from '../data/catalog';
+import { CHANGELOG_V18, getRankTier } from '../data/catalog';
+import { PORTAL_GAMES } from '../data/games';
 import { PORTAL_VERSION } from '../utils/portalLogic';
 
 interface GamesHubProps {
@@ -22,6 +23,13 @@ export function GamesHub({
 }: GamesHubProps) {
   const rankTier = getRankTier(rankPoints);
   const query = searchQuery.trim();
+  const normalizedQuery = query.toLocaleLowerCase('de-DE');
+  const visibleGames = PORTAL_GAMES.filter((game) => game.art === 'game').filter(
+    (game) =>
+      !normalizedQuery ||
+      game.name.toLocaleLowerCase('de-DE').includes(normalizedQuery) ||
+      game.tagline.toLocaleLowerCase('de-DE').includes(normalizedQuery),
+  );
 
   return (
     <main className="relative z-20 mx-auto w-full min-w-0 max-w-[1440px] space-y-7 px-4 py-6 sm:px-6 sm:py-8">
@@ -33,17 +41,68 @@ export function GamesHub({
         Alle Spiele
       </p>
 
-      {/* Leere Spieleliste – Neustart */}
-      <section
-        aria-label="Spieleliste"
-        data-testid="spiele-leer"
-        className="rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-8 text-center shadow-xl sm:p-12"
-      >
-        <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-sky-300/50 bg-gradient-to-br from-sky-400 to-cyan-200 text-[#08101c]">
-          <Gamepad2 className="h-7 w-7" />
-        </span>
-        {query ? (
-          <>
+      {/* Spieleliste */}
+      <section aria-label="Spieleliste" data-testid="spiele-liste">
+        {visibleGames.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {visibleGames.map((game) => (
+              <article
+                key={game.id}
+                data-testid={`spiel-karte-${game.id}`}
+                className="flex min-w-0 flex-col gap-4 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 shadow-xl sm:p-6"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-200/60 bg-gradient-to-br from-amber-300 to-yellow-500 text-[#08101c] shadow-lg">
+                    <Crown className="h-6 w-6" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                        {game.name}
+                      </h2>
+                      <span
+                        data-testid={`spiel-version-${game.id}`}
+                        className="rounded-md border border-sky-300/40 bg-sky-400/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-sky-200"
+                      >
+                        Version {game.version}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-sky-300/90">
+                      Browserspiel · 3D-Weltkarte
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-sm leading-relaxed text-slate-300">{game.tagline}</p>
+
+                <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <a
+                    href={game.playPath}
+                    data-testid={`spiel-spielen-${game.id}`}
+                    className="inline-flex items-center gap-2 rounded-xl bg-sky-400 px-4 py-2.5 text-xs font-extrabold text-[#08101c] transition-colors hover:bg-sky-300"
+                  >
+                    <Play className="h-4 w-4" />
+                    Spielen
+                  </a>
+                  <span className="text-[11px] text-slate-400">Gratis im Browser, auch am Handy</span>
+                </div>
+              </article>
+            ))}
+
+            <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-400/25 bg-[#0b1628]/60 p-6 text-center">
+              <Sparkles className="h-5 w-5 text-cyan-300" />
+              <p className="font-display text-sm font-extrabold text-white">Neue Spiele kommen bald</p>
+              <p className="max-w-xs text-xs leading-relaxed text-slate-400">
+                Europa-Krone wächst Stück für Stück: KI-Länder, Strategie-Modus und Multiplayer sind
+                geplant.
+              </p>
+            </div>
+          </div>
+        ) : query ? (
+          <div className="rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-8 text-center shadow-xl sm:p-12">
+            <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-sky-300/50 bg-gradient-to-br from-sky-400 to-cyan-200 text-[#08101c]">
+              <Gamepad2 className="h-7 w-7" />
+            </span>
             <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">
               Kein Spiel für „{query}“ gefunden
             </h2>
@@ -54,9 +113,15 @@ export function GamesHub({
             >
               Suche zurücksetzen
             </button>
-          </>
+          </div>
         ) : (
-          <>
+          <div
+            data-testid="spiele-leer"
+            className="rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-8 text-center shadow-xl sm:p-12"
+          >
+            <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-sky-300/50 bg-gradient-to-br from-sky-400 to-cyan-200 text-[#08101c]">
+              <Gamepad2 className="h-7 w-7" />
+            </span>
             <h2 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               Neue Spiele kommen bald
             </h2>
@@ -64,7 +129,7 @@ export function GamesHub({
               FMPlays startet neu. Die alten Spiele sind entfernt. Sobald das erste neue Spiel
               fertig ist, findest du es hier.
             </p>
-          </>
+          </div>
         )}
       </section>
 
@@ -92,8 +157,8 @@ export function GamesHub({
             {streamerMode ? 'Streamer' : playerName || 'Spieler'}
           </h1>
           <p className="text-sm leading-relaxed text-slate-300">
-            Die Startseite bleibt. Alle alten Spiele und Downloads sind weg. Konto, Einstellungen
-            und Admin-Bereich funktionieren weiter.
+            Europa-Krone ist da: Das erste neue Spiel läuft im Browser. Konto, Einstellungen und
+            Admin-Bereich funktionieren weiter.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -113,23 +178,23 @@ export function GamesHub({
       {/* Changelog */}
       <section aria-label="Changelog">
         <div
-          data-testid="changelog-v17-card"
+          data-testid="changelog-v18-card"
           className="max-w-3xl space-y-3.5 rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5"
         >
           <div className="flex items-center justify-between gap-2 border-b border-sky-400/15 pb-3">
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-cyan-300" />
               <h2 className="font-display text-base font-extrabold text-white">
-                {CHANGELOG_V17.dateLabel} · Changelog {CHANGELOG_V17.version}
+                {CHANGELOG_V18.dateLabel} · Changelog {CHANGELOG_V18.version}
               </h2>
             </div>
             <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-              {CHANGELOG_V17.version}
+              {CHANGELOG_V18.version}
             </span>
           </div>
-          <p className="text-xs font-extrabold uppercase text-sky-300">{CHANGELOG_V17.title}</p>
+          <p className="text-xs font-extrabold uppercase text-sky-300">{CHANGELOG_V18.title}</p>
           <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-            {CHANGELOG_V17.items.map((item) => (
+            {CHANGELOG_V18.items.map((item) => (
               <li key={item} className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
                 {item}
               </li>

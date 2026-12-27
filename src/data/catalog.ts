@@ -110,16 +110,29 @@ export const CHANGELOG_V17: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V18: ChangelogEntry = {
+  version: 'V1.8',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.1 ist da: die Spieleliste ist nicht mehr leer',
+  items: [
+    'Neues Spiel Europa-Krone (v0.1): eigene Seite /europa mit blockiger 3D-Karte von Europa',
+    'Länder mit klaren Grenzen und Namen, Städte wie Hamburg, Kiel und Magdeburg auf einen Blick',
+    'Eigener Avatar in dritter Person: WASD oder Pfeiltasten laufen, Maus oder Finger dreht die Kamera, Joystick am Handy',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.1 und einem Spielen-Knopf',
+    'Alle bisherigen Bereiche bleiben: Login, Konto, Einstellungen, Admin und PWA',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V1.7',
-  statusLabel: 'V1.7',
+  title: 'FMPlays Portal V1.8',
+  statusLabel: 'V1.8',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Neue Spiele kommen bald.',
-  roadmapTarget: 'Neue Spiele kommen bald',
-  highlights: ['Neue Spiele kommen bald'],
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.1 ist das erste neue Spiel.',
+  roadmapTarget: 'Europa-Krone: KI-Länder, Strategie und Multiplayer',
+  highlights: ['Europa-Krone v0.1', 'KI-Länder und Strategie geplant'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

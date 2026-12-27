@@ -22,7 +22,10 @@ export interface PortalGameDownload {
 export interface PortalGameEntry {
   id: string;
   name: string;
+  /** Kurzbeschreibung für die Spieleliste. */
   tagline: string;
+  /** Sichtbare Spielversion, z. B. "v0.1". */
+  version: string;
   /** Seite auf dem Portal, auf der das Spiel im Browser läuft. */
   playPath: string;
   art: PortalGameArt;
@@ -32,10 +35,21 @@ export interface PortalGameEntry {
 }
 
 /**
- * Zentrale Spieleliste des Portals. Nach dem Neustart (V1.7) ist sie leer.
- * Neue Spiele werden hier einmal eingetragen.
+ * Zentrale Spieleliste des Portals. Neue Spiele werden hier einmal eingetragen
+ * und erscheinen dann automatisch auf der Startseite.
  */
-export const PORTAL_GAMES: PortalGameEntry[] = [];
+export const PORTAL_GAMES: PortalGameEntry[] = [
+  {
+    id: 'europa-krone',
+    name: 'Europa-Krone',
+    tagline:
+      'Lauf als dein Avatar über die blockige Karte von Europa. Entdecke Länder und Städte wie Hamburg, Kiel und Magdeburg.',
+    version: 'v0.1',
+    playPath: '/europa',
+    art: 'game',
+    download: null,
+  },
+];
 
 export type GameEnv = Record<string, string | undefined>;
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## V1.8 – Europa-Krone v0.1 (27.12.2026)
+
+- Neues Spiel **Europa-Krone v0.1** auf eigener Seite `/europa`: blockige 3D-Karte von Europa mit Ländern, Grenzen, Namen und Städten (u. a. Hamburg, Kiel, Magdeburg).
+- Blockiger Avatar in dritter Person: Laufen mit WASD oder Pfeiltasten, Kamera drehen per Maus-Ziehen, am Handy Joystick links und Ziehen rechts.
+- Portal-Look im Spiel: Start- und Pausenmenü, HUD mit Zurück-Link, Version v0.1, aktuellem Land und Stadt.
+- Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.1 und Spielen-Knopf (`src/data/games.ts`).
+- Portal-Version V1.7 → V1.8 (`package.json` 9.4.0), Service-Worker-Cache `fmplays-app-v5`.
+- Bauplan für die nächsten Bausteine (KI-Länder, Strategie, Multiplayer): `docs/europa-plan.md`.
+
 ## V1.7 – Neustart (27.12.2026)
 
 - Alle alten Spiele (Seiten, Routen, Komponenten, Spiel-Logik, Assets, Tests, Downloads) entfernt.

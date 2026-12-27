@@ -4,12 +4,12 @@ FMPlays.de ist ein Web-Portal (React/Vite) mit Accounts, Admin-Bereich und Einst
 Dieses Repo enthält das Portal, den Dev-Server (`server.ts`) und die Vercel-API
 (`api/index.ts` → `src/server/vercelApi.ts`).
 
-## Stand V1.7 (Neustart)
+## Stand V1.8
 
-- Alte Spiele, Downloads und Spiel-Links sind komplett entfernt.
-- Die Startseite zeigt eine leere Spieleliste mit „Neue Spiele kommen bald“.
+- Erstes neues Spiel: **Europa-Krone v0.1** unter `/europa` (Code in `src/europa/`, Plan in `docs/europa-plan.md`).
+- Spieleliste auf der Startseite kommt aus `src/data/games.ts` und zeigt Europa-Krone mit Version v0.1.
 - Login, Konto, Einstellungen, Admin-Bereich und PWA-Installation bleiben.
-- Backup vor dem Neustart: Git-Tag `vor-neustart-27-12-2026` (Branch `backup-vor-neustart-27-12-2026`).
+- Alte Spiele sind entfernt; Backup vor dem Neustart: Git-Tag `vor-neustart-27-12-2026` (Branch `backup-vor-neustart-27-12-2026`).
 
 ## Befehle
 
