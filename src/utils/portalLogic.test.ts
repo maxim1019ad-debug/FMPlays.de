@@ -92,10 +92,10 @@ import {
   withIntegritySignature,
 } from './portalLogic';
 
-test('MAIN_GAME is the FMPlays portal V2.2 (game catalog kept for data keys)', () => {
-  assert.equal(MAIN_GAME.title, 'FMPlays Portal V2.2');
-  assert.equal(MAIN_GAME.statusLabel, 'V2.2');
-  assert.equal(PORTAL_VERSION, 'V2.2');
+test('MAIN_GAME is the FMPlays portal V2.3 (game catalog kept for data keys)', () => {
+  assert.equal(MAIN_GAME.title, 'FMPlays Portal V2.3');
+  assert.equal(MAIN_GAME.statusLabel, 'V2.3');
+  assert.equal(PORTAL_VERSION, 'V2.3');
   assert.equal(MAPS_CATALOG.length, 7);
   assert.deepEqual(
     MAPS_CATALOG.map((m) => m.id),

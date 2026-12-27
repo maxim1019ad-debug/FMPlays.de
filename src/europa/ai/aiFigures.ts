@@ -22,6 +22,8 @@ export interface AiFigureVisual {
     playerZ: number,
     dt: number,
   ): void;
+  /** Ändert die Landesfarbe einer Figur (z. B. nach einer Eroberung). */
+  setFigureColor(index: number, colorHex: string): void;
   dispose(): void;
 }
 
@@ -139,6 +141,14 @@ export function createAiFigureVisual(
 
   return {
     group,
+    setFigureColor: (index: number, colorHex: string) => {
+      if (index < 0 || index >= figureCount) return;
+      baseColor.set(colorHex);
+      body.setColorAt(index, baseColor);
+      cap.setColorAt(index, baseColor.clone().lerp(darkColor, 0.4));
+      if (body.instanceColor) body.instanceColor.needsUpdate = true;
+      if (cap.instanceColor) cap.instanceColor.needsUpdate = true;
+    },
     sync: (figures, heightAt, playerX, playerZ, dt) => {
       const total = Math.min(figures.length, count);
       for (let i = 0; i < total; i += 1) {

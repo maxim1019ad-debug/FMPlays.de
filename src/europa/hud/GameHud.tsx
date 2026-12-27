@@ -141,7 +141,7 @@ export function GameHud({
           hintVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        WASD oder Pfeiltasten laufen · Maus ziehen dreht die Kamera · Esc öffnet das Menü
+WASD laufen · Shift rennen · Leertaste springen · rechte Maustaste halten: Kamera · Esc: Menü
       </p>
     </>
   );

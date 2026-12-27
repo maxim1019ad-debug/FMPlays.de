@@ -95,8 +95,9 @@ export default function EuropaPage() {
     let engine: EuropaEngine | null = null;
     let strategyModule: StrategyModule | null = null;
     try {
-      const ai = createAiController();
       strategyModule = createStrategyModule();
+      const strategyRef = strategyModule;
+      const ai = createAiController({ ownership: () => strategyRef.getOwnership() });
       engine = createEuropaEngine({
         canvas,
         input,
@@ -126,7 +127,9 @@ export default function EuropaPage() {
       toggleMode();
     };
     window.addEventListener('keydown', handleModeKey);
-    const detachLook = attachPointerLook(canvas, input);
+    const detachLook = attachPointerLook(canvas, input, {
+      enabled: () => !menuOpenRef.current && engineRef.current?.getMode() === 'walk',
+    });
     const handleVisibility = () => {
       if (document.hidden) {
         input.reset();

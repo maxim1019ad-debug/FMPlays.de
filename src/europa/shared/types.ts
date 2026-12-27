@@ -70,12 +70,20 @@ export interface PlayerState {
   /** Blickrichtung in Radiant (0 = +Z, PI = -Z/Norden). */
   yaw: number;
   moving: boolean;
+  /** Senkrechte Geschwindigkeit beim Springen (v0.6). */
+  vy?: number;
+  /** Steht der Spieler auf dem Boden? (v0.6) */
+  grounded?: boolean;
 }
 
 /** Bewegungs-Eingabe, jeweils -1 bis 1. */
 export interface PlayerInput {
   forward: number;
   right: number;
+  /** Rennen mit Shift oder Handy-Knopf (v0.6). */
+  sprint?: boolean;
+  /** Sprung ausgelöst (v0.6). */
+  jump?: boolean;
 }
 
 /** Kamerazustand der dritten Person. */

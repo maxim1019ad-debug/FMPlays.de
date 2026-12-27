@@ -177,16 +177,30 @@ export const CHANGELOG_V22: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V23: ChangelogEntry = {
+  version: 'V2.3',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.6: Spieler und Kamera neu',
+  items: [
+    'Europa-Krone (v0.6): Avatar läuft, rennt (Shift oder Knopf am Handy) und springt (Leertaste oder Knopf), Arme und Beine schwingen in Klötzchen-Optik',
+    'Kamera: Am Desktop rechte Maustaste halten und Maus bewegen (fester Mauszeiger), am Handy auf der rechten Bildschirmhälfte wischen',
+    'Kamera stößt nicht durch Berge oder Häuser, sondern rückt näher heran',
+    'Kollision: nicht durch Häuser, Bäume oder steile Hänge laufen, nicht im Boden einsinken, Wasser bleibt begehbar',
+    'KI-Figuren wechseln nach einer Eroberung den Besitz und laufen im neuen Besitz weiter',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.6',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.2',
-  statusLabel: 'V2.2',
+  title: 'FMPlays Portal V2.3',
+  statusLabel: 'V2.3',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.5 bringt Bunker und Schutz in den Strategie-Modus.',
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.6 bringt Rennen, Springen, Kollision und die neue Kamera.',
   roadmapTarget: 'Europa-Krone: Multiplayer',
-  highlights: ['Europa-Krone v0.5', 'Bunker und Schutz', 'Strategie-Modus'],
+  highlights: ['Europa-Krone v0.6', 'Spieler und Kamera', 'Strategie-Modus'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

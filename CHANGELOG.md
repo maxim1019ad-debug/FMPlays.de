@@ -1,5 +1,15 @@
 # Changelog
 
+## V2.3 – Europa-Krone v0.6 mit neuem Spieler und neuer Kamera (27.12.2026)
+
+- **Europa-Krone v0.6 (Baustein B):** `src/europa/player/`: Avatar läuft, rennt (Shift oder Handy-Knopf) und springt (Leertaste oder Handy-Knopf), Arme und Beine schwingen schneller beim Rennen, Sprungpose in der Luft.
+- Kamera: Desktop rechte Maustaste halten mit festem Mauszeiger (Pointer-Lock), Handy rechte Bildschirmhälfte wischen. Kamera rückt bei Bergen und Häusern näher heran statt durchzustoßen (`cameraRig.ts`).
+- Kollision (`collision.ts`, `movement.ts`): Häuser und Bäume werden nur lesend aus den Welt-Meshes gelesen; steile Hänge und Stufen blockieren, der Spieler sinkt nicht in den Boden ein, Wasser bleibt begehbar.
+- KI-Figuren: `strategyMode.ts` liefert den Besitz je Land, `aiController.ts`/`figureLogic.ts` wechseln nach einer Eroberung Besitzer und Farbe und lassen die Figur nur im neuen Besitz laufen. `world/` wurde nicht geändert.
+- Handy ab 360 px: Joystick links, Knöpfe Rennen und Springen unten rechts, Kamera-Hinweis darüber, kein seitlicher Überlauf.
+- Tests: Unit-Tests für Kollision (`collision.test.ts`), Bewegung, Sprung, Kollision am Hang/Hindernis und Kamera-Winkel/Gegenstände (`movement.test.ts`), Besitzwechsel der KI-Figuren.
+- Portal-Version V2.2 → V2.3 (`PORTAL_VERSION`, `MAIN_GAME`, `CHANGELOG_V23`, Titel, Metadaten, Server/API), Spieleliste zeigt Europa-Krone v0.6.
+
 ## V2.2 – Europa-Krone v0.5 mit Bunkern und Schutz (27.12.2026)
 
 - **Europa-Krone v0.5 (Baustein D):** Bunker und Schutz in `src/europa/strategy/`: Bunkertabelle `bunkers.ts` je Land (Schweiz Stufe 5 / 60 %, Schweden, Finnland, Norwegen, Österreich, Albanien viel Schutz, flache Länder wenig).

@@ -1,6 +1,5 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V2.2 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.5 bringt Bunker und Schutz in den Strategie-Modus.",
-  "requestFramePermissions": [],
-  "majorCapabilities": []
+  "description": "FMPlays V2.3 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.6 bringt Rennen, Springen, Kollision und die neue Kamera.",
+  "version": "V2.3"
 }

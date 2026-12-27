@@ -80,6 +80,8 @@ export interface StrategyModule extends EuropaModule {
   storeInBunker(): void;
   takeFromBunker(): void;
   send(amount: number): void;
+  /** Aktueller Besitzer je Land (für die KI-Figuren nach Eroberungen). */
+  getOwnership(): Record<CountryCode, CountryCode> | null;
   reset(): void;
   zoomBy(factor: number): void;
 }
@@ -988,6 +990,12 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       };
     },
     getSnapshot,
+    getOwnership: () => {
+      if (!state) return null;
+      const owners: Record<CountryCode, CountryCode> = {};
+      for (const [code, country] of Object.entries(state.countries)) owners[code] = country.owner;
+      return owners;
+    },
     tapCountry,
     clearSelection,
     gather,

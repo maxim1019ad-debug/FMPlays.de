@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { InputState } from '../controls/inputState.ts';
 import { cameraPose, createCameraState, turnCamera } from '../player/cameraRig.ts';
 import { createAvatar } from '../player/avatar.ts';
+import { buildCollisionFromWorld, findFreeSpot, type CollisionWorld } from '../player/collision.ts';
 import { stepPlayer } from '../player/movement.ts';
 import {
   EUROPA_VERSION,
@@ -77,13 +78,17 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
   const avatar = createAvatar();
   scene.add(avatar.group);
 
-  const spawn = grid.colRowToWorld(SPAWN_COL, SPAWN_ROW);
+  let collision: CollisionWorld = buildCollisionFromWorld(world.group);
+  let worldSignature = worldSignatureOf();
+  const spawn = spawnPoint();
   let player: PlayerState = {
     x: spawn.x,
     y: grid.heightAt(spawn.x, spawn.z),
     z: spawn.z,
     yaw: SPAWN_YAW,
     moving: false,
+    vy: 0,
+    grounded: true,
   };
   let cameraState: CameraState = createCameraState();
   let paused = true;
@@ -93,10 +98,27 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
   let snapshotTimer = 0;
   let lastRegionKey = '';
 
+  /** Startplatz bei Magdeburg, aber auf freier Fläche (nicht in einem Haus oder Baum). */
+  function spawnPoint(): { x: number; z: number } {
+    return findFreeSpot(grid.colRowToWorld(SPAWN_COL, SPAWN_ROW), grid, collision);
+  }
+
+  function worldSignatureOf(): string {
+    return world.group.children.map((child) => `${child.uuid}:${child.children.length}`).join('|');
+  }
+
+  /** Nach einem Qualitätswechsel wird die Welt neu gebaut; Kollision dann neu lesen. */
+  function refreshCollisionIfWorldChanged(): void {
+    const next = worldSignatureOf();
+    if (next === worldSignature) return;
+    worldSignature = next;
+    collision = buildCollisionFromWorld(world.group);
+  }
+
   function applyPlayerToScene(): void {
     avatar.group.position.set(player.x, player.y, player.z);
     avatar.group.rotation.y = player.yaw;
-    const pose = cameraPose(cameraState, player, grid);
+    const pose = cameraPose(cameraState, player, grid, collision.cameraBlocked);
     camera.up.set(0, 1, 0);
     camera.position.set(pose.x, pose.y, pose.z);
     camera.lookAt(pose.targetX, pose.targetY, pose.targetZ);
@@ -136,13 +158,16 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
 
     if (!paused) {
       if (mode === 'walk') {
+        refreshCollisionIfWorldChanged();
         const look = input.consumeLook();
         if (look.dx !== 0 || look.dy !== 0) {
           cameraState = turnCamera(cameraState, look.dx, look.dy, LOOK_SENSITIVITY);
         }
         const move = input.readMove();
-        player = stepPlayer(player, move, cameraState.yaw, dt, grid);
-        avatar.update(dt, player.moving);
+        const sprint = input.readSprint();
+        const jump = input.consumeJump();
+        player = stepPlayer(player, { ...move, sprint, jump }, cameraState.yaw, dt, grid, collision);
+        avatar.update(dt, player.moving, { sprint, airborne: player.grounded === false });
         elapsedSec += dt;
 
         const context: EuropaModuleContext = {
@@ -164,6 +189,7 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
       } else {
         // Strategie-Modus: Kamera und Auswahl gehören dem Strategie-Modul.
         input.consumeLook();
+        input.consumeJump();
         avatar.update(dt, false);
         elapsedSec += dt;
         const context: EuropaModuleContext = {
@@ -227,13 +253,15 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
       if (!next) emitSnapshot(false);
     },
     resetPlayer: () => {
-      const start = grid.colRowToWorld(SPAWN_COL, SPAWN_ROW);
+      const start = spawnPoint();
       player = {
         x: start.x,
         y: grid.heightAt(start.x, start.z),
         z: start.z,
         yaw: SPAWN_YAW,
         moving: false,
+        vy: 0,
+        grounded: true,
       };
       cameraState = createCameraState();
       applyPlayerToScene();

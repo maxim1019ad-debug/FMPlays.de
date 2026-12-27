@@ -83,8 +83,12 @@ export function GameMenu({
                 <span className="font-extrabold text-sky-200">Laufen:</span> Joystick unten links
               </li>
               <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
-                <span className="font-extrabold text-sky-200">Kamera:</span> rechts über die Karte
-                ziehen
+                <span className="font-extrabold text-sky-200">Rennen:</span> Knopf Rennen unten rechts
+                (an/aus), <span className="font-extrabold text-sky-200">Springen:</span> Knopf Springen
+              </li>
+              <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
+                <span className="font-extrabold text-sky-200">Kamera:</span> rechte Bildschirmhälfte
+                wischen
               </li>
               <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
                 <span className="font-extrabold text-sky-200">Karte:</span> Knopf Karte oben rechts
@@ -99,8 +103,12 @@ export function GameMenu({
                 <span className="font-extrabold text-sky-200">Laufen:</span> WASD oder Pfeiltasten
               </li>
               <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
-                <span className="font-extrabold text-sky-200">Kamera:</span> Maus ziehen (linke
-                Taste halten)
+                <span className="font-extrabold text-sky-200">Rennen:</span> Shift halten,{' '}
+                <span className="font-extrabold text-sky-200">Springen:</span> Leertaste
+              </li>
+              <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
+                <span className="font-extrabold text-sky-200">Kamera:</span> rechte Maustaste
+                halten und Maus bewegen
               </li>
               <li className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
                 <span className="font-extrabold text-sky-200">Karte:</span> K oder Knopf Karte oben rechts
@@ -149,8 +157,8 @@ export function GameMenu({
           <div className="mt-3 space-y-1 rounded-xl border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-50/90 sm:mt-4 sm:py-2.5">
             <p>
               <span className="font-extrabold text-amber-200">Schon da:</span> Karte von Europa mit
-              35 Ländern und Städten, dein Avatar, KI-Figuren und der Strategie-Modus mit Truppen und
-              Ziel.
+              35 Ländern und Städten, dein Avatar mit Rennen, Springen und Kollision, KI-Figuren und
+              der Strategie-Modus mit Truppen, Bunkern und Ziel.
             </p>
             <p>
               <span className="font-extrabold text-amber-200">Nächstes Ziel:</span> Multiplayer.
