@@ -1,6 +1,6 @@
 import { Crown, Gamepad2, Play, Settings, Sparkles, Snowflake } from 'lucide-react';
 import { InstallBanner } from './InstallBanner';
-import { CHANGELOG_V23, getRankTier } from '../data/catalog';
+import { CHANGELOG_V24, getRankTier } from '../data/catalog';
 import { PORTAL_GAMES } from '../data/games';
 import { PORTAL_VERSION } from '../utils/portalLogic';
 
@@ -185,16 +185,16 @@ export function GamesHub({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-cyan-300" />
               <h2 className="font-display text-base font-extrabold text-white">
-                {CHANGELOG_V23.dateLabel} · Changelog {CHANGELOG_V23.version}
+                {CHANGELOG_V24.dateLabel} · Changelog {CHANGELOG_V24.version}
               </h2>
             </div>
             <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-              {CHANGELOG_V23.version}
+              {CHANGELOG_V24.version}
             </span>
           </div>
-          <p className="text-xs font-extrabold uppercase text-sky-300">{CHANGELOG_V23.title}</p>
+          <p className="text-xs font-extrabold uppercase text-sky-300">{CHANGELOG_V24.title}</p>
           <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-            {CHANGELOG_V23.items.map((item) => (
+            {CHANGELOG_V24.items.map((item) => (
               <li key={item} className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2">
                 {item}
               </li>

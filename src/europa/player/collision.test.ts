@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCollisionWorld, findFreeSpot, type Collider } from './collision.ts';
+import * as THREE from 'three';
+import { buildCollisionFromWorld, createCollisionWorld, findFreeSpot, type Collider } from './collision.ts';
+
+/** Baut eine kleine Welt mit einem Haus und einem Baum als InstancedMeshes. */
+function sampleWorld(): THREE.Group {
+  const group = new THREE.Group();
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const houses = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), 1);
+  houses.name = 'city-walls';
+  const mHouse = new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 0.5, 0),
+    new THREE.Quaternion(),
+    new THREE.Vector3(1.2, 1, 1.2),
+  );
+  houses.setMatrixAt(0, mHouse);
+  const trees = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), 1);
+  trees.name = 'tree-trunks';
+  const mTree = new THREE.Matrix4().compose(
+    new THREE.Vector3(6, 0.5, 0),
+    new THREE.Quaternion(),
+    new THREE.Vector3(0.13, 1, 0.13),
+  );
+  trees.setMatrixAt(0, mTree);
+  group.add(houses, trees);
+  return group;
+}
 
 const players = createCollisionWorld([]);
 
@@ -21,7 +46,17 @@ test('Haus blockiert den Spieler, auch wenn es um 90 Grad gedreht ist', () => {
   assert.equal(world.cameraBlocked(2, 4, 0), false, 'über dem Dach');
 });
 
-test('Baum blockiert kreisförmig', () => {
+test('Baum blockiert nicht mehr: man kann durch Bäume laufen (v0.7)', () => {
+  const world = buildCollisionFromWorld(sampleWorld());
+  assert.equal(world.blocked(6, 0), false, 'durch den Baum laufen ist frei');
+  assert.equal(world.blocked(6.2, 0.1), false);
+  assert.equal(world.cameraBlocked(6, 1, 0), false, 'Kamera wird vom Baum nicht geblockt');
+  // Das Haus bleibt fest.
+  assert.equal(world.blocked(0, 0), true, 'Haus blockiert weiter');
+  assert.equal(world.blocked(6, 5), false);
+});
+
+test('Runde Hindernisse blockieren kreisförmig (allgemeine Kollision)', () => {
   const tree: Collider = { x: -3, z: -3, halfX: 0.3, halfZ: 0.3, rotY: 0, top: 2.5 };
   const world = createCollisionWorld([tree]);
   assert.equal(world.blocked(-3, -3), true);

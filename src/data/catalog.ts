@@ -191,16 +191,32 @@ export const CHANGELOG_V23: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V24: ChangelogEntry = {
+  version: 'V2.4',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.7: flacheres Gelände, dicke Grenzen und Island',
+  items: [
+    'Europa-Krone (v0.7): Gelände ist flacher und weicher, Berge nur noch in echten Gebirgen und überall begehbar',
+    'Küsten mit Sandstrand und flachem Übergang ins Wasser, keine Felswände mehr am Meer',
+    'Dicke dunkle Ländergrenzen auf dem Boden, in der Lauf-Sicht gut sichtbar (mindestens 2 Blöcke breit)',
+    'Bäume sind durchlaufbar, Häuser und steile Hänge blockieren weiter',
+    'Island mit Reykjavík ist neu und über Wasser erreichbar',
+    'Großbritannien und Irland liegen weiter vom Festland weg, der Ärmelkanal ist breiter',
+    'KI-Figuren spawnen versetzt und halten beim Laufen etwas Abstand',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.7',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.3',
-  statusLabel: 'V2.3',
+  title: 'FMPlays Portal V2.4',
+  statusLabel: 'V2.4',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.6 bringt Rennen, Springen, Kollision und die neue Kamera.',
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.7 bringt flacheres Gelände, dicke Grenzen, durchlaufbare Bäume und Island.',
   roadmapTarget: 'Europa-Krone: Multiplayer',
-  highlights: ['Europa-Krone v0.6', 'Spieler und Kamera', 'Strategie-Modus'],
+  highlights: ['Europa-Krone v0.7', 'Neue Lauf-Welt', 'Island'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

@@ -26,7 +26,7 @@ export interface SubTerrain {
   codes: Array<string | null>;
 }
 
-/** Ein Gebirge als weicher Hügel in Grad (Länge/Breite) mit Gipfelhöhe in Welteinheiten. */
+/** Ein Gebirge als weicher, niedriger Hügel in Grad (Länge/Breite) mit Gipfelhöhe in Welteinheiten. */
 interface MountainRange {
   lon: number;
   lat: number;
@@ -35,30 +35,48 @@ interface MountainRange {
   peak: number;
 }
 
+/**
+ * Echte Gebirge Europas, v0.7 absichtlich niedrig und breit, damit man
+ * überall hochlaufen kann. Nur hier entsteht Fels und Schnee.
+ */
 const MOUNTAINS: MountainRange[] = [
-  { lon: 10.0, lat: 46.55, rx: 5.4, ry: 1.25, peak: 3.9 }, // Alpen
-  { lon: 7.4, lat: 46.2, rx: 1.6, ry: 0.8, peak: 2.2 }, // Westalpen
-  { lon: 13.2, lat: 47.1, rx: 2.2, ry: 0.7, peak: 2.0 }, // Ostalpen
-  { lon: -0.3, lat: 42.8, rx: 3.0, ry: 0.75, peak: 2.1 }, // Pyrenäen
-  { lon: 8.6, lat: 62.3, rx: 2.4, ry: 5.4, peak: 2.5 }, // Skanden
-  { lon: 6.4, lat: 60.3, rx: 1.8, ry: 1.6, peak: 1.7 }, // Süd-Norwegen
-  { lon: -4.4, lat: 43.0, rx: 2.4, ry: 0.5, peak: 1.3 }, // Kantabrien
-  { lon: -3.6, lat: 40.6, rx: 3.0, ry: 1.6, peak: 0.9 }, // Meseta
-  { lon: -0.6, lat: 37.2, rx: 1.8, ry: 0.9, peak: 1.0 }, // Andalusien
-  { lon: 12.9, lat: 43.0, rx: 1.1, ry: 2.9, peak: 1.9 }, // Apennin
-  { lon: 24.0, lat: 47.4, rx: 3.8, ry: 1.3, peak: 2.4 }, // Karpaten
-  { lon: 24.8, lat: 45.6, rx: 2.2, ry: 1.0, peak: 1.9 }, // Südkarpaten
-  { lon: 17.6, lat: 43.8, rx: 2.6, ry: 0.9, peak: 1.8 }, // Dinariden
-  { lon: 24.8, lat: 42.8, rx: 1.8, ry: 0.7, peak: 1.7 }, // Balkan
-  { lon: 34.0, lat: 39.2, rx: 5.2, ry: 1.4, peak: 2.1 }, // Anatolien
-  { lon: 43.4, lat: 42.9, rx: 1.6, ry: 0.9, peak: 2.6 }, // Kaukasus
-  { lon: -4.5, lat: 57.0, rx: 1.4, ry: 1.1, peak: 1.1 }, // Highlands
-  { lon: -3.6, lat: 53.1, rx: 0.8, ry: 0.8, peak: 0.7 }, // Wales
-  { lon: 2.9, lat: 45.0, rx: 1.7, ry: 1.5, peak: 0.9 }, // Zentralmassiv
-  { lon: 44.0, lat: 60.0, rx: 1.0, ry: 6.0, peak: 1.0 }, // Ural
-  { lon: 14.7, lat: 37.7, rx: 0.8, ry: 0.6, peak: 0.9 }, // Ätna
-  { lon: 24.0, lat: 35.3, rx: 1.6, ry: 0.4, peak: 0.9 }, // Kreta
+  { lon: 10.0, lat: 46.5, rx: 5.6, ry: 1.2, peak: 1.1 }, // Alpen
+  { lon: 7.4, lat: 46.0, rx: 1.8, ry: 0.8, peak: 0.85 }, // Westalpen
+  { lon: 13.2, lat: 47.0, rx: 2.4, ry: 0.7, peak: 0.7 }, // Ostalpen
+  { lon: -0.3, lat: 42.8, rx: 3.2, ry: 0.7, peak: 0.7 }, // Pyrenäen
+  { lon: 8.6, lat: 62.5, rx: 2.6, ry: 5.2, peak: 0.8 }, // Skanden
+  { lon: 6.4, lat: 60.3, rx: 1.8, ry: 1.6, peak: 0.5 }, // Süd-Norwegen
+  { lon: 24.0, lat: 47.4, rx: 3.8, ry: 1.2, peak: 0.75 }, // Karpaten
+  { lon: 24.8, lat: 45.6, rx: 2.2, ry: 0.9, peak: 0.55 }, // Südkarpaten
+  { lon: -4.5, lat: 57.0, rx: 1.4, ry: 1.1, peak: 0.45 }, // Highlands
+  { lon: 12.9, lat: 43.0, rx: 1.0, ry: 2.8, peak: 0.55 }, // Apennin
+  { lon: 17.6, lat: 43.8, rx: 2.6, ry: 0.9, peak: 0.5 }, // Dinariden
+  { lon: 24.8, lat: 42.8, rx: 1.8, ry: 0.7, peak: 0.45 }, // Balkan
+  { lon: -4.4, lat: 43.0, rx: 2.2, ry: 0.5, peak: 0.45 }, // Kantabrien
+  { lon: -3.6, lat: 40.6, rx: 3.0, ry: 1.5, peak: 0.3 }, // Meseta
+  { lon: 2.9, lat: 45.0, rx: 1.7, ry: 1.4, peak: 0.35 }, // Zentralmassiv
+  { lon: 35.0, lat: 39.2, rx: 4.8, ry: 1.2, peak: 0.55 }, // Anatolien
+  { lon: 43.4, lat: 42.9, rx: 1.6, ry: 0.9, peak: 0.75 }, // Kaukasus
 ];
+
+/**
+ * Radius der Grenzlinie in Unterzellen: je ein Block auf jeder Seite der
+ * Grenze, also immer 2 Blöcke breit, auf jeder Grafikstufe (auch niedrig).
+ * Auf niedriger Stufe sind das 2 Blöcke à 2 Welteinheiten, das ist schön dick.
+ */
+export function borderBandRadius(subSize: number): number {
+  void subSize;
+  return 1;
+}
+
+/** Fels und Schnee gibt es nur dort, wo ein echtes Gebirge steht. */
+const ROCK_THRESHOLD = 0.62;
+const SNOW_THRESHOLD = 0.98;
+
+/** Grundhöhe des flachen Landes über dem Wasser. */
+const BASE_LAND = 0.36;
+/** Höhe des Sandstrands direkt am Meer. */
+const BEACH_HEIGHT = 0.3;
 
 function hash2(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -108,22 +126,22 @@ export function mountainHeight(lon: number, lat: number): number {
   return best;
 }
 
-/** Geländehöhe an einem Ort auf Land (ohne Küstenabflachung). */
+/**
+ * Sanfte Geländehöhe an einem Ort auf Land: flache Ebenen, weiche Hügel
+ * und nur in echten Gebirgen etwas höhere, breite Berge.
+ */
 export function rawLandHeight(x: number, z: number): number {
   const { lon, lat } = worldXZToLonLat(x, z);
   const mountain = mountainHeight(lon, lat);
-  const hills = fbm(x * 0.13 + 31.7, z * 0.13 - 12.3);
-  const ridge = valueNoise(x * 0.29 + 5.1, z * 0.29 + 8.9);
-  const ridgeBoost = ridge > 0.62 ? (ridge - 0.62) * 1.5 : 0;
-  // Unter Grundhöhe anheben, damit Berge auch am Rand weich auslaufen.
-  const lifted = Math.sqrt(Math.max(0, mountain) / 3.9) * 3.9;
-  return 0.58 + hills * 0.52 + ridgeBoost + lifted;
+  const hills = fbm(x * 0.09 + 31.7, z * 0.09 - 12.3);
+  return BASE_LAND + hills * 0.14 + mountain;
 }
 
 /**
  * Baut das feine Höhenraster für alle Unterzellen. Jede Rasterzelle wird in
  * res × res Unterzellen geteilt. Meer liegt auf Wasserhöhe, Küstenzellen
- * bekommen einen flachen Sandstreifen, hohe Lagen Fels und Schnee.
+ * bekommen einen flachen Sandstrand mit weichem Übergang ins Land. Höhen
+ * werden geglättet, damit keine steilen Klötze entstehen.
  */
 export function buildSubTerrain(
   cellCodes: Array<string | null>,
@@ -137,6 +155,11 @@ export function buildSubTerrain(
   const biomes = new Uint8Array(subCols * subRows);
   const codes: Array<string | null> = new Array(subCols * subRows).fill(null);
 
+  const seaAt = (sc: number, sr: number): boolean => {
+    if (sc < 0 || sc >= subCols || sr < 0 || sr >= subRows) return true;
+    return cellCodes[Math.floor(sr / res) * cols + Math.floor(sc / res)] == null;
+  };
+
   for (let sr = 0; sr < subRows; sr += 1) {
     const row = Math.floor(sr / res);
     for (let sc = 0; sc < subCols; sc += 1) {
@@ -149,41 +172,102 @@ export function buildSubTerrain(
         biomes[index] = BIOME.beach;
         continue;
       }
-      // Weltmitte der Unterzelle.
+      const x = ((sc + 0.5) / res) * CELL_SIZE - (cols * CELL_SIZE) / 2;
+      const z = ((sr + 0.5) / res) * CELL_SIZE - (rows * CELL_SIZE) / 2;
+      heights[index] = rawLandHeight(x, z);
+    }
+  }
+
+  // Höhen glätten (nur Land), damit benachbarte Blöcke weich ineinander laufen.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const copy = heights.slice();
+    for (let sr = 0; sr < subRows; sr += 1) {
+      for (let sc = 0; sc < subCols; sc += 1) {
+        const index = sr * subCols + sc;
+        if (!codes[index]) continue;
+        let sum = copy[index]! * 2;
+        let n = 2;
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            if (dc === 0 && dr === 0) continue;
+            const nc = sc + dc;
+            const nr = sr + dr;
+            if (nc < 0 || nc >= subCols || nr < 0 || nr >= subRows) continue;
+            const ni = nr * subCols + nc;
+            if (!codes[ni]) continue;
+            sum += copy[ni]!;
+            n += 1;
+          }
+        }
+        heights[index] = sum / n;
+      }
+    }
+  }
+
+  // Abstand jeder Land-Unterzelle zum Meer in Unterzellen (BFS über Land).
+  const seaDistance = new Int32Array(subCols * subRows).fill(-1);
+  const queue: number[] = [];
+  for (let sr = 0; sr < subRows; sr += 1) {
+    for (let sc = 0; sc < subCols; sc += 1) {
+      const index = sr * subCols + sc;
+      if (!codes[index]) continue;
+      if (seaAt(sc - 1, sr) || seaAt(sc + 1, sr) || seaAt(sc, sr - 1) || seaAt(sc, sr + 1)) {
+        seaDistance[index] = 1;
+        queue.push(index);
+      }
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const idx = queue[head]!;
+    const sc = idx % subCols;
+    const sr = Math.floor(idx / subCols);
+    const next = seaDistance[idx]! + 1;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nc = sc + dc;
+      const nr = sr + dr;
+      if (nc < 0 || nc >= subCols || nr < 0 || nr >= subRows) continue;
+      const ni = nr * subCols + nc;
+      if (!codes[ni] || seaDistance[ni] !== -1) continue;
+      seaDistance[ni] = next;
+      queue.push(ni);
+    }
+  }
+
+  // Küsten glätten und Geländearten bestimmen.
+  for (let sr = 0; sr < subRows; sr += 1) {
+    for (let sc = 0; sc < subCols; sc += 1) {
+      const index = sr * subCols + sc;
+      const code = codes[index];
+      if (!code) continue;
       const x = ((sc + 0.5) / res) * CELL_SIZE - (cols * CELL_SIZE) / 2;
       const z = ((sr + 0.5) / res) * CELL_SIZE - (rows * CELL_SIZE) / 2;
       const { lon, lat } = worldXZToLonLat(x, z);
       const mountain = mountainHeight(lon, lat);
-      let height = rawLandHeight(x, z);
 
-      // Küste: Nachbar-Unterzelle (4 Richtungen) im Meer?
-      let coastal = false;
-      if (sc === 0 || codes[index] === null) coastal = false;
-      const seaAt = (nc: number, nr: number): boolean => {
-        if (nc < 0 || nc >= subCols || nr < 0 || nr >= subRows) return true;
-        return cellCodes[Math.floor(nr / res) * cols + Math.floor(nc / res)] == null;
-      };
-      if (seaAt(sc - 1, sr) || seaAt(sc + 1, sr) || seaAt(sc, sr - 1) || seaAt(sc, sr + 1)) coastal = true;
+      const dist = Math.max(1, seaDistance[index] ?? 1);
+      const coast = dist === 1;
+      let height = heights[index]!;
+      // Weicher Übergang vom Strand ins Landesinnere: pro Unterzelle höchstens 0.16 hoch.
+      const coastCap = BEACH_HEIGHT + (dist - 1) * 0.16;
+      if (height > coastCap) height = coastCap;
+      if (coast) height = BEACH_HEIGHT + valueNoise(x * 1.7 + 3.3, z * 1.7 + 8.1) * 0.03;
 
       let biome: BiomeId = BIOME.plain;
-      if (coastal && mountain < 1.05) {
-        height = 0.42 + valueNoise(x * 1.7 + 3.3, z * 1.7 + 8.1) * 0.06;
-        biome = BIOME.beach;
-      } else if (height > 3.45) {
-        biome = BIOME.snow;
-      } else if (mountain > 1.05 || height > 2.35) {
-        biome = BIOME.rock;
-      } else if (height > 1.28) {
-        biome = BIOME.hill;
-      } else {
-        const forest = fbm(x * 0.21 + 11.4, z * 0.21 - 6.8);
-        biome = forest > 0.55 ? BIOME.forest : BIOME.plain;
-      }
-      if (height < 0.3) height = 0.3;
-      heights[index] = height;
+      if (coast) {
+        biome = mountain < 0.5 ? BIOME.beach : mountain > ROCK_THRESHOLD ? BIOME.rock : BIOME.hill;
+      } else if (mountain > SNOW_THRESHOLD) biome = BIOME.snow;
+      else if (mountain > ROCK_THRESHOLD) biome = BIOME.rock;
+      else if (height > 0.52) biome = BIOME.hill;
+      else biome = forestOrPlain(x, z);
+      heights[index] = Math.max(WATER_LEVEL + 0.12, Math.min(1.9, height));
       biomes[index] = biome;
     }
   }
 
   return { res, subCols, subRows, heights, biomes, codes };
+}
+
+function forestOrPlain(x: number, z: number): BiomeId {
+  const forest = fbm(x * 0.21 + 11.4, z * 0.21 - 6.8);
+  return forest > 0.56 ? BIOME.forest : BIOME.plain;
 }

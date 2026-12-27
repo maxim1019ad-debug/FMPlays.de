@@ -116,8 +116,8 @@ export function createCollisionWorld(colliders: Iterable<Collider>): CollisionWo
 }
 
 /**
- * Liest Häuser (city-walls) und Bäume (tree-trunks) aus der fertigen Welt.
- * Die Welt selbst bleibt unverändert; hier wird nur gelesen.
+ * Liest Häuser (city-walls) aus der fertigen Welt. Bäume sind in v0.7
+ * durchlaufbar und blockieren nicht mehr. Die Welt selbst bleibt unverändert.
  */
 export function buildCollisionFromWorld(world: THREE.Object3D): CollisionWorld {
   const colliders: Collider[] = [];
@@ -131,33 +131,20 @@ export function buildCollisionFromWorld(world: THREE.Object3D): CollisionWorld {
   world.traverse((object) => {
     const mesh = object as THREE.InstancedMesh;
     if (!mesh.isInstancedMesh) return;
-    if (mesh.name !== 'city-walls' && mesh.name !== 'tree-trunks') return;
+    if (mesh.name !== 'city-walls') return;
     for (let i = 0; i < mesh.count; i += 1) {
       mesh.getMatrixAt(i, matrix);
       matrix.decompose(position, quaternion, scale);
       euler.setFromQuaternion(quaternion);
       const rotY = Math.round(euler.y / (Math.PI / 2)) * (Math.PI / 2);
-      if (mesh.name === 'city-walls') {
-        colliders.push({
-          x: position.x,
-          z: position.z,
-          halfX: Math.abs(scale.x) / 2,
-          halfZ: Math.abs(scale.z) / 2,
-          rotY,
-          top: position.y + Math.abs(scale.y) / 2,
-        });
-      } else {
-        // Baum: Stammdicke gibt die Größe, die Krone sitzt darüber.
-        const size = Math.abs(scale.x) / 0.13;
-        colliders.push({
-          x: position.x,
-          z: position.z,
-          halfX: Math.max(0.24, size * 0.28),
-          halfZ: Math.max(0.24, size * 0.28),
-          rotY: 0,
-          top: position.y + Math.abs(scale.y) + 0.75 * size,
-        });
-      }
+      colliders.push({
+        x: position.x,
+        z: position.z,
+        halfX: Math.abs(scale.x) / 2,
+        halfZ: Math.abs(scale.z) / 2,
+        rotY,
+        top: position.y + Math.abs(scale.y) / 2,
+      });
     }
   });
 

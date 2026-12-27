@@ -227,7 +227,7 @@ test('Hamburg und Kiel sowie Slowakei und Ungarn werden entzerrt oder ausgeblend
   }
 
   // Blick auf den Osten: Slowakei und Ungarn liegen zusammen im Blickfeld.
-  const south = layoutAt(1440, 900, 0, { x: 5, z: 7 });
+  const south = layoutAt(1440, 900, 0, { x: 19, z: 7 });
   const slowakei = south.placements.get('country:V');
   const ungarn = south.placements.get('country:M');
   assert.ok(slowakei?.visible && ungarn?.visible, 'Slowakei und Ungarn müssen im Südblick sichtbar sein');

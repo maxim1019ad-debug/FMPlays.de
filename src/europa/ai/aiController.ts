@@ -65,6 +65,64 @@ export interface AiController extends EuropaModule {
   readonly group: THREE.Group | null;
 }
 
+/** Kleiner Abstand, den KI-Figuren beim Laufen zueinander halten (v0.7). */
+const FIGURE_MIN_DISTANCE = 0.9;
+
+/**
+ * Schiebt Figuren, die sich zu nah kommen, leicht auseinander (nur Position,
+ * keine KI-Logik). Jede Figur bleibt dabei auf ihrem erlaubten Land.
+ */
+function keepFigureDistance(
+  figures: FigureRuntime[],
+  grid: EuropeGrid,
+  owners: Record<CountryCode, CountryCode> | null,
+): void {
+  if (figures.length < 2) return;
+  const allowed = (fig: FigureRuntime, x: number, z: number): boolean => {
+    const land = grid.countryAt(x, z)?.code;
+    if (!land) return false;
+    const owner = owners ? owners[land] ?? land : land;
+    return owner === fig.country;
+  };
+  const move = (fig: FigureRuntime, dx: number, dz: number): boolean => {
+    if (!allowed(fig, fig.x + dx, fig.z + dz)) return false;
+    fig.x += dx;
+    fig.z += dz;
+    return true;
+  };
+  // Zwei Durchgänge reichen, damit auch dichte Gruppen auseinanderrücken.
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < figures.length; i += 1) {
+      const a = figures[i]!;
+      for (let j = i + 1; j < figures.length; j += 1) {
+        const b = figures[j]!;
+        let ox = b.x - a.x;
+        let oz = b.z - a.z;
+        let d = Math.hypot(ox, oz);
+        if (d >= FIGURE_MIN_DISTANCE) continue;
+        if (d < 1e-4) {
+          // Genau aufeinander: feste Richtung aus den Ids ableiten.
+          const seed = (a.id + b.id).split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+          ox = Math.cos(seed * 1.7);
+          oz = Math.sin(seed * 1.7);
+          d = 1;
+        }
+        const ux = ox / d;
+        const uz = oz / d;
+        const push = FIGURE_MIN_DISTANCE - d;
+        // Erst die normale Richtung, sonst ersatzweise nur entlang X oder Z.
+        const slide = (fig: FigureRuntime, sign: number): void => {
+          for (const [dx, dz] of [[-ux * push * 0.55, -uz * push * 0.55], [-Math.sign(ux || 1) * push * 0.55 * sign, 0], [0, -Math.sign(uz || 1) * push * 0.55 * sign]]) {
+            if (move(fig, dx! * sign, dz! * sign)) return;
+          }
+        };
+        slide(a, 1);
+        slide(b, -1);
+      }
+    }
+  }
+}
+
 function toFigureState(fig: FigureRuntime): AiFigureState {
   return {
     id: fig.id,
@@ -187,6 +245,7 @@ export function createAiController(options: AiControllerOptions = {}): AiControl
         });
       }
 
+      keepFigureDistance(figures, grid, owners);
       visual.sync(figures, (x, z) => grid!.heightAt(x, z), ctx.player.x, ctx.player.z, dt);
     },
     dispose: () => {

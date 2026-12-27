@@ -157,8 +157,8 @@ export function GameMenu({
           <div className="mt-3 space-y-1 rounded-xl border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-50/90 sm:mt-4 sm:py-2.5">
             <p>
               <span className="font-extrabold text-amber-200">Schon da:</span> Karte von Europa mit
-              35 Ländern und Städten, dein Avatar mit Rennen, Springen und Kollision, KI-Figuren und
-              der Strategie-Modus mit Truppen, Bunkern und Ziel.
+              36 Ländern und Städten (neu: Island), dein Avatar mit Rennen, Springen und Kollision,
+              KI-Figuren und der Strategie-Modus mit Truppen, Bunkern und Ziel.
             </p>
             <p>
               <span className="font-extrabold text-amber-200">Nächstes Ziel:</span> Multiplayer.

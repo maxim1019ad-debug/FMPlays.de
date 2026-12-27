@@ -441,18 +441,50 @@ export function createCountryFigures(
 
   const figures: FigureRuntime[] = [];
   const count = Math.max(1, Math.min(6, profile.figureCount));
+  const ownedLand = (x: number, z: number): boolean => grid.countryAt(x, z)?.code === country;
   for (let i = 0; i < count; i += 1) {
     const isLeader = i === 0;
     let x = startX;
     let z = startZ;
-    const angle = (i / Math.max(1, count - 1)) * Math.PI * 2 + rng() * 0.6;
+    // Jede Figur bekommt einen eigenen Platz rund um den Startpunkt (v0.7:
+    // nicht mehr alle aufeinander), aber nur auf eigenem Land.
+    const baseAngle = (i / count) * Math.PI * 2 + rng() * 0.3;
+    const angle = baseAngle;
     if (!isLeader) {
-      // Neben der Leitfigur starten, aber nur auf eigenem Land.
-      const tryX = startX + Math.cos(angle) * 0.9;
-      const tryZ = startZ + Math.sin(angle) * 0.9;
-      if (grid.countryAt(tryX, tryZ)?.code === country) {
-        x = tryX;
-        z = tryZ;
+      let placed = false;
+      // Mehrere Radien und Richtungen testen, damit auch schmale Länder
+      // (z. B. die Slowakei) ihre Figuren sauber verteilen und keine Figur
+      // auf einer anderen steht (mindestens 0.9 Abstand).
+      const minSpawnGap = 0.9;
+      outer: for (const radius of [0.9, 1.15, 1.4, 1.65]) {
+        for (let turn = 0; turn < 16; turn += 1) {
+          const a = baseAngle + turn * (Math.PI / 8);
+          const tryX = startX + Math.cos(a) * radius;
+          const tryZ = startZ + Math.sin(a) * radius;
+          if (!ownedLand(tryX, tryZ)) continue;
+          if (figures.some((f) => Math.hypot(f.x - tryX, f.z - tryZ) < minSpawnGap)) continue;
+          x = tryX;
+          z = tryZ;
+          placed = true;
+          break outer;
+        }
+      }
+      if (!placed) {
+        // Notlösung: Raster rund um den Startpunkt absuchen, nur auf eigener Seite.
+        for (const radius of [0.9, 1.3, 1.7]) {
+          for (let step = 0; step < 12; step += 1) {
+            const a = baseAngle + step * (Math.PI / 6) + Math.PI / 2;
+            const tryX = startX + Math.cos(a) * radius;
+            const tryZ = startZ + Math.sin(a) * radius;
+            if (!ownedLand(tryX, tryZ)) continue;
+            if (figures.some((f) => Math.hypot(f.x - tryX, f.z - tryZ) < 0.75)) continue;
+            x = tryX;
+            z = tryZ;
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
       }
     }
     const figure: FigureRuntime = {
@@ -472,8 +504,8 @@ export function createCountryFigures(
       moving: false,
       component: territory.mainComponent,
       leaderId: isLeader ? null : `${country}-0`,
-      offsetX: isLeader ? 0 : Math.cos(angle) * 1.25,
-      offsetZ: isLeader ? 0 : Math.sin(angle) * 1.25,
+      offsetX: isLeader ? 0 : Math.cos(angle) * 1.35,
+      offsetZ: isLeader ? 0 : Math.sin(angle) * 1.35,
       wandering: isLeader,
     };
     if (isLeader) {

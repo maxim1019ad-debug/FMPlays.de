@@ -1,19 +1,19 @@
 /** Sichtbarer Name und Version des Spiels Europa-Krone. */
 export const EUROPA_TITLE = 'Europa-Krone';
-export const EUROPA_VERSION = 'v0.6';
+export const EUROPA_VERSION = 'v0.7';
 
-/** Raster der Europakarte: 1 Spalte = 1 Längengrad, 1 Zeile = 1 Breitengrad. */
-export const GRID_COLS = 56;
+/** Raster der Europakarte: 1 Spalte = 1 Längengrad, 1 Zeile = 1 Breitengrad (inkl. Island im Westen). */
+export const GRID_COLS = 70;
 export const GRID_ROWS = 36;
 export const CELL_SIZE = 2;
-export const LON_MIN = -12;
+export const LON_MIN = -26;
 export const LON_MAX = 44;
 export const LAT_MIN = 34;
 export const LAT_MAX = 70;
 
-export const CENTER_LON = (LON_MIN + LON_MAX) / 2; // 16
+export const CENTER_LON = (LON_MIN + LON_MAX) / 2; // 9
 export const CENTER_LAT = (LAT_MIN + LAT_MAX) / 2; // 52
-export const WORLD_HALF_WIDTH = (GRID_COLS * CELL_SIZE) / 2; // 56
+export const WORLD_HALF_WIDTH = (GRID_COLS * CELL_SIZE) / 2; // 70
 export const WORLD_HALF_DEPTH = (GRID_ROWS * CELL_SIZE) / 2; // 36
 
 /** Wasseroberfläche liegt etwas über 0, Landblöcke stehen auf 0. */
@@ -31,7 +31,7 @@ export const PLAYER_GRAVITY = 24;
 export const PLAYER_STEP_HEIGHT = 0.55;
 /** Radius des Spielers für Kollision mit Häusern und Bäumen. */
 export const PLAYER_RADIUS = 0.34;
-export const SPAWN_COL = 23; // Magdeburg
+export const SPAWN_COL = 37; // Magdeburg
 export const SPAWN_ROW = 17;
 export const SPAWN_YAW = Math.PI; // schaut nach Norden
 

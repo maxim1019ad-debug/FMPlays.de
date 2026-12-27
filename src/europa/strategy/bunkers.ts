@@ -31,6 +31,7 @@ export const BUNKER_TABLE: Record<CountryCode, BunkerSpec> = {
   g: { level: 2, protection: 0.22 }, // Griechenland
   d: { level: 2, protection: 0.22 }, // Nordmazedonien
   K: { level: 2, protection: 0.2 }, // Großbritannien
+  i: { level: 2, protection: 0.22 }, // Island
   G: { level: 2, protection: 0.2 }, // Deutschland
   F: { level: 2, protection: 0.18 }, // Frankreich
   Y: { level: 1, protection: 0.14 }, // Spanien

@@ -308,3 +308,46 @@ test('Nach einer Eroberung wechselt die Figur den Besitz und bleibt auf neuem La
   }
   controller.dispose();
 });
+
+test('KI-Figuren spawnen versetzt und halten beim Laufen Abstand (v0.7)', () => {
+  const controller = createAiController({ seed: 42 });
+  const scene = new THREE.Scene();
+  const ctx = {
+    dt: 0.05,
+    elapsedSec: 0,
+    mode: 'walk' as const,
+    input: { forward: 0, right: 0 },
+    player: { x: 0, y: 1, z: 0, yaw: 0, moving: false },
+    camera: { yaw: 0, pitch: 0.3, distance: 13 },
+    scene,
+    grid: grid as EuropeGrid,
+  };
+  controller.update(ctx);
+
+  const minGap = (figures: Array<{ id: string; x: number; z: number; country: string }>, onlySameCountry: boolean): number => {
+    let best = Infinity;
+    for (let i = 0; i < figures.length; i += 1) {
+      for (let j = i + 1; j < figures.length; j += 1) {
+        const a = figures[i]!;
+        const b = figures[j]!;
+        if (onlySameCountry && a.country !== b.country) continue;
+        best = Math.min(best, Math.hypot(a.x - b.x, a.z - b.z));
+      }
+    }
+    return best;
+  };
+
+  // Direkt nach dem Spawn steht keine Figur auf einer anderen.
+  const spawned = controller.getFigures();
+  assert.ok(minGap(spawned, true) >= 0.7, `Figuren spawnen zu dicht: ${minGap(spawned, true).toFixed(2)}`);
+  assert.ok(minGap(spawned, false) >= 0.35, `Figuren unterschiedlicher Länder spawnen aufeinander: ${minGap(spawned, false).toFixed(2)}`);
+
+  // Nach einigen Sekunden Laufen bleiben die Figuren auseinander, ohne ihr Land zu verlassen.
+  for (let i = 0; i < 120; i += 1) controller.update({ ...ctx, elapsedSec: i * 0.05 });
+  const moved = controller.getFigures();
+  assert.ok(minGap(moved, false) >= 0.45, `Figuren überlappen beim Laufen: ${minGap(moved, false).toFixed(2)}`);
+  for (const fig of moved) {
+    assert.equal(grid.countryAt(fig.x, fig.z)?.code, fig.country, `${fig.id} bleibt auf eigenem Land`);
+  }
+  controller.dispose();
+});

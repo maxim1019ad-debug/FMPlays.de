@@ -4,47 +4,48 @@ import type { CityDef, CountryDef } from '../shared/types.ts';
 export const SEA = '.';
 
 /**
- * Europakarte als Zeichenraster, 56 Spalten × 36 Zeilen.
- * Spalte c deckt Längengrad [c - 12, c - 11] ab, Zeile r Breitengrad [69 - r, 70 - r].
- * Jedes Zeichen ist ein Land (Code) oder Meer ('.').
+ * Europakarte als Zeichenraster, 70 Spalten × 36 Zeilen (v0.7 neu gerastert).
+ * Spalte c deckt Längengrad [c - 26, c - 25] ab, Zeile r Breitengrad [69 - r, 70 - r].
+ * Jedes Zeichen ist ein Land (Code) oder Meer ('.'). Island liegt im Westen,
+ * Großbritannien und Irland sind über den breiten Ärmelkanal vom Festland getrennt.
  */
 export const EUROPE_ROWS: string[] = [
-  '..............................NNNNNNNNNNNNNRRRRRRRRRRRRR', // 70-69
-  '............................NNSSSSNNfffffffRRRRRRRRRRRRR', // 69-68
-  '..........................NNSSSSSSSSffffffRRRRRRRRRRRRRR', // 68-67
-  '.........................NNSSSSSSSSSffffffRRRRRRRRRRRRRR', // 67-66
-  '........................NNSSSSSSSSS..ffffffRRRRRRRRRRRRR', // 66-65
-  '......................NNNSSSSSSSS...ffffffffRRRRRRRRRRRR', // 65-64
-  '....................NNNNNSSSSSSS...fffffffffRRRRRRRRRRRR', // 64-63
-  '..................NNNNNNSSSSSS....fffffffffRRRRRRRRRRRRR', // 63-62
-  '.................NNNNNNNSSSSS.....ffffffffRRRRRRRRRRRRRR', // 62-61
-  '..........K......NNNNNNNSSSSSS...fffffffRRRRRRRRRRRRRRRR', // 61-60
-  '.................NNNNNN.SSSSSSS...EEEEEERRRRRRRRRRRRRRRR', // 60-59
-  '.......KK........NNNN..SSSSSSS....EEEEEERRRRRRRRRRRRRRRR', // 59-58
-  '......KKKK...........DD.SSSSS....LLLLLL.RRRRRRRRRRRRRRRR', // 58-57
-  '......KKKK..........DD...SSS.....LLLLLLLRRRRRRRRRRRRRRRR', // 57-56
-  '......KKKK..........DD.DDS.......TTTTT.BBBBRRRRRRRRRRRRR', // 56-55
-  '..eeKKK..KK.........GGG......PP...TTTTBBBBBBRRRRRRRRRRRR', // 55-54
-  '..eeee.KKKKK.......GGGGGGGPPPPPPPPPPBBBBBBBBRRRRRRRRRRRR', // 54-53
-  '..eeee..KKKKKK..HHHGGGGGGGPPPPPPPPPPBBBBBBBUURRRRRRRRRRR', // 53-52
-  '..e......KKKKK..HHGGGGGGGGGPPPPPPPPPUUUUUUUUUURRRRRRRRRR', // 52-51
-  '......KKKKKKKFFJJJGGGGGGGCCCCCPPPPPPUUUUUUUUUUURRRRRRRRR', // 51-50
-  '............FFFFFFGGGGGGCCCCCCCPPPPUUUUUUUUUUURRRRRRRRRR', // 50-49
-  '.......FFFFFFFFFFFFFGGGGGGAAAVVVVVUUUUUUUUUUURRRRRRRRRRR', // 49-48
-  '.........FFFFFFFFFFWWWAAAAAA.MMMrrrrrrrrUUUUURRRRRRRRRRR', // 48-47
-  '..........FFFFFFFFWWWIIIIsssMMMMrrrrrrrrUUUUUURRRRRRRRRR', // 47-46
-  '...........FFFFFFFFIIIIII.sccccZZrrrrrrrUU....URRRRRRRRR', // 46-45
-  '..........FFFFFFFFFIIIII...czzzzZZZrrrrrr........RRRRRRR', // 45-44
-  '...YYYYY..FFFFFFFF....IIII..zzzZZZbbbbbbb...............', // 44-43
-  '...YYYYYYYYYYYF......F.IIII...cnZZbbbbb.................', // 43-42
-  '..OOOOYYYYYYYY..........IIII...ndddbb..tttttttttt.......', // 42-41
-  '..OOOYYYYYYYY.......II....IIII.nnggg..tttttttttttttttttt', // 41-40
-  '..OOOYYYYYYY.YYY....I......II...gggg...ttttttttttttttttt', // 40-39
-  '..OOOYYYYYYY................I....ggg..tttttttttttttttttt', // 39-38
-  '..OOOYYYYYY.............III......ggg...ttttttttttttttttt', // 38-37
-  '......YY................................................', // 37-36
-  '...................................ggg..................', // 36-35
-  '........................................................', // 35-34
+  '............................................NNNNNNNffffNNRRRRRRRRRRRRR',
+  '..........................................NNNSSSSffffffffRRRRRRRRRRRRR',
+  '.........................................NNNSSSSSffffffffRRRRRRRRRRRRR',
+  '.......................................NNNNSSSSSSSfffffffRRRRRRRRRRRRR',
+  '.iiiiiiiiiii.........................NNNNNSSSSSSSffffffffRRRRRRRRRRRRR',
+  '..iiiiiiiii........................NNNNNNSSSSSSSffffffff.RRRRRRRRRRRRR',
+  '.......i.........................NNNNNNNSSSSSSSfffffffff.RRRRRRRRRRRRR',
+  '................................NNNNNNNSSSSSSSSfffffffff.RRRRRRRRRRRRR',
+  '...............................NNNNNNNSSSSSSSSfffffffff.RRRRRRRRRRRRRR',
+  '...............................NNNNNNNSSSSSSSSffffffff.RRRRRRRRRRRRRRR',
+  '...............................NNNNNNNSSSSSSSS...EEEE.RRRRRRRRRRRRRRRR',
+  '...............................NNNNNNSSSSSSS.....EEEEE.RRRRRRRRRRRRRRR',
+  '......................KKK..........DD.SSSSS....LLLLLLE..RRRRRRRRRRRRRR',
+  '.....................KKKK.........DDD.SSSS.....LLLLLLL...RRRRRRRRRRRRR',
+  '......................KKK.........DDDDDS.......TTTTTTBBBBBRRRRRRRRRRRR',
+  '................eeee..KKK.........GGG....PPP....TTTTBBBBBBRRRRRRRRRRRR',
+  '...............eeeee..KKKK.....H.GGGGGGGPPPPPPPPP..BBBBBBBRRRRRRRRRRRR',
+  '...............eeeee..KKKKKK.HHHHGGGGGGGGPPPPPPPPPBBBBBBBB.RRRRRRRRRRR',
+  '...............eeee.KKKKKKKK.HJJHGGGGGGGGPPPPPPPPPUUUUUUUUUUURRRRRRRRR',
+  '......................K......JJJGGGGGGCCCCCCPPPPPPUUUUUUUUUUUUUURRRRRR',
+  '........................FFFFFFFFFGGGGGCCCCCCCPPPPUUUUUUUUUUUUUUUUURRRR',
+  '.....................FFFFFFFFFFFFFGGGGGAAAAVVVVVUUUUUUUUUUUUUUUUUURRRR',
+  '.....................FFFFFFFFFFFWWWWAAAAAAMMMMMM.rrrrrrUUUUUUUUUUURRRR',
+  '.......................FFFFFFFFFWWWW...sssMMMMMMMrrrrrrrUUUUUUURRRRRRR',
+  '........................FFFFFFFFFIIIIIIscccccZZrrrrrrrrrRRRRRRRRRRRRRR',
+  '........................FFFFFFFFF.IIIII..czzzZZrrrrrrrr.......RRRRRRRR',
+  '.................YYYYYYYYFFFFFFF...IIII..czzzZZZbbbbbb...........RRRRR',
+  '.................YYYYYYYYYYYY........IIII.....ZZbbbbbb............RRRR',
+  '................OOOYYYYYYYYYY.........IIIII..ndddgbbtttttttttttttt....',
+  '................OOOYYYYYYYYY..........IIIIII.nngggggtttttttttttttttttt',
+  '................OOOYYYYYYYY............III....ggggggtttttttttttttttttt',
+  '................OOOYYYYYYY..............II.....gggg.tttttttttttttttttt',
+  '................OOOYYYYYY.............IIII.....ggg...ttttttttttttttt..',
+  '......................................................tttttttt........',
+  '.................................................ggg..................',
+  '......................................................................',
 ];
 
 /** Länder mit sichtbarem Namen, Blockfarbe und Blockhöhe. */
@@ -84,6 +85,7 @@ export const COUNTRIES: CountryDef[] = [
   { code: 't', name: 'Türkei', color: '#bd7568', height: 1.15 },
   { code: 'n', name: 'Albanien', color: '#ad6574', height: 1.15 },
   { code: 'd', name: 'Nordmazedonien', color: '#a18d5c', height: 1.15 },
+  { code: 'i', name: 'Island', color: '#7fb6c9', height: 0.9 },
 ];
 
 /** Städte auf der Karte. Hauptstädte und die Städte aus der Aufgabe (Hamburg, Kiel, Magdeburg). */
@@ -105,6 +107,7 @@ export const CITIES: CityDef[] = [
   // Westeuropa
   { name: 'London', country: 'K', lon: -0.13, lat: 51.51, kind: 'capital' },
   { name: 'Dublin', country: 'e', lon: -6.26, lat: 53.35, kind: 'capital' },
+  { name: 'Reykjavík', country: 'i', lon: -21.9, lat: 64.15, kind: 'capital' },
   { name: 'Paris', country: 'F', lon: 2.35, lat: 48.86, kind: 'capital' },
   { name: 'Amsterdam', country: 'H', lon: 4.9, lat: 52.37, kind: 'capital' },
   { name: 'Brüssel', country: 'J', lon: 4.35, lat: 50.85, kind: 'capital' },

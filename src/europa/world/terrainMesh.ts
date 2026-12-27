@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WATER_LEVEL } from '../shared/constants.ts';
 import type { EuropeGrid } from './grid.ts';
 import type { QualitySettings } from './quality.ts';
-import { BIOME } from './terrainField.ts';
+import { BIOME, borderBandRadius } from './terrainField.ts';
 import type { WorldTextures } from './textures.ts';
 
 export interface BuiltTerrain {
@@ -20,18 +20,19 @@ const BIOME_COLORS: Record<number, number> = {
   [BIOME.snow]: 0xeef2f4,
 };
 
-/** Wie stark die Landesfarbe je Geländeart durchscheint. */
+/** Wie stark die Landesfarbe je Geländeart durchscheint (v0.7: Boden klar in Landesfarben). */
 const COUNTRY_BLEND: Record<number, number> = {
-  [BIOME.plain]: 0.42,
-  [BIOME.hill]: 0.4,
-  [BIOME.forest]: 0.26,
-  [BIOME.beach]: 0.14,
-  [BIOME.rock]: 0.18,
-  [BIOME.snow]: 0.06,
+  [BIOME.plain]: 0.72,
+  [BIOME.hill]: 0.68,
+  [BIOME.forest]: 0.56,
+  [BIOME.beach]: 0.16,
+  [BIOME.rock]: 0.28,
+  [BIOME.snow]: 0.08,
 };
 
 const TRUNK_COLOR = 0x6b4a34;
-const BORDER_COLOR = 0xf7f0dc;
+/** Dunkle, klar abgesetzte Ländergrenze auf dem Boden (v0.7). */
+const BORDER_COLOR = 0xffd23f;
 const CANOPY_COLORS = [0x3f6b3a, 0x4d7a42, 0x5a8746, 0x46703c, 0x668f4c];
 const BUSH_COLORS = [0x567a45, 0x62864b, 0x4c7040];
 const ROCK_COLORS = [0x8e8c86, 0x9d9a92, 0x7f7d77, 0xa5a29a];
@@ -139,6 +140,8 @@ export function buildTerrain(grid: EuropeGrid, quality: QualitySettings, texture
   const sandMat = makeMaterial(textures.sand, 'terrain-sand');
   const plainMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   materials.push(plainMat);
+  const borderMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  materials.push(borderMat);
 
   const groundBatch = new InstanceBatch();
   const rockBatch = new InstanceBatch();
@@ -159,7 +162,20 @@ export function buildTerrain(grid: EuropeGrid, quality: QualitySettings, texture
     countryColors.set(code, c);
   }
 
-  // 1) Höhenblöcke.
+  // 1) Höhenblöcke mit dicken Ländergrenzen.
+  const borderRadius = borderBandRadius(subSize);
+  const nearForeignLand = (sc: number, sr: number, code: string): boolean => {
+    for (let dr = -borderRadius; dr <= borderRadius; dr += 1) {
+      for (let dc = -borderRadius; dc <= borderRadius; dc += 1) {
+        if (dc === 0 && dr === 0) continue;
+        // Nur gerade Nachbarn, damit die Linie sauber der Grenze folgt.
+        if (Math.abs(dc) + Math.abs(dr) > borderRadius) continue;
+        const other = grid.subCodeAt(sc + dc, sr + dr);
+        if (other && other !== code) return true;
+      }
+    }
+    return false;
+  };
   const color = new THREE.Color();
   const biomeColor = new THREE.Color();
   for (let sr = 0; sr < subRows; sr += 1) {
@@ -173,12 +189,14 @@ export function buildTerrain(grid: EuropeGrid, quality: QualitySettings, texture
       biomeColor.setHex(BIOME_COLORS[biome] ?? BIOME_COLORS[BIOME.plain]!);
       const blend = COUNTRY_BLEND[biome] ?? 0.35;
       color.copy(biomeColor).lerp(tint, blend);
-      const noise = (hash(sc * 12.9898 + sr * 78.233) - 0.5) * 0.09;
-      color.offsetHSL(0, 0, noise);
+      // Körnung: grobe und feine Helligkeitsschwankung wie Erde und Gras.
+      const grain = (hash(sc * 12.9898 + sr * 78.233) - 0.5) * 0.08 + (hash(sc * 3.17 + sr * 9.71) - 0.5) * 0.06;
+      color.offsetHSL(0, 0, grain);
       // Texturen sind grau und dunkeln ab: etwas aufhellen.
-      color.multiplyScalar(1.16);
+      color.multiplyScalar(1.18);
 
-      const top = Math.max(height, 0.28);
+      const isBorder = biome !== BIOME.beach && nearForeignLand(sc, sr, code);
+      const top = Math.max(height, 0.28) + (isBorder ? 0.06 : 0);
       const bottom = -0.25;
       const blockH = top - bottom;
       const blockW = subSize * 0.985;
@@ -190,9 +208,10 @@ export function buildTerrain(grid: EuropeGrid, quality: QualitySettings, texture
         sy: blockH,
         sz: blockW,
         ry: 0,
-        color: color.getHex(),
+        color: isBorder ? BORDER_COLOR : color.getHex(),
       };
-      if (biome === BIOME.beach) sandBatch.add(placement);
+      if (isBorder) borderBatch.add(placement);
+      else if (biome === BIOME.beach) sandBatch.add(placement);
       else if (biome === BIOME.rock || biome === BIOME.snow) rockBatch.add(placement);
       else groundBatch.add(placement);
     }
@@ -208,47 +227,8 @@ export function buildTerrain(grid: EuropeGrid, quality: QualitySettings, texture
   addBatch(groundBatch, 'land-ground', groundMat, box, false);
   addBatch(rockBatch, 'land-rock', rockMat, box, false);
   addBatch(sandBatch, 'land-sand', sandMat, box, false);
-
-  // 2) Grenzlinien zwischen Ländern, sauber auf der Oberkante.
-  const borderColor = BORDER_COLOR;
-  const borderW = Math.max(0.1, subSize * 0.2);
-  for (let sr = 0; sr < subRows; sr += 1) {
-    for (let sc = 0; sc < subCols; sc += 1) {
-      const code = grid.subCodeAt(sc, sr);
-      if (!code) continue;
-      const h = grid.subHeightAt(sc, sr);
-      const p = grid.subCenter(sc, sr);
-      const right = grid.subCodeAt(sc + 1, sr);
-      if (right && right !== code) {
-        const h2 = grid.subHeightAt(sc + 1, sr);
-        borderBatch.add({
-          x: p.x + subSize / 2,
-          y: Math.max(h, h2) + 0.06,
-          z: p.z,
-          sx: borderW,
-          sy: 0.14,
-          sz: subSize * 1.02,
-          ry: 0,
-          color: borderColor,
-        });
-      }
-      const down = grid.subCodeAt(sc, sr + 1);
-      if (down && down !== code) {
-        const h2 = grid.subHeightAt(sc, sr + 1);
-        borderBatch.add({
-          x: p.x,
-          y: Math.max(h, h2) + 0.06,
-          z: p.z + subSize / 2,
-          sx: subSize * 1.02,
-          sy: 0.14,
-          sz: borderW,
-          ry: 0,
-          color: borderColor,
-        });
-      }
-    }
-  }
-  addBatch(borderBatch, 'country-borders', plainMat);
+  // 2) Grenzblöcke: dunkle, 2 bis 3 Blöcke breite Linie auf dem Boden.
+  addBatch(borderBatch, 'country-borders', borderMat, box, false);
 
   // 3) Städte als kleine Häuserblöcke.
   const cityPoints: Array<{ x: number; z: number; radius: number }> = [];
