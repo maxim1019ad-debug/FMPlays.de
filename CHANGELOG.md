@@ -1,5 +1,15 @@
 # Changelog
 
+## V2.1 – Europa-Krone v0.4 mit Strategie-Modus (27.12.2026)
+
+- **Europa-Krone v0.4 (Baustein D):** Strategie-Modus als `EuropaModule` in `src/europa/strategy/`: Karte von oben, Umschalten per Knopf „Karte“ oben rechts oder Taste K.
+- Länder antippen, eigenes Land gold hervorgehoben, Truppenzahl über jedem Land, klare dunkle Grenzen, Truppen-Badges in Gold (Spieler) und Dunkelblau/Landesfarbe (KI).
+- Truppen sammeln, in Nachbarländer schicken und angreifen; mehr Truppen gewinnen mit Verlusten, Gleichstand hält der Verteidiger. KI-Länder nutzen Profile und `strategyTendencies` aus `src/europa/ai/` (leicht greift selten an, profi schnell und aggressiv, mit Zögern und Vorpreschen).
+- Ziel: 10 Länder in 3 Minuten erobern; Anzeige mit Ziel, Zeit und Führendem, klares Sieg-/Niederlage-Fenster mit „Nochmal“.
+- Handy ab 360 px: alle Knöpfe mindestens 44 px, keine Überlappung, Karte per zwei Fingern, Mausrad oder +/− zoombar.
+- KI-Figuren aus Baustein C bleiben im Strategie-Modus sichtbar. `src/europa/ai/` und `src/europa/world/` wurden nicht umgebaut.
+- Portal-Version V2.0 → V2.1 (`PORTAL_VERSION`, `MAIN_GAME`, `CHANGELOG_V21`, Titel, Metadaten, Server/API), Spieleliste zeigt Europa-Krone v0.4.
+
 ## V2.0 – Europa-Krone v0.3 mit neuem HUD (27.12.2026)
 
 - **Europa-Krone v0.3 (Baustein E):** HUD oben mit Land, Stadt, Version v0.3, Vollbild- und Menü-Knopf; kurze Steuerzeile am Desktop blendet nach 6 Sekunden aus.

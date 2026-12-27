@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Crown, Maximize, Menu, Minimize } from 'lucide-react';
-import type { EuropaGameSnapshot } from '../shared/types.ts';
+import { ArrowLeft, Crown, Footprints, Map, Maximize, Menu, Minimize } from 'lucide-react';
+import type { EuropaGameSnapshot, GameMode } from '../shared/types.ts';
 
 interface GameHudProps {
   snapshot: EuropaGameSnapshot;
   onOpenMenu: () => void;
+  mode: GameMode;
+  onToggleMode: () => void;
   fullscreen: boolean;
   fullscreenSupported: boolean;
   onToggleFullscreen: () => void;
@@ -16,6 +18,8 @@ const HINT_VISIBLE_MS = 6000;
 export function GameHud({
   snapshot,
   onOpenMenu,
+  mode,
+  onToggleMode,
   fullscreen,
   fullscreenSupported,
   onToggleFullscreen,
@@ -102,13 +106,31 @@ export function GameHud({
           </div>
         </div>
 
-        <div className="flex justify-center px-1">
-          <p
-            data-testid="europa-ort"
-            className="max-w-full truncate rounded-full border border-sky-400/25 bg-[#08101c]/85 px-3 py-1 text-center text-[11px] font-bold text-sky-100 shadow sm:text-xs"
+        <div className="flex items-center justify-end gap-1.5 px-1 sm:justify-center">
+          {mode !== 'strategy' && (
+            <p
+              data-testid="europa-ort"
+              className="max-w-[170px] truncate rounded-full border border-sky-400/25 bg-[#08101c]/85 px-3 py-1 text-center text-[11px] font-bold text-sky-100 shadow sm:max-w-full sm:text-xs"
+            >
+              {place}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={onToggleMode}
+            data-testid="europa-mode-btn"
+            aria-label={mode === 'strategy' ? 'Zurück zum Laufen' : 'Strategie-Karte öffnen'}
+            title={mode === 'strategy' ? 'Zurück zum Laufen (K)' : 'Strategie-Karte öffnen (K)'}
+            className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber-300/50 bg-[#0b1524]/92 px-3 text-xs font-extrabold text-amber-100 shadow-lg backdrop-blur-sm transition-colors hover:bg-[#132238] hover:text-white"
           >
-            {place}
-          </p>
+            {mode === 'strategy' ? (
+              <Footprints className="h-4 w-4 shrink-0" />
+            ) : (
+              <Map className="h-4 w-4 shrink-0" />
+            )}
+            {mode === 'strategy' ? 'Laufen' : 'Karte'}
+            <kbd className="hidden rounded border border-amber-200/40 px-1 font-mono text-[9px] sm:inline">K</kbd>
+          </button>
         </div>
       </header>
 

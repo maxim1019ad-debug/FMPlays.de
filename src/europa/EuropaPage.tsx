@@ -7,6 +7,8 @@ import { createEuropaEngine, type EuropaEngine } from './game/engine.ts';
 import { GameHud } from './hud/GameHud.tsx';
 import { GameMenu } from './hud/GameMenu.tsx';
 import { TouchControls } from './hud/TouchControls.tsx';
+import { createStrategyModule, type StrategyModule } from './strategy/strategyMode.ts';
+import { StrategyHud } from './strategy/strategyHud.tsx';
 import { EUROPA_TITLE, EUROPA_VERSION } from './shared/constants.ts';
 import type { EuropaGameSnapshot } from './shared/types.ts';
 
@@ -37,6 +39,7 @@ export default function EuropaPage() {
   const [touch, setTouch] = useState<boolean>(() => detectTouch());
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [strategy, setStrategy] = useState<StrategyModule | null>(null);
 
   useEffect(() => {
     document.title = `${EUROPA_TITLE} ${EUROPA_VERSION} – FMPlays`;
@@ -79,23 +82,33 @@ export default function EuropaPage() {
     });
   }, []);
 
+  const toggleMode = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setMode(engine.getMode() === 'walk' ? 'strategy' : 'walk');
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     let engine: EuropaEngine | null = null;
+    let strategyModule: StrategyModule | null = null;
     try {
+      const ai = createAiController();
+      strategyModule = createStrategyModule();
       engine = createEuropaEngine({
         canvas,
         input,
         onSnapshot: setSnapshot,
-        modules: [createAiController()],
+        modules: [ai, strategyModule],
       });
     } catch (error) {
       console.error('[Europa-Krone] 3D-Start fehlgeschlagen:', error);
       return;
     }
     engineRef.current = engine;
+    setStrategy(strategyModule);
     engine.setPaused(menuOpenRef.current);
 
     const detachKeys = attachKeyboard(input, () => {
@@ -105,6 +118,14 @@ export default function EuropaPage() {
       }
       setMenuOpen((open) => !open);
     });
+    const handleModeKey = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyK' || event.repeat) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (menuOpenRef.current) return;
+      event.preventDefault();
+      toggleMode();
+    };
+    window.addEventListener('keydown', handleModeKey);
     const detachLook = attachPointerLook(canvas, input);
     const handleVisibility = () => {
       if (document.hidden) {
@@ -116,12 +137,14 @@ export default function EuropaPage() {
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('keydown', handleModeKey);
       detachLook();
       detachKeys();
       engine?.dispose();
       engineRef.current = null;
+      setStrategy(null);
     };
-  }, [input]);
+  }, [input, toggleMode]);
 
   useEffect(() => {
     menuOpenRef.current = menuOpen;
@@ -152,13 +175,19 @@ export default function EuropaPage() {
         <GameHud
           snapshot={snapshot}
           onOpenMenu={() => setMenuOpen(true)}
+          mode={snapshot.mode}
+          onToggleMode={toggleMode}
           fullscreen={fullscreen}
           fullscreenSupported={fullscreenSupported}
           onToggleFullscreen={toggleFullscreen}
         />
       )}
 
-      {!menuOpen && touch && <TouchControls input={input} />}
+      {!menuOpen && snapshot.mode === 'strategy' && strategy && (
+        <StrategyHud strategy={strategy} onExitToWalk={toggleMode} />
+      )}
+
+      {!menuOpen && touch && snapshot.mode === 'walk' && <TouchControls input={input} />}
 
       {menuOpen && (
         <GameMenu

@@ -15,6 +15,7 @@ import type {
   EuropaGameSnapshot,
   EuropaModule,
   EuropaModuleContext,
+  GameMode,
   PlayerState,
   RegionInfo,
 } from '../shared/types.ts';
@@ -34,6 +35,9 @@ export interface EuropaEngine {
   setPaused(paused: boolean): void;
   /** Setzt Spieler und Kamera an den Startpunkt zurück. */
   resetPlayer(): void;
+  /** Schaltet zwischen Laufen (dritte Person) und Strategie (Karte von oben) um. */
+  setMode(mode: GameMode): void;
+  getMode(): GameMode;
   dispose(): void;
   readonly grid: EuropeGrid;
   getPlayer(): PlayerState;
@@ -61,7 +65,8 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xbfe4ff);
-  scene.fog = new THREE.Fog(0xbfe4ff, 55, 150);
+  const walkFog = new THREE.Fog(0xbfe4ff, 55, 150);
+  scene.fog = walkFog;
 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 420);
 
@@ -82,6 +87,7 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
   };
   let cameraState: CameraState = createCameraState();
   let paused = true;
+  let mode: GameMode = 'walk';
   let disposed = false;
   let elapsedSec = 0;
   let snapshotTimer = 0;
@@ -91,6 +97,7 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
     avatar.group.position.set(player.x, player.y, player.z);
     avatar.group.rotation.y = player.yaw;
     const pose = cameraPose(cameraState, player, grid);
+    camera.up.set(0, 1, 0);
     camera.position.set(pose.x, pose.y, pose.z);
     camera.lookAt(pose.targetX, pose.targetY, pose.targetZ);
   }
@@ -102,7 +109,7 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
     lastRegionKey = key;
     onSnapshot({
       version: EUROPA_VERSION,
-      mode: 'walk',
+      mode,
       player: { ...player },
       camera: { ...cameraState },
       region,
@@ -128,29 +135,52 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
     lastTime = now;
 
     if (!paused) {
-      const look = input.consumeLook();
-      if (look.dx !== 0 || look.dy !== 0) {
-        cameraState = turnCamera(cameraState, look.dx, look.dy, LOOK_SENSITIVITY);
+      if (mode === 'walk') {
+        const look = input.consumeLook();
+        if (look.dx !== 0 || look.dy !== 0) {
+          cameraState = turnCamera(cameraState, look.dx, look.dy, LOOK_SENSITIVITY);
+        }
+        const move = input.readMove();
+        player = stepPlayer(player, move, cameraState.yaw, dt, grid);
+        avatar.update(dt, player.moving);
+        elapsedSec += dt;
+
+        const context: EuropaModuleContext = {
+          dt,
+          elapsedSec,
+          mode: 'walk',
+          input: move,
+          player,
+          camera: cameraState,
+          scene,
+          grid,
+          viewCamera: camera,
+          canvas,
+        };
+        for (const mod of modules) mod.update(context);
+
+        world.update(dt, elapsedSec);
+        applyPlayerToScene();
+      } else {
+        // Strategie-Modus: Kamera und Auswahl gehören dem Strategie-Modul.
+        input.consumeLook();
+        avatar.update(dt, false);
+        elapsedSec += dt;
+        const context: EuropaModuleContext = {
+          dt,
+          elapsedSec,
+          mode,
+          input: { forward: 0, right: 0 },
+          player,
+          camera: cameraState,
+          scene,
+          grid,
+          viewCamera: camera,
+          canvas,
+        };
+        for (const mod of modules) mod.update(context);
+        world.update(dt, elapsedSec);
       }
-      const move = input.readMove();
-      player = stepPlayer(player, move, cameraState.yaw, dt, grid);
-      avatar.update(dt, player.moving);
-      elapsedSec += dt;
-
-      const context: EuropaModuleContext = {
-        dt,
-        elapsedSec,
-        mode: 'walk',
-        input: move,
-        player,
-        camera: cameraState,
-        scene,
-        grid,
-      };
-      for (const mod of modules) mod.update(context);
-
-      world.update(dt, elapsedSec);
-      applyPlayerToScene();
 
       snapshotTimer += dt;
       if (snapshotTimer >= 0.12) {
@@ -182,6 +212,15 @@ export function createEuropaEngine(options: EuropaEngineOptions): EuropaEngine {
   return {
     grid,
     getPlayer: () => ({ ...player }),
+    getMode: () => mode,
+    setMode: (next: GameMode) => {
+      if (next === mode) return;
+      mode = next;
+      input.reset();
+      scene.fog = mode === 'walk' ? walkFog : null;
+      if (mode === 'walk') applyPlayerToScene();
+      emitSnapshot(true);
+    },
     setPaused: (next: boolean) => {
       paused = next;
       lastTime = performance.now();

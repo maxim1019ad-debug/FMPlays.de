@@ -149,16 +149,30 @@ export const CHANGELOG_V20: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V21: ChangelogEntry = {
+  version: 'V2.1',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.4: Strategie-Modus mit Truppen und Ziel',
+  items: [
+    'Europa-Krone (v0.4): Neuer Strategie-Modus, Knopf „Karte“ oben rechts oder Taste K schaltet zwischen Laufen und Karte von oben um',
+    'Länder antippen, eigenes Land gold markiert, Truppenzahl über jedem Land, Grenzen klar sichtbar, Karte am Handy zoombar',
+    'Truppen sammeln, in Nachbarländer schicken und angreifen; mehr Truppen gewinnen mit Verlusten, eigene und KI-Truppen in verschiedenen Farben',
+    'KI-Länder nutzen ihre Profile von leicht bis profi: leichte greifen selten an, profi schnell und aggressiv, mit Zögern und Vorpreschen',
+    'Ziel: 10 Länder in 3 Minuten erobern; Anzeige zeigt Ziel, Zeit und wer führt; Sieg oder Niederlage erscheint klar',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.4',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.0',
-  statusLabel: 'V2.0',
+  title: 'FMPlays Portal V2.1',
+  statusLabel: 'V2.1',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.3 bringt neues HUD, Pausenmenü und Vollbild.',
-  roadmapTarget: 'Europa-Krone: Strategie und Multiplayer',
-  highlights: ['Europa-Krone v0.3', 'HUD und Handy-Feinschliff', 'Strategie geplant'],
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.4 bringt den Strategie-Modus mit Truppen, KI-Gegnern und Ziel.',
+  roadmapTarget: 'Europa-Krone: Multiplayer',
+  highlights: ['Europa-Krone v0.4', 'Strategie-Modus', 'Truppen und KI-Gegner'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

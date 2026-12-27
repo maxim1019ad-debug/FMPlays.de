@@ -1,0 +1,927 @@
+import * as THREE from 'three';
+import { createRng, type RandomSource } from '../ai/figureLogic.ts';
+import { createCountryProfiles, type AiCountryBehaviorProfile } from '../ai/profiles.ts';
+import { WORLD_HALF_DEPTH, WORLD_HALF_WIDTH } from '../shared/constants.ts';
+import type {
+  CountryCode,
+  EuropaModule,
+  EuropaModuleContext,
+  StrategyCountryState,
+} from '../shared/types.ts';
+import type { EuropeGrid } from '../world/grid.ts';
+import {
+  buildAdjacency,
+  createInitialStrategyState,
+  findLeader,
+  gatherTroops,
+  orderMove,
+  playerCountryCount,
+  STRATEGY_PLAYER,
+  tickStrategy,
+  troopTotal,
+  type AdjacencyMap,
+  type LeaderInfo,
+  type StrategyEvent,
+  type StrategyState,
+  type StrategyStatus,
+} from './strategyState.ts';
+
+/** Baustein D: Strategie-Modus als EuropaModule (Karte von oben, Auswahl, Truppen, KI). */
+
+export interface StrategyCountryView {
+  code: CountryCode;
+  name: string;
+  owner: CountryCode;
+  ownerName: string;
+  ownerColor: string;
+  troops: number;
+  isPlayer: boolean;
+  adjacent: boolean;
+  selected: boolean;
+  target: boolean;
+}
+
+export interface StrategySnapshot {
+  status: StrategyStatus;
+  elapsedSec: number;
+  durationSec: number;
+  goalCountries: number;
+  playerCountries: number;
+  playerTroops: number;
+  leader: LeaderInfo;
+  selected: CountryCode | null;
+  target: CountryCode | null;
+  info: CountryCode | null;
+  countries: Record<CountryCode, StrategyCountryView>;
+  targets: CountryCode[];
+  events: StrategyEvent[];
+  notice: string | null;
+  canGather: boolean;
+}
+
+export interface StrategyModuleOptions {
+  seed?: number;
+  profiles?: Record<CountryCode, AiCountryBehaviorProfile>;
+}
+
+export interface StrategyModule extends EuropaModule {
+  readonly id: 'strategy';
+  subscribe(listener: (snapshot: StrategySnapshot) => void): () => void;
+  getSnapshot(): StrategySnapshot;
+  tapCountry(code: CountryCode | null): void;
+  clearSelection(): void;
+  gather(): void;
+  send(amount: number): void;
+  reset(): void;
+  zoomBy(factor: number): void;
+}
+
+const CAMERA_FOV = 55;
+const MIN_CAMERA_HEIGHT = 22;
+const BADGE_OFFSET_PX = 0;
+
+const PLAYER_OVERLAY = new THREE.Color('#fbbf24');
+const WHITE = new THREE.Color(0xffffff);
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function emptyLeader(): LeaderInfo {
+  return { owner: STRATEGY_PLAYER, name: 'Deutschland', color: '#fbbf24', count: 0, troops: 0, isPlayer: true };
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+interface CellRef {
+  code: CountryCode;
+  col: number;
+  row: number;
+  x: number;
+  z: number;
+  y: number;
+}
+
+interface BadgeEntry {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  sprite: THREE.Sprite;
+  anchor: { x: number; y: number; z: number };
+  drawnKey: string;
+}
+
+export function createStrategyModule(options: StrategyModuleOptions = {}): StrategyModule {
+  const seed = options.seed ?? 20261228;
+
+  let grid: EuropeGrid | null = null;
+  let sceneRef: THREE.Scene | null = null;
+  let viewCamera: THREE.PerspectiveCamera | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+  let profiles: Record<CountryCode, AiCountryBehaviorProfile> = {};
+  let adjacency: AdjacencyMap = {};
+  let state: StrategyState | null = null;
+  let rng: RandomSource = createRng(seed ^ 0x51f15e);
+  let initialized = false;
+  let disposed = false;
+  let active = false;
+
+  let selected: CountryCode | null = null;
+  let target: CountryCode | null = null;
+  let info: CountryCode | null = null;
+  let notice: string | null = null;
+
+  const listeners = new Set<(snapshot: StrategySnapshot) => void>();
+
+  // Sichtbare Ebene in der 3D-Szene.
+  let root: THREE.Group | null = null;
+  let ownershipMesh: THREE.InstancedMesh | null = null;
+  let borderLines: THREE.LineSegments | null = null;
+  let selectedOutline: THREE.LineSegments | null = null;
+  let targetOutline: THREE.LineSegments | null = null;
+  const badgeEntries: Record<CountryCode, BadgeEntry> = {};
+  const cells: CellRef[] = [];
+  const cellsByCountry: Record<CountryCode, CellRef[]> = {};
+  let ownershipDirty = true;
+  let badgeDirty = true;
+  let selectionDirty = true;
+
+  // Kamera von oben.
+  let camCenter = { x: 0, z: 0 };
+  let camHeight = 80;
+  let fitHeight = 80;
+  let minHeight = 26;
+  let maxHeight = 160;
+  let lastFit = 0;
+
+  // Zeiger: Tippen wählt, Ziehen verschiebt, zwei Finger zoomen.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let dragPointerId: number | null = null;
+  let dragStart: { x: number; y: number } | null = null;
+  let dragMoved = false;
+  let pinchDist = 0;
+
+  let notifyTimer = 0;
+  let notifyPending = false;
+
+  const raycaster = new THREE.Raycaster();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.2);
+  const hitPoint = new THREE.Vector3();
+
+  function emptySnapshot(): StrategySnapshot {
+    return {
+      status: 'running',
+      elapsedSec: 0,
+      durationSec: 180,
+      goalCountries: 10,
+      playerCountries: 0,
+      playerTroops: 0,
+      leader: emptyLeader(),
+      selected: null,
+      target: null,
+      info: null,
+      countries: {},
+      targets: [],
+      events: [],
+      notice: null,
+      canGather: false,
+    };
+  }
+
+  function canGatherIn(code: CountryCode): boolean {
+    if (!state) return false;
+    const home = state.countries[code];
+    if (!home || home.owner !== STRATEGY_PLAYER) return false;
+    return (adjacency[code] ?? []).some((neighbor) => {
+      const n = state!.countries[neighbor];
+      return n && n.owner === STRATEGY_PLAYER && n.troops >= 2;
+    });
+  }
+
+  function getSnapshot(): StrategySnapshot {
+    if (!state || !grid) return emptySnapshot();
+    const current = state;
+    const selectedCode = selected;
+    const targetCodes = selectedCode ? adjacency[selectedCode] ?? [] : [];
+    const countries: Record<CountryCode, StrategyCountryView> = {};
+    for (const code of Object.keys(current.countries)) {
+      const country: StrategyCountryState = current.countries[code]!;
+      const ownerDef = grid.countries[country.owner];
+      countries[code] = {
+        code,
+        name: grid.countries[code]?.name ?? code,
+        owner: country.owner,
+        ownerName: ownerDef?.name ?? country.owner,
+        ownerColor: country.owner === STRATEGY_PLAYER ? '#fbbf24' : ownerDef?.color ?? '#38bdf8',
+        troops: country.troops,
+        isPlayer: country.owner === STRATEGY_PLAYER,
+        adjacent: selectedCode ? targetCodes.includes(code) : false,
+        selected: code === selectedCode,
+        target: code === target,
+      };
+    }
+    return {
+      status: current.status,
+      elapsedSec: current.elapsedSec,
+      durationSec: current.durationSec,
+      goalCountries: current.goalCountries,
+      playerCountries: playerCountryCount(current),
+      playerTroops: troopTotal(current, STRATEGY_PLAYER),
+      leader: findLeader(current, grid),
+      selected: selectedCode,
+      target,
+      info,
+      countries,
+      targets: targetCodes.filter((code) => code !== selectedCode),
+      events: current.events.slice(-4),
+      notice,
+      canGather: selectedCode ? canGatherIn(selectedCode) : false,
+    };
+  }
+
+  function notify(): void {
+    if (listeners.size === 0) return;
+    const snapshot = getSnapshot();
+    for (const listener of listeners) listener(snapshot);
+  }
+
+  // ---------- 3D-Aufbau ----------
+
+  function cellTop(x: number, z: number): number {
+    if (!grid) return 1;
+    let top = grid.heightAt(x, z);
+    for (const dx of [-0.8, 0.8]) {
+      for (const dz of [-0.8, 0.8]) {
+        const h = grid.heightAt(x + dx, z + dz);
+        if (h > top) top = h;
+      }
+    }
+    return top;
+  }
+
+  function overlayColor(owner: CountryCode): THREE.Color {
+    if (owner === STRATEGY_PLAYER) return PLAYER_OVERLAY;
+    if (!grid) return WHITE;
+    const hex = grid.countries[owner]?.color ?? '#64748b';
+    return new THREE.Color(hex).lerp(WHITE, 0.22);
+  }
+
+  function outlinePositions(code: CountryCode): Float32Array {
+    if (!grid) return new Float32Array(0);
+    const list = cellsByCountry[code] ?? [];
+    const out: number[] = [];
+    for (const cell of list) {
+      const y = cell.y + 0.22;
+      const sides: Array<[number, number, number, number, number, number]> = [
+        [1, 0, cell.x + 1, cell.z - 1, cell.x + 1, cell.z + 1],
+        [-1, 0, cell.x - 1, cell.z - 1, cell.x - 1, cell.z + 1],
+        [0, 1, cell.x - 1, cell.z + 1, cell.x + 1, cell.z + 1],
+        [0, -1, cell.x - 1, cell.z - 1, cell.x + 1, cell.z - 1],
+      ];
+      for (const [dc, dr, x1, z1, x2, z2] of sides) {
+        const neighbor = grid.cellAt(cell.col + dc, cell.row + dr).code;
+        if (neighbor === code) continue;
+        out.push(x1, y, z1, x2, y, z2);
+      }
+    }
+    return new Float32Array(out);
+  }
+
+  function updateOutline(mesh: THREE.LineSegments, code: CountryCode | null): void {
+    const old = mesh.geometry;
+    if (!code) {
+      mesh.visible = false;
+      old.dispose();
+      mesh.geometry = new THREE.BufferGeometry();
+      return;
+    }
+    const positions = outlinePositions(code);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    mesh.geometry = geometry;
+    mesh.visible = positions.length > 0;
+    old.dispose();
+  }
+
+  function drawBadge(entry: BadgeEntry, code: CountryCode, troops: number, owner: CountryCode): void {
+    const key = `${owner}:${troops}`;
+    if (entry.drawnKey === key) return;
+    entry.drawnKey = key;
+    const ctx = entry.ctx;
+    const w = entry.canvas.width;
+    const h = entry.canvas.height;
+    const isPlayer = owner === STRATEGY_PLAYER;
+    const ownerColor = grid?.countries[owner]?.color ?? '#38bdf8';
+    ctx.clearRect(0, 0, w, h);
+    roundRect(ctx, 8, 8, w - 16, h - 16, 30);
+    ctx.fillStyle = isPlayer ? '#fbbf24' : 'rgba(11,21,36,0.94)';
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = isPlayer ? '#fff7d6' : ownerColor;
+    ctx.stroke();
+    ctx.font = '800 50px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isPlayer ? '#08101c' : '#e0f2fe';
+    ctx.fillText(String(troops), w / 2, h / 2 + 3);
+    entry.texture.needsUpdate = true;
+    void code;
+  }
+
+  function buildVisuals(scene: THREE.Scene, gridRef: EuropeGrid): void {
+    root = new THREE.Group();
+    root.name = 'strategy-overlay';
+    scene.add(root);
+
+    for (const code of Object.keys(gridRef.countries)) {
+      cellsByCountry[code] = [];
+    }
+
+    // Zellen und Aufbau fuer Besitzfarben, Grenzen und Auswahl.
+    for (let row = 0; row < gridRef.rows; row += 1) {
+      for (let col = 0; col < gridRef.cols; col += 1) {
+        const code = gridRef.cellAt(col, row).code;
+        if (!code) continue;
+        const p = gridRef.colRowToWorld(col, row);
+        const cell: CellRef = {
+          code,
+          col,
+          row,
+          x: p.x,
+          z: p.z,
+          y: cellTop(p.x, p.z) + 0.12,
+        };
+        cells.push(cell);
+        (cellsByCountry[code] ??= []).push(cell);
+      }
+    }
+
+    for (const code of Object.keys(gridRef.countries)) {
+      paintBadgeAnchor(code, gridRef);
+    }
+
+    const plane = new THREE.PlaneGeometry(1.97, 1.97);
+    plane.rotateX(-Math.PI / 2);
+    const ownershipMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    ownershipMesh = new THREE.InstancedMesh(plane, ownershipMat, cells.length);
+    ownershipMesh.frustumCulled = false;
+    ownershipMesh.renderOrder = 3;
+    const matrix = new THREE.Matrix4();
+    cells.forEach((cell, index) => {
+      matrix.makeTranslation(cell.x, cell.y, cell.z);
+      ownershipMesh!.setMatrixAt(index, matrix);
+    });
+    ownershipMesh.instanceMatrix.needsUpdate = true;
+    root.add(ownershipMesh);
+
+    // Klare dunkle Grenzlinien zwischen den Ländern.
+    const borderPositions: number[] = [];
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [0, 1],
+    ];
+    for (const cell of cells) {
+      for (const [dc, dr] of dirs) {
+        const neighborCode = gridRef.cellAt(cell.col + dc, cell.row + dr).code;
+        if (!neighborCode || neighborCode === cell.code) continue;
+        const neighbor = gridRef.colRowToWorld(cell.col + dc, cell.row + dr);
+        const neighborY = cellTop(neighbor.x, neighbor.z) + 0.12;
+        const y = Math.max(cell.y, neighborY) + 0.08;
+        if (dc === 1) borderPositions.push(cell.x + 1, y, cell.z - 1, cell.x + 1, y, cell.z + 1);
+        else borderPositions.push(cell.x - 1, y, cell.z + 1, cell.x + 1, y, cell.z + 1);
+      }
+    }
+    const borderGeo = new THREE.BufferGeometry();
+    borderGeo.setAttribute('position', new THREE.Float32BufferAttribute(borderPositions, 3));
+    const borderMat = new THREE.LineBasicMaterial({
+      color: 0x08101c,
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+    });
+    borderLines = new THREE.LineSegments(borderGeo, borderMat);
+    borderLines.renderOrder = 6;
+    borderLines.frustumCulled = false;
+    root.add(borderLines);
+
+    const makeOutline = (color: number): THREE.LineSegments => {
+      const mesh = new THREE.LineSegments(
+        new THREE.BufferGeometry(),
+        new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.98 }),
+      );
+      mesh.renderOrder = 25;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      root!.add(mesh);
+      return mesh;
+    };
+    selectedOutline = makeOutline(0xfef08a);
+    targetOutline = makeOutline(0xfb7185);
+
+    // Truppenzahlen als scharfe Sprites ueber jedem Land.
+    for (const code of Object.keys(gridRef.countries)) {
+      const badge = badgeEntries[code];
+      if (!badge) continue;
+      badge.sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: badge.texture,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      badge.sprite.renderOrder = 30;
+      root.add(badge.sprite);
+    }
+
+    refreshOwnership();
+    refreshBadges();
+    refreshSelection();
+    root.visible = false;
+  }
+
+  function paintBadgeAnchor(code: CountryCode, gridRef: EuropeGrid): void {
+    const centroid = gridRef.labelAnchor(code) ?? { x: 0, z: 0 };
+    // Bei Ländern mit Inseln liegt der Mittelpunkt manchmal im Meer: nächste echte Landzelle nehmen.
+    let anchor = centroid;
+    let bestDist = Infinity;
+    for (const cell of cellsByCountry[code] ?? []) {
+      const d = (cell.x - centroid.x) ** 2 + (cell.z - centroid.z) ** 2;
+      if (d < bestDist) {
+        bestDist = d;
+        anchor = { x: cell.x, z: cell.z };
+      }
+    }
+    const baseY = Math.max(gridRef.heightAt(anchor.x, anchor.z), gridRef.countries[code]?.height ?? 1) + 2.4;
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = 192;
+    canvasEl.height = 96;
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) return;
+    const texture = new THREE.CanvasTexture(canvasEl);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    if (!badgeEntries[code]) {
+      badgeEntries[code] = {
+        canvas: canvasEl,
+        ctx,
+        texture,
+        sprite: null as unknown as THREE.Sprite,
+        anchor: { x: anchor.x, y: baseY, z: anchor.z },
+        drawnKey: '',
+      };
+    }
+  }
+
+  function refreshOwnership(): void {
+    if (!ownershipMesh || !state || !grid) return;
+    const color = new THREE.Color();
+    cells.forEach((cell, index) => {
+      const owner = state!.countries[cell.code]?.owner ?? cell.code;
+      color.copy(overlayColor(owner));
+      ownershipMesh!.setColorAt(index, color);
+    });
+    if (ownershipMesh.instanceColor) ownershipMesh.instanceColor.needsUpdate = true;
+    ownershipDirty = false;
+  }
+
+  function refreshBadges(): void {
+    if (!state || !grid) return;
+    for (const code of Object.keys(badgeEntries)) {
+      const entry = badgeEntries[code];
+      if (!entry || !entry.sprite) continue;
+      const country = state.countries[code];
+      if (!country) continue;
+      drawBadge(entry, code, country.troops, country.owner);
+      entry.sprite.visible = true;
+    }
+    badgeDirty = false;
+  }
+
+  function refreshSelection(): void {
+    if (selectedOutline) updateOutline(selectedOutline, selected);
+    if (targetOutline) updateOutline(targetOutline, target);
+    selectionDirty = false;
+  }
+
+  // ---------- Kamera ----------
+
+  function recomputeFit(adjustHeight: boolean): void {
+    if (!canvas) return;
+    const width = Math.max(1, canvas.clientWidth);
+    const height = Math.max(1, canvas.clientHeight);
+    const aspect = Math.max(0.1, width / height);
+    const tan = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+    const halfW = WORLD_HALF_WIDTH + 4;
+    const halfH = WORLD_HALF_DEPTH + 6;
+    const fit = Math.max(halfH, halfW / aspect) / tan;
+    fitHeight = fit;
+    minHeight = Math.min(fit, Math.max(MIN_CAMERA_HEIGHT, fit * 0.28));
+    maxHeight = fit * 1.55;
+    if (adjustHeight && lastFit > 0 && Math.abs(fit - lastFit) > 0.5) {
+      camHeight = clamp((camHeight * fit) / lastFit, minHeight, maxHeight);
+    }
+    lastFit = fit;
+    camHeight = clamp(camHeight, minHeight, maxHeight);
+  }
+
+  function clampCamera(): void {
+    const limitX = Math.max(0, WORLD_HALF_WIDTH - 12);
+    const limitZ = Math.max(0, WORLD_HALF_DEPTH - 10);
+    camCenter.x = clamp(camCenter.x, -limitX, limitX);
+    camCenter.z = clamp(camCenter.z, -limitZ, limitZ);
+  }
+
+  function worldPerPixel(): number {
+    const height = canvas?.clientHeight ?? 600;
+    return (2 * camHeight * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2))) / Math.max(1, height);
+  }
+
+  function applyCamera(): void {
+    if (!viewCamera) return;
+    viewCamera.up.set(0, 0, -1);
+    viewCamera.position.set(camCenter.x, camHeight, camCenter.z + 0.001);
+    viewCamera.lookAt(camCenter.x, 0, camCenter.z);
+  }
+
+  function updateBadgeLayout(): void {
+    if (!canvas) return;
+    const wpp = worldPerPixel();
+    const compact = canvas.clientWidth < 480;
+    const pxW = compact ? 34 : 42;
+    const pxH = compact ? 21 : 26;
+    const offsetZ = BADGE_OFFSET_PX * wpp;
+    for (const entry of Object.values(badgeEntries)) {
+      if (!entry.sprite) continue;
+      entry.sprite.position.set(entry.anchor.x, entry.anchor.y, entry.anchor.z + offsetZ);
+      entry.sprite.scale.set(pxW * wpp, pxH * wpp, 1);
+    }
+  }
+
+  // ---------- Eingabe auf der Karte ----------
+
+  function pointerDistance(): number {
+    const list = [...pointers.values()];
+    if (list.length < 2) return 0;
+    const a = list[0]!;
+    const b = list[1]!;
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function resetPointers(): void {
+    pointers.clear();
+    dragPointerId = null;
+    dragStart = null;
+    dragMoved = false;
+    pinchDist = 0;
+  }
+
+  function selectAt(clientX: number, clientY: number): void {
+    if (!canvas || !viewCamera || !grid) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, viewCamera);
+    if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
+      const code = grid.countryAt(hitPoint.x, hitPoint.z)?.code ?? null;
+      tapCountry(code);
+    } else {
+      tapCountry(null);
+    }
+  }
+
+  function handlePointerDown(event: PointerEvent): void {
+    if (!active || !canvas) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) {
+      dragPointerId = event.pointerId;
+      dragStart = { x: event.clientX, y: event.clientY };
+      dragMoved = false;
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Ohne Capture funktioniert das Ziehen trotzdem, solange der Finger auf der Karte bleibt.
+      }
+    } else if (pointers.size === 2) {
+      dragMoved = true;
+      pinchDist = pointerDistance();
+    }
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    if (!active) return;
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const current = { x: event.clientX, y: event.clientY };
+    pointers.set(event.pointerId, current);
+    if (pointers.size >= 2) {
+      const distance = pointerDistance();
+      if (pinchDist > 0 && distance > 0) {
+        camHeight = clamp(camHeight * (pinchDist / distance), minHeight, maxHeight);
+        clampCamera();
+      }
+      pinchDist = distance;
+      return;
+    }
+    if (event.pointerId !== dragPointerId || !dragStart) return;
+    const totalDx = current.x - dragStart.x;
+    const totalDy = current.y - dragStart.y;
+    if (!dragMoved && Math.hypot(totalDx, totalDy) > 7) dragMoved = true;
+    if (!dragMoved) return;
+    const wpp = worldPerPixel();
+    camCenter.x -= (current.x - previous.x) * wpp;
+    camCenter.z -= (current.y - previous.y) * wpp;
+    clampCamera();
+  }
+
+  function handlePointerUp(event: PointerEvent): void {
+    const point = pointers.get(event.pointerId);
+    pointers.delete(event.pointerId);
+    if (!active) {
+      resetPointers();
+      return;
+    }
+    if (event.pointerId === dragPointerId) {
+      if (!dragMoved && dragStart && point) selectAt(point.x, point.y);
+      dragPointerId = null;
+      dragStart = null;
+      dragMoved = false;
+    }
+    if (pointers.size < 2) pinchDist = 0;
+    if (pointers.size === 1) {
+      const remaining = [...pointers.entries()][0]!;
+      dragPointerId = remaining[0];
+      dragStart = { x: remaining[1].x, y: remaining[1].y };
+      dragMoved = true;
+    }
+  }
+
+  function handleWheel(event: WheelEvent): void {
+    if (!active) return;
+    event.preventDefault();
+    const delta = clamp(event.deltaY, -240, 240);
+    camHeight = clamp(camHeight * (1 + delta * 0.0012), minHeight, maxHeight);
+    clampCamera();
+  }
+
+  function bindCanvas(canvasEl: HTMLCanvasElement): void {
+    canvasEl.addEventListener('pointerdown', handlePointerDown);
+    canvasEl.addEventListener('pointermove', handlePointerMove);
+    canvasEl.addEventListener('pointerup', handlePointerUp);
+    canvasEl.addEventListener('pointercancel', handlePointerUp);
+    canvasEl.addEventListener('lostpointercapture', handlePointerUp);
+    canvasEl.addEventListener('wheel', handleWheel, { passive: false });
+  }
+
+  function unbindCanvas(canvasEl: HTMLCanvasElement): void {
+    canvasEl.removeEventListener('pointerdown', handlePointerDown);
+    canvasEl.removeEventListener('pointermove', handlePointerMove);
+    canvasEl.removeEventListener('pointerup', handlePointerUp);
+    canvasEl.removeEventListener('pointercancel', handlePointerUp);
+    canvasEl.removeEventListener('lostpointercapture', handlePointerUp);
+    canvasEl.removeEventListener('wheel', handleWheel);
+  }
+
+  // ---------- Aktionen ----------
+
+  function tapCountry(code: CountryCode | null): void {
+    if (!state || !grid) return;
+    notice = null;
+    if (!code) {
+      selected = null;
+      target = null;
+      info = null;
+    } else if (selected && code !== selected && (adjacency[selected] ?? []).includes(code)) {
+      target = target === code ? null : code;
+      info = code;
+    } else if (state.countries[code]?.owner === STRATEGY_PLAYER) {
+      selected = code;
+      target = null;
+      info = code;
+    } else {
+      selected = null;
+      target = null;
+      info = code;
+    }
+    selectionDirty = true;
+    notify();
+  }
+
+  function clearSelection(): void {
+    selected = null;
+    target = null;
+    info = null;
+    notice = null;
+    selectionDirty = true;
+    notify();
+  }
+
+  function gather(): void {
+    if (!state || !grid || !selected) return;
+    const outcome = gatherTroops(state, selected, adjacency, grid);
+    notice = outcome.ok ? null : outcome.message;
+    ownershipDirty = true;
+    badgeDirty = true;
+    selectionDirty = true;
+    notify();
+  }
+
+  function send(amount: number): void {
+    if (!state || !grid || !selected || !target) return;
+    const outcome = orderMove(state, selected, target, amount, adjacency, grid, true);
+    if (outcome.ok) {
+      target = null;
+      info = selected;
+      notice = null;
+      ownershipDirty = true;
+      badgeDirty = true;
+      selectionDirty = true;
+    } else {
+      notice = outcome.message;
+    }
+    notify();
+  }
+
+  function reset(): void {
+    if (!grid) return;
+    state = createInitialStrategyState(grid, profiles, seed);
+    rng = createRng(seed ^ 0x51f15e);
+    selected = null;
+    target = null;
+    info = null;
+    notice = null;
+    camCenter = { x: 0, z: 0 };
+    camHeight = fitHeight;
+    lastFit = 0;
+    recomputeFit(false);
+    camHeight = fitHeight;
+    ownershipDirty = true;
+    badgeDirty = true;
+    selectionDirty = true;
+    refreshOwnership();
+    refreshBadges();
+    refreshSelection();
+    notify();
+  }
+
+  function zoomBy(factor: number): void {
+    camHeight = clamp(camHeight * factor, minHeight, maxHeight);
+    clampCamera();
+  }
+
+  /** Blendet Wolken und die alten Welt-Beschriftungen im Strategie-Modus aus. */
+  function setWorldHelpersHidden(hidden: boolean): void {
+    if (!sceneRef) return;
+    const clouds = sceneRef.getObjectByName('clouds');
+    if (clouds) clouds.visible = !hidden;
+    const labels = sceneRef.getObjectByName('labels');
+    if (labels) labels.visible = !hidden;
+  }
+
+  function initialize(ctx: EuropaModuleContext): boolean {
+    if (!ctx.grid || !ctx.scene || !ctx.viewCamera || !ctx.canvas) return false;
+    grid = ctx.grid;
+    sceneRef = ctx.scene;
+    viewCamera = ctx.viewCamera;
+    canvas = ctx.canvas;
+    const codes = Object.keys(grid.countries);
+    profiles = options.profiles ?? createCountryProfiles(codes);
+    adjacency = buildAdjacency(grid);
+    state = createInitialStrategyState(grid, profiles, seed);
+    rng = createRng(seed ^ 0x51f15e);
+    buildVisuals(ctx.scene, grid);
+    bindCanvas(canvas);
+    recomputeFit(false);
+    camHeight = fitHeight;
+    initialized = true;
+    return true;
+  }
+
+  return {
+    id: 'strategy',
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot,
+    tapCountry,
+    clearSelection,
+    gather,
+    send,
+    reset,
+    zoomBy,
+    update: (ctx) => {
+      if (disposed) return;
+      if (!initialized && !initialize(ctx)) return;
+      if (!state || !grid) return;
+
+      const shouldBeActive = ctx.mode === 'strategy';
+      if (shouldBeActive !== active) {
+        active = shouldBeActive;
+        if (root) root.visible = active;
+        setWorldHelpersHidden(active);
+        resetPointers();
+        if (active) {
+          recomputeFit(true);
+          applyCamera();
+          notifyPending = true;
+        }
+      }
+      if (!active) return;
+
+      recomputeFit(true);
+      const dt = Math.min(0.1, Math.max(0, ctx.dt));
+      if (state.status === 'running') {
+        const result = tickStrategy(state, dt, grid, profiles, adjacency, rng);
+        if (result.reinforced || result.aiActions > 0 || result.statusChanged) {
+          ownershipDirty = ownershipDirty || result.aiActions > 0;
+          badgeDirty = true;
+          selectionDirty = selectionDirty || result.aiActions > 0;
+          if (result.statusChanged) notifyPending = true;
+          if (result.aiActions > 0) notice = null;
+        }
+      }
+      applyCamera();
+      updateBadgeLayout();
+      if (ownershipDirty) refreshOwnership();
+      if (badgeDirty) refreshBadges();
+      if (selectionDirty) refreshSelection();
+
+      notifyTimer += dt;
+      if (notifyPending || notifyTimer >= 0.25) {
+        notifyTimer = 0;
+        notifyPending = false;
+        notify();
+      }
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      if (canvas) unbindCanvas(canvas);
+      listeners.clear();
+      if (root) {
+        root.removeFromParent();
+        root.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (mesh.geometry) mesh.geometry.dispose();
+          const material = (mesh as unknown as { material?: THREE.Material | THREE.Material[] }).material;
+          if (Array.isArray(material)) material.forEach((m) => m.dispose());
+          else material?.dispose();
+        });
+        root.clear();
+        root = null;
+      }
+      for (const code of Object.keys(badgeEntries)) {
+        badgeEntries[code]?.texture.dispose();
+        delete badgeEntries[code];
+      }
+      ownershipMesh = null;
+      borderLines = null;
+      selectedOutline = null;
+      targetOutline = null;
+      cells.length = 0;
+      for (const code of Object.keys(cellsByCountry)) delete cellsByCountry[code];
+      setWorldHelpersHidden(false);
+      state = null;
+      grid = null;
+      sceneRef = null;
+      viewCamera = null;
+      canvas = null;
+    },
+  };
+}
