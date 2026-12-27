@@ -1,12 +1,13 @@
 # CHAT-HANDOFF – FMPlays
 
-## Runde: Europa-Krone v0.3 / Portal V2.0 (27.12.2026) – Baustein E (HUD, Menü, Handy)
+## Runde: Europa-Krone v0.4 / Portal V2.1 (27.12.2026) – Baustein D (Strategie-Modus)
 
-- **Ziel:** HUD und Handy in `src/europa/hud/` und `src/europa/EuropaPage.tsx` fertig machen, Version Europa-Krone v0.2 → v0.3, Portal V1.9 → V2.0.
-- **Geändert:** `hud/GameHud.tsx` (Kopfzeile mit Land/Stadt, Version, Vollbild- und Menü-Knopf, Desktop-Hinweis blendet nach 6 s aus), `hud/GameMenu.tsx` (Start- und Pausenmenü getrennt, neuer Text zu KI-Ländern + Ziel Strategie/Multiplayer, Vollbild-Knopf), `hud/TouchControls.tsx` (Safe-Areas links/rechts/unten), `EuropaPage.tsx` (Pausenmodus, Vollbild über die Seite, HUD nur bei geschlossenem Menü).
-- **Nur für die Version angefasst:** `src/europa/shared/constants.ts` (v0.3), `src/data/games.ts`, `src/data/catalog.ts` (`CHANGELOG_V20`, `MAIN_GAME` V2.0), `src/components/GamesHub.tsx`, `src/App.tsx`, `src/utils/portalLogic.ts` (`PORTAL_VERSION` V2.0), `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, Tests `games.test.ts` und `portalLogic.test.ts`.
-- **Nicht angefasst:** `world/`, `ai/`, `player/`, `controls/`, `strategy/`, `shared/types.ts`.
-- **Befehle:** `npx tsc --noEmit`, `npm test` (64 grün), `npm run build`.
-- **Browser-Check:** Desktop 1024 px, Handy 360×640 px (Touch emuliert). Kein seitlicher Überlauf, Knöpfe ≥ 44 px, HUD und Menü überdecken sich nicht, Joystick bewegt den Spieler, Vollbild an/aus funktioniert auf beiden Größen. Build- und Konsolenfehler nur die 403-Meldung zum Manifest im Vite-Dev-Server.
-- **Screenshots:** `evidence/europa-v03-start-desktop.png`, `europa-v03-hud-desktop.png`, `europa-v03-fullscreen.png`, `europa-v03-start-360.png`, `europa-v03-hud-360.png`, `europa-v03-pause-360.png`, `europa-v03-fullscreen-360.png`.
-- **Offen:** Kein iPhone-Safari-Test (dort gibt es kein Seiten-Vollbild, der Knopf wird dann ausgeblendet). Nächste Bausteine: Welt-Feinschliff (A), Spieler/Kamera (B), Strategie (D), Multiplayer (F).
+- **Ziel:** Strategie-Modus in `src/europa/strategy/` bauen, Version Europa-Krone v0.3 → v0.4, Portal V2.0 → V2.1.
+- **Neu:** `strategy/strategyState.ts` (Regeln, Kampf, Sammeln, KI mit `strategyTendencies`, Zeit/Sieg/Niederlage), `strategy/strategyMode.ts` (EuropaModule, Karte von oben, Auswahl, Kamera/Pinch/Zoom, Truppen-Badges, Besitzfarben, Grenzen), `strategy/strategyHud.tsx` (Overlay), `strategy/strategyState.test.ts`, `strategy/README.md`.
+- **Verdrahtung:** `game/engine.ts` (`setMode`/`getMode`, Strategie-Kamera, `viewCamera`/`canvas` im Modul-Kontext, Nebel aus), `shared/types.ts` (additiv `viewCamera`, `canvas`), `hud/GameHud.tsx` (Knopf „Karte/Laufen“ + Taste K), `hud/GameMenu.tsx` (Texte), `EuropaPage.tsx` (Modul, Umschalten, Strategie-HUD, Joystick nur beim Laufen).
+- **Nicht umgebaut:** `world/`, `ai/` (nur gelesen und importiert).
+- **Version:** `constants.ts` v0.4, `games.ts` v0.4, `catalog.ts` (`CHANGELOG_V21`, `MAIN_GAME` V2.1), `GamesHub.tsx`, `App.tsx`, `portalLogic.ts` (V2.1), `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, Tests `games.test.ts`/`portalLogic.test.ts`, `CHANGELOG.md`.
+- **Befehle:** `npx tsc --noEmit`, `npm test` (86 grün), `npm run build`.
+- **Browser-Check:** Desktop 1280×720 und Handy 360×640. Umschalten per Knopf und Taste K, Länder antippen, Angriff und Eroberung, Sammeln, KI greift Spieler an („Österreich erobert dein Deutschland“), Niederlage-Fenster nach Zeitablauf, Zoom +/− und Ziehen. Keine App-Fehler in der Konsole (nur Manifest-403/HMR-WebSocket des Vorschau-Servers).
+- **Screenshots:** `evidence/europa-v04-walk-desktop.png`, `europa-v04-strategy-desktop.png`, `europa-v04-strategy-selected-desktop.png`, `europa-v04-strategy-target-desktop.png`, `europa-v04-strategy-conquered-desktop.png`, `europa-v04-strategy-zoomed-desktop.png`, `europa-v04-walk-360.png`, `europa-v04-strategy-360.png`, `europa-v04-strategy-target-360.png`, `europa-v04-strategy-sent-360.png`, `europa-v04-strategy-zoomed-360.png`, `europa-v04-defeat-360.png`.
+- **Offen:** Sieg-Pfad im Browser nicht bis zum Ende durchgespielt (nur per Unit-Test geprüft); KI-Figuren bleiben auf ihren ursprünglichen Ländern, auch wenn der Besitz wechselt (ohne Umbau von `ai/`). Nächster Baustein: Multiplayer (F).

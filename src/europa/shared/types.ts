@@ -3,7 +3,7 @@
  * Regel: nur additiv ergänzen, nichts Bestehendes ohne Absprache umbenennen.
  */
 
-import type { Scene } from 'three';
+import type { PerspectiveCamera, Scene } from 'three';
 import type { EuropeGrid } from '../world/grid.ts';
 
 export type GameMode = 'walk' | 'strategy' | 'multiplayer';
@@ -164,6 +164,10 @@ export interface EuropaModuleContext {
   scene?: Scene;
   /** Karte der Engine für Land- und Höhenabfragen (Baustein C). */
   grid?: EuropeGrid;
+  /** Three-Kamera der Engine (Baustein D: Strategie-Kamera von oben). */
+  viewCamera?: PerspectiveCamera;
+  /** Canvas der Engine (Baustein D: Tippen, Ziehen und Zoomen auf der Karte). */
+  canvas?: HTMLCanvasElement;
 }
 
 /**

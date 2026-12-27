@@ -7,8 +7,10 @@ Kurz:
 - `shared/` – Version, Werte und gemeinsame Types (nur additiv ändern).
 - `world/` – Karte, Gelände, Himmel, Beschriftung (Baustein A).
 - `player/`, `controls/` – Avatar, Kamera, Eingabe (Baustein B).
-- `ai/` – KI-Länder und Figuren (Baustein C, fertig). `strategy/`, `multiplayer/` – nächste Bausteine, noch leer.
+- `ai/` – KI-Länder und Figuren (Baustein C, fertig).
+- `strategy/` – Strategie-Modus mit Truppen, KI-Gegnern und Ziel (Baustein D, fertig).
+- `multiplayer/` – nächster Baustein, noch leer.
 - `hud/`, `EuropaPage.tsx` – HUD, Menü, Handy-Steuerung (Baustein E).
 - `game/engine.ts` – Gerüst, verbindet alles.
 
-Stand: v0.2.
+Stand: v0.4.

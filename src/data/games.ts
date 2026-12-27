@@ -43,8 +43,8 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
     id: 'europa-krone',
     name: 'Europa-Krone',
     tagline:
-      'Lauf als dein Avatar über die blockige Karte von Europa. Entdecke Länder und Städte wie Hamburg, Kiel und Magdeburg, und sieh zu, wie in jedem KI-Land eigene Figuren unterwegs sind.',
-    version: 'v0.3',
+      'Lauf als dein Avatar über die blockige Karte von Europa und wechsle in den Strategie-Modus: Truppen sammeln, Nachbarländer angreifen und in 3 Minuten 10 Länder erobern.',
+    version: 'v0.4',
     playPath: '/europa',
     art: 'game',
     download: null,

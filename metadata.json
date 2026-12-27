@@ -1,6 +1,6 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V2.0 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.3 bringt neues HUD, Pausenmenü und Vollbild.",
+  "description": "FMPlays V2.1 – Portal mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.4 bringt den Strategie-Modus mit Truppen, KI-Gegnern und Ziel.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
