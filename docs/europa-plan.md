@@ -1,6 +1,6 @@
 # Europa-Krone – Bauplan
 
-Stand: v0.1 (27.12.2026), gehört zu FMPlays V1.8. Spielseite: `/europa`.
+Stand: v0.7 (27.12.2026), gehört zu FMPlays Portal V2.4. Spielseite: `/europa`.
 
 ## 1. Ziel
 
@@ -114,18 +114,21 @@ Dateien:
 
 Gemeinsame Types: `EuropaGameSnapshot`, `RegionInfo`.
 
-### Baustein F: Multiplayer über Supabase (`src/europa/multiplayer/`)
+### Baustein F: Multiplayer über Supabase (`src/europa/multiplayer/`) – fertig (v0.7)
 
-Was er tut: Später treffen sich Spieler in Räumen. Supabase speichert Raum und Spielerstand, die Positionen werden regelmäßig abgeglichen. Wegen Vercel Hobby (eine Function, keine WebSockets) läuft der Abgleich über HTTP oder Supabase-Realtime, nicht über eigene Server.
+Was er tut: Spieler treffen sich in Räumen (max. 4, 4-stelliger Code, Name und Avatar-Farbe, kein Login). Supabase Realtime (Presence + Broadcast) gleicht Positionen und den Strategie-Stand ab; die Tabelle `europa_rooms` speichert die Raumliste und räumt alte Räume auf. Wegen Vercel Hobby (eine Function, keine WebSockets) läuft alles über Supabase, nicht über eigene Server.
 
-Geplante Dateien:
+Dateien:
 
-- `supabaseClient.ts`: Client und Tabellennamen, Schlüssel nur über `VITE_SUPABASE_*`.
-- `roomService.ts`: Raum erstellen, beitreten, verlassen, Stand senden/lesen.
-- `remotePlayers.ts`: fremde Spieler als Avatare darstellen, als `EuropaModule`.
-- `roomService.test.ts`: reine Raumlogik.
+- `supabaseClient.ts`: Client, Tabellennamen `europa_rooms`/`europa_players`, SQL-Anleitung, Schlüssel über `VITE_SUPABASE_*` mit Max' Projekt als Standard.
+- `roomLogic.ts`: reine Raumlogik (Code, Namen, Spielerlimit, Host-Wechsel, Ablauf, Startländer).
+- `roomService.ts`: Realtime-Kanal, Presence, Positionen, Nachrichten, Verbindungsstatus, Fehler, optionale Raumliste.
+- `mpStrategy.ts`: Multiplayer-Strategie mit bestehenden Kampfregeln inklusive Bunker.
+- `multiplayerModule.ts`, `remoteFigures.ts`: fremde Spieler als Figuren mit Namen, Positionsabgleich, Host rechnet den Strategie-Stand.
+- `MultiplayerPanel.tsx`, `MultiplayerStatus.tsx`: Raum-UI und Statusanzeige.
+- `roomLogic.test.ts`, `multiplayerStrategy.test.ts`: Unit-Tests.
 
-Gemeinsame Types: `GameMode` (`multiplayer`), `PlayerState`, `EuropaModule`.
+Gemeinsame Types: `GameMode` (`multiplayer`), `PlayerState`, `EuropaModule`. Verdrahtung: `EuropaPage.tsx`, `hud/GameMenu.tsx`, `strategy/strategyMode.ts` (Brücke `StrategyMultiplayerBridge`), `strategy/strategyState.ts` (optionaler Besitzer).
 
 ### Baustein G: Gerüst und Engine (`src/europa/game/`, `src/europa/shared/`)
 
@@ -166,7 +169,7 @@ Nächste Chats, jeweils ein Baustein, jeweils eigene Dateien, Version um +0,1:
 3. **Spieler und Kamera (Baustein B)**: Sprint, Sprung, Kamera-Abstand je nach Gerät, Avatar-Auswahl, Blick per Pointer-Lock auf dem Desktop.
 4. **HUD und Handy (Baustein E)**: Feinschliff 360 px, Safe-Areas, Joystick-Einstellungen, Pause bei Tab-Wechsel.
 5. **Strategie-Modus (Baustein D)**: Kartenansicht von oben, Länderauswahl, Truppen, Runden.
-6. **Multiplayer (Baustein F)**: Supabase-Räume, fremde Avatare, Abgleich.
+6. **Multiplayer (Baustein F, fertig v0.7)**: Supabase-Räume, fremde Avatare, Abgleich, gemeinsamer Strategie-Modus.
 
 Jeder Chat: erst `docs/europa-plan.md` und die eigenen Dateien lesen, nur im eigenen Baustein ändern, `npx tsc --noEmit`, `npm test`, `npm run build`, danach Browser-Check auf Desktop und 360 px, Version +0,1, auf `main`.
 

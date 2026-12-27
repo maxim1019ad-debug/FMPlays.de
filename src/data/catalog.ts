@@ -191,16 +191,30 @@ export const CHANGELOG_V23: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V24: ChangelogEntry = {
+  version: 'V2.4',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.7: Mehrspieler-Räume',
+  items: [
+    'Europa-Krone (v0.7): Mehrspieler über Supabase Realtime – Raum erstellen oder mit 4-stelligem Code beitreten, mit Name und Avatar-Farbe, bis zu 4 Spieler pro Raum',
+    'Fremde Spieler laufen als Klötzchen-Figuren in ihrer Avatar-Farbe über die Karte, mit Namen über dem Kopf',
+    'Im Strategie-Modus hat jeder Spieler ein eigenes Startland; Truppen und Angriffe der anderen sind sichtbar, Angriffe laufen mit den bestehenden Kampfregeln inklusive Bunker',
+    'Verbindungsabbruch: Spieler verschwinden nach kurzer Zeit, der Raum bleibt offen, der Host wechselt automatisch; alte Räume werden aufgeräumt',
+    'Statusanzeige im Spiel (Raumcode, Spielerzahl, Verbindung ok / weg) und klare Fehlermeldungen; fehlende Supabase-Tabellen werden mit SQL-Anleitung angezeigt',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.7',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V2.3',
-  statusLabel: 'V2.3',
+  title: 'FMPlays Portal V2.4',
+  statusLabel: 'V2.4',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.6 bringt Rennen, Springen, Kollision und die neue Kamera.',
-  roadmapTarget: 'Europa-Krone: Multiplayer',
-  highlights: ['Europa-Krone v0.6', 'Spieler und Kamera', 'Strategie-Modus'],
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.7 bringt Mehrspieler-Räume für bis zu 4 Spieler.',
+  roadmapTarget: 'Europa-Krone: Mehrspieler feinjustieren',
+  highlights: ['Europa-Krone v0.7', 'Mehrspieler-Räume', 'Strategie-Modus'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

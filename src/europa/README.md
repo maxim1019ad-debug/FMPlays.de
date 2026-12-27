@@ -9,8 +9,8 @@ Kurz:
 - `player/`, `controls/` – Avatar, Bewegung, Kollision, Kamera, Eingabe (Baustein B, v0.6).
 - `ai/` – KI-Länder und Figuren (Baustein C, fertig; v0.6 Besitzwechsel nach Eroberung).
 - `strategy/` – Strategie-Modus mit Truppen, Bunkern, KI-Gegnern und Ziel (Baustein D, fertig).
-- `multiplayer/` – nächster Baustein, noch leer.
+- `multiplayer/` – Supabase-Räume, fremde Figuren, gemeinsamer Strategie-Modus (Baustein F, fertig v0.7).
 - `hud/`, `EuropaPage.tsx` – HUD, Menü, Handy-Steuerung (Baustein E).
 - `game/engine.ts` – Gerüst, verbindet alles.
 
-Stand: v0.6.
+Stand: v0.7.

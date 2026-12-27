@@ -1,5 +1,17 @@
 # Changelog
 
+## V2.4 – Europa-Krone v0.7 mit Mehrspieler-Räumen (27.12.2026)
+
+- **Europa-Krone v0.7 (Baustein F):** `src/europa/multiplayer/`: Mehrspieler über Supabase Realtime. Raum erstellen oder mit 4-stelligem Code beitreten, Name und Avatar-Farbe wählen, maximal 4 Spieler pro Raum, kein Konto/Passwort.
+- Fremde Spieler laufen als Klötzchen-Figuren in ihrer Avatar-Farbe mit Namen über dem Kopf über die Karte (`remoteFigures.ts`, `multiplayerModule.ts`).
+- Strategie-Modus im Multiplayer: jeder Spieler hat ein eigenes Startland (Deutschland, Frankreich, Polen, Großbritannien), Truppen und Angriffe der anderen sind sichtbar, Angriffe laufen über die bestehenden Kampfregeln inklusive Bunker (`mpStrategy.ts`, Brücke in `strategyMode.ts`).
+- Verbindungsabbruch: Figuren verschwinden nach kurzer Zeit ohne Lebenszeichen, der Raum bleibt offen, der Host wechselt automatisch zum nächsten Spieler; alte Räume werden beim Erstellen aufgeräumt.
+- Statusanzeige im Spiel (Raumcode, Spielerzahl, Verbindung ok / weg) und klare Fehlermeldungen. Fehlt die Supabase-Tabelle `europa_rooms`, läuft der Raum live weiter und das Panel zeigt das nötige SQL an.
+- Handy ab 360 px: Raum-UI ohne Überlappung, alle Knöpfe mindestens 44 px, kein seitlicher Überlauf.
+- Tests: `roomLogic.test.ts` (Raumcode, Namen, Spielerlimit 4, Host-Wechsel, Ablauf), `multiplayerStrategy.test.ts` (Startländer, Truppen teilen, Kampf zwischen Spielern mit und ohne Bunker, Bunker ein/aus, Sammeln, Spielerwechsel).
+- Portal-Version V2.3 → V2.4 (`PORTAL_VERSION`, `MAIN_GAME`, `CHANGELOG_V24`, Titel, Metadaten, Server/API), Spieleliste zeigt Europa-Krone v0.7.
+- `world/` und `ai/` wurden nicht geändert.
+
 ## V2.3 – Europa-Krone v0.6 mit neuem Spieler und neuer Kamera (27.12.2026)
 
 - **Europa-Krone v0.6 (Baustein B):** `src/europa/player/`: Avatar läuft, rennt (Shift oder Handy-Knopf) und springt (Leertaste oder Handy-Knopf), Arme und Beine schwingen schneller beim Rennen, Sprungpose in der Luft.

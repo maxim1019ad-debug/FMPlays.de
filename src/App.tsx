@@ -316,7 +316,7 @@ export default function App() {
       )}
 
       <footer className="relative z-20 mt-auto border-t border-sky-400/15 bg-[#0b1524]/80 px-4 py-4 text-center text-[11px] text-slate-400">
-        FMPlays.de · Europa-Krone v0.6 mit neuem Spieler und neuer Kamera ist da · weitere Spiele kommen bald.
+        FMPlays.de · Europa-Krone v0.7 mit Mehrspieler-Räumen ist da · weitere Spiele kommen bald.
       </footer>
 
       <AuthModal

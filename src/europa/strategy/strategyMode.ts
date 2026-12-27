@@ -22,6 +22,7 @@ import {
   storeInBunker,
   takeFromBunker,
   troopTotal,
+  type ActionOutcome,
   type AdjacencyMap,
   type LeaderInfo,
   type StrategyEvent,
@@ -68,6 +69,28 @@ export interface StrategySnapshot {
 export interface StrategyModuleOptions {
   seed?: number;
   profiles?: Record<CountryCode, AiCountryBehaviorProfile>;
+  /** Multiplayer-Brücke (Baustein F, v0.7): eigener Besitzer und geteilter Stand. */
+  multiplayer?: StrategyMultiplayerBridge;
+}
+
+/**
+ * Verbindet den Strategie-Modus mit dem Multiplayer (Baustein F).
+ * Ohne Brücke bleibt der Einzelspieler-Modus unverändert.
+ */
+export interface StrategyMultiplayerBridge {
+  /** Spieler-ID, der die eigenen Länder gehören (statt STRATEGY_PLAYER). */
+  getLocalOwner(): string;
+  /** Gemeinsamer Spielstand (vom Host abgeglichen). */
+  getState(): StrategyState | null;
+  ownerName(owner: CountryCode): string;
+  ownerColor(owner: CountryCode): string;
+  submit(
+    kind: 'move' | 'gather' | 'bunkerIn' | 'bunkerOut',
+    source: CountryCode,
+    target: CountryCode | null,
+    amount?: number,
+  ): ActionOutcome;
+  onChange(listener: () => void): () => void;
 }
 
 export interface StrategyModule extends EuropaModule {
@@ -151,6 +174,9 @@ interface BunkerBadgeEntry {
 
 export function createStrategyModule(options: StrategyModuleOptions = {}): StrategyModule {
   const seed = options.seed ?? 20261228;
+  const bridge = options.multiplayer ?? null;
+  let bridgeUnsub: (() => void) | null = null;
+  const localOwner = (): CountryCode => (bridge ? bridge.getLocalOwner() : STRATEGY_PLAYER);
 
   let grid: EuropeGrid | null = null;
   let sceneRef: THREE.Scene | null = null;
@@ -229,11 +255,12 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function canGatherIn(code: CountryCode): boolean {
     if (!state) return false;
+    const me = localOwner();
     const home = state.countries[code];
-    if (!home || home.owner !== STRATEGY_PLAYER) return false;
+    if (!home || home.owner !== me) return false;
     return (adjacency[code] ?? []).some((neighbor) => {
       const n = state!.countries[neighbor];
-      return n && n.owner === STRATEGY_PLAYER && n.troops >= 2;
+      return n && n.owner === me && n.troops >= 2;
     });
   }
 
@@ -243,6 +270,7 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     const selectedCode = selected;
     const targetCodes = selectedCode ? adjacency[selectedCode] ?? [] : [];
     const countries: Record<CountryCode, StrategyCountryView> = {};
+    const me = localOwner();
     for (const code of Object.keys(current.countries)) {
       const country: StrategyCountryState = current.countries[code]!;
       const ownerDef = grid.countries[country.owner];
@@ -250,13 +278,18 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
         code,
         name: grid.countries[code]?.name ?? code,
         owner: country.owner,
-        ownerName: ownerDef?.name ?? country.owner,
-        ownerColor: country.owner === STRATEGY_PLAYER ? '#fbbf24' : ownerDef?.color ?? '#38bdf8',
+        ownerName: bridge ? bridge.ownerName(country.owner) : ownerDef?.name ?? country.owner,
+        ownerColor:
+          country.owner === me
+            ? '#fbbf24'
+            : bridge
+              ? bridge.ownerColor(country.owner)
+              : ownerDef?.color ?? '#38bdf8',
         troops: country.troops,
         bunkerTroops: country.bunkerTroops ?? 0,
         bunkerLevel: bunkerFor(code).level,
         bunkerProtection: bunkerProtectionPercent(code),
-        isPlayer: country.owner === STRATEGY_PLAYER,
+        isPlayer: country.owner === me,
         adjacent: selectedCode ? targetCodes.includes(code) : false,
         selected: code === selectedCode,
         target: code === target,
@@ -267,9 +300,9 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
       elapsedSec: current.elapsedSec,
       durationSec: current.durationSec,
       goalCountries: current.goalCountries,
-      playerCountries: playerCountryCount(current),
-      playerTroops: troopTotal(current, STRATEGY_PLAYER),
-      leader: findLeader(current, grid),
+      playerCountries: playerCountryCount(current, me),
+      playerTroops: troopTotal(current, me),
+      leader: findLeader(current, grid, me),
       selected: selectedCode,
       target,
       info,
@@ -302,7 +335,8 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
   }
 
   function overlayColor(owner: CountryCode): THREE.Color {
-    if (owner === STRATEGY_PLAYER) return PLAYER_OVERLAY;
+    if (owner === localOwner()) return PLAYER_OVERLAY;
+    if (bridge) return new THREE.Color(bridge.ownerColor(owner)).lerp(WHITE, 0.22);
     if (!grid) return WHITE;
     const hex = grid.countries[owner]?.color ?? '#64748b';
     return new THREE.Color(hex).lerp(WHITE, 0.22);
@@ -358,8 +392,8 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     const ctx = entry.ctx;
     const w = entry.canvas.width;
     const h = entry.canvas.height;
-    const isPlayer = owner === STRATEGY_PLAYER;
-    const ownerColor = grid?.countries[owner]?.color ?? '#38bdf8';
+    const isPlayer = owner === localOwner();
+    const ownerColor = bridge ? bridge.ownerColor(owner) : grid?.countries[owner]?.color ?? '#38bdf8';
     ctx.clearRect(0, 0, w, h);
     roundRect(ctx, 8, 8, w - 16, h - 16, 30);
     ctx.fillStyle = isPlayer ? '#fbbf24' : 'rgba(11,21,36,0.94)';
@@ -856,7 +890,7 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     } else if (selected && code !== selected && (adjacency[selected] ?? []).includes(code)) {
       target = target === code ? null : code;
       info = code;
-    } else if (state.countries[code]?.owner === STRATEGY_PLAYER) {
+    } else if (state.countries[code]?.owner === localOwner()) {
       selected = code;
       target = null;
       info = code;
@@ -880,6 +914,12 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function gather(): void {
     if (!state || !grid || !selected) return;
+    if (bridge) {
+      const outcome = bridge.submit('gather', selected, null);
+      notice = outcome.ok ? null : outcome.message;
+      notify();
+      return;
+    }
     const outcome = gatherTroops(state, selected, adjacency, grid);
     notice = outcome.ok ? null : outcome.message;
     ownershipDirty = true;
@@ -890,6 +930,12 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function putInBunker(): void {
     if (!state || !grid || !selected) return;
+    if (bridge) {
+      const outcome = bridge.submit('bunkerIn', selected, null);
+      notice = outcome.ok ? null : outcome.message;
+      notify();
+      return;
+    }
     const outcome = storeInBunker(state, selected, undefined, grid, true);
     notice = outcome.ok ? null : outcome.message;
     badgeDirty = true;
@@ -899,6 +945,16 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function pullFromBunker(): void {
     if (!state || !grid || !selected) return;
+    if (bridge) {
+      const outcome = bridge.submit('bunkerOut', selected, null);
+      notice = outcome.ok ? null : outcome.message;
+      if (outcome.ok) {
+        target = null;
+        info = selected;
+      }
+      notify();
+      return;
+    }
     const outcome = takeFromBunker(state, selected, undefined, grid, true);
     notice = outcome.ok ? null : outcome.message;
     if (outcome.ok) {
@@ -912,6 +968,16 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function send(amount: number): void {
     if (!state || !grid || !selected || !target) return;
+    if (bridge) {
+      const outcome = bridge.submit('move', selected, target, amount);
+      notice = outcome.ok ? null : outcome.message;
+      if (outcome.ok) {
+        target = null;
+        info = selected;
+      }
+      notify();
+      return;
+    }
     const outcome = orderMove(state, selected, target, amount, adjacency, grid, true);
     if (outcome.ok) {
       target = null;
@@ -928,6 +994,11 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
   function reset(): void {
     if (!grid) return;
+    if (bridge) {
+      applyBridgeState();
+      notify();
+      return;
+    }
     state = createInitialStrategyState(grid, profiles, seed);
     rng = createRng(seed ^ 0x51f15e);
     selected = null;
@@ -977,8 +1048,34 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     bindCanvas(canvas);
     recomputeFit(false);
     camHeight = fitHeight;
+    if (bridge) {
+      bridgeUnsub = bridge.onChange(applyBridgeState);
+      applyBridgeState();
+    }
     initialized = true;
     return true;
+  }
+
+  /** Übernimmt den Stand aus der Multiplayer-Brücke und markiert die Anzeige neu. */
+  function applyBridgeState(): void {
+    if (!bridge) return;
+    const next = bridge.getState();
+    if (!next) {
+      state = null;
+      notify();
+      return;
+    }
+    state = next;
+    ownershipDirty = true;
+    badgeDirty = true;
+    selectionDirty = true;
+    notifyPending = true;
+    if (initialized) {
+      refreshOwnership();
+      refreshBadges();
+      refreshSelection();
+    }
+    notify();
   }
 
   return {
@@ -1025,6 +1122,28 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
 
       recomputeFit(true);
       const dt = Math.min(0.1, Math.max(0, ctx.dt));
+      if (bridge) {
+        // Im Multiplayer liefert der Host den Stand; hier nur Anzeige aktualisieren.
+        const next = bridge.getState();
+        if (next && next !== state) {
+          state = next;
+          ownershipDirty = true;
+          badgeDirty = true;
+          selectionDirty = true;
+        }
+        if (ownershipDirty) refreshOwnership();
+        if (badgeDirty) refreshBadges();
+        if (selectionDirty) refreshSelection();
+        applyCamera();
+        updateBadgeLayout();
+        notifyTimer += dt;
+        if (notifyPending || notifyTimer >= 0.25) {
+          notifyTimer = 0;
+          notifyPending = false;
+          notify();
+        }
+        return;
+      }
       if (state.status === 'running') {
         const result = tickStrategy(state, dt, grid, profiles, adjacency, rng);
         if (result.reinforced || result.aiActions > 0 || result.statusChanged) {
@@ -1051,6 +1170,8 @@ export function createStrategyModule(options: StrategyModuleOptions = {}): Strat
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      bridgeUnsub?.();
+      bridgeUnsub = null;
       if (canvas) unbindCanvas(canvas);
       listeners.clear();
       if (root) {

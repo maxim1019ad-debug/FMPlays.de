@@ -227,8 +227,8 @@ export function ownedCountries(state: StrategyState, owner: CountryCode): Countr
   return Object.keys(state.countries).filter((code) => state.countries[code]?.owner === owner);
 }
 
-export function playerCountryCount(state: StrategyState): number {
-  return ownedCountries(state, STRATEGY_PLAYER).length;
+export function playerCountryCount(state: StrategyState, owner: CountryCode = STRATEGY_PLAYER): number {
+  return ownedCountries(state, owner).length;
 }
 
 export function troopTotal(state: StrategyState, owner: CountryCode): number {
@@ -240,7 +240,11 @@ export function troopTotal(state: StrategyState, owner: CountryCode): number {
 }
 
 /** Wer gerade führt: meiste Länder, bei Gleichstand mehr Truppen. */
-export function findLeader(state: StrategyState, grid: EuropeGrid): LeaderInfo {
+export function findLeader(
+  state: StrategyState,
+  grid: EuropeGrid,
+  localOwner: CountryCode = STRATEGY_PLAYER,
+): LeaderInfo {
   const owners = new Set<CountryCode>();
   for (const country of Object.values(state.countries)) owners.add(country.owner);
   let best: LeaderInfo | null = null;
@@ -249,10 +253,10 @@ export function findLeader(state: StrategyState, grid: EuropeGrid): LeaderInfo {
     const info: LeaderInfo = {
       owner,
       name: grid.countries[owner]?.name ?? owner,
-      color: owner === STRATEGY_PLAYER ? '#fbbf24' : grid.countries[owner]?.color ?? '#38bdf8',
+      color: owner === localOwner ? '#fbbf24' : grid.countries[owner]?.color ?? '#38bdf8',
       count,
       troops: troopTotal(state, owner),
-      isPlayer: owner === STRATEGY_PLAYER,
+      isPlayer: owner === localOwner,
     };
     if (!best) {
       best = info;
@@ -269,8 +273,8 @@ export function findLeader(state: StrategyState, grid: EuropeGrid): LeaderInfo {
     }
   }
   return best ?? {
-    owner: STRATEGY_PLAYER,
-    name: grid.countries[STRATEGY_PLAYER]?.name ?? STRATEGY_PLAYER,
+    owner: localOwner,
+    name: grid.countries[localOwner]?.name ?? localOwner,
     color: '#fbbf24',
     count: 0,
     troops: 0,

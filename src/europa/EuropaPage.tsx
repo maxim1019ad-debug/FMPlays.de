@@ -9,6 +9,10 @@ import { GameMenu } from './hud/GameMenu.tsx';
 import { TouchControls } from './hud/TouchControls.tsx';
 import { createStrategyModule, type StrategyModule } from './strategy/strategyMode.ts';
 import { StrategyHud } from './strategy/strategyHud.tsx';
+import { createMultiplayerModule, type MultiplayerModule } from './multiplayer/multiplayerModule.ts';
+import { MultiplayerPanel } from './multiplayer/MultiplayerPanel.tsx';
+import { MultiplayerStatus } from './multiplayer/MultiplayerStatus.tsx';
+import { createRoomSession } from './multiplayer/roomService.ts';
 import { EUROPA_TITLE, EUROPA_VERSION } from './shared/constants.ts';
 import type { EuropaGameSnapshot } from './shared/types.ts';
 
@@ -32,6 +36,7 @@ export default function EuropaPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<EuropaEngine | null>(null);
   const input = useMemo(() => new InputState(), []);
+  const mpSession = useMemo(() => createRoomSession(), []);
   const [snapshot, setSnapshot] = useState<EuropaGameSnapshot>(FALLBACK_SNAPSHOT);
   const [menuOpen, setMenuOpen] = useState(true);
   const menuOpenRef = useRef(true);
@@ -40,6 +45,7 @@ export default function EuropaPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
   const [strategy, setStrategy] = useState<StrategyModule | null>(null);
+  const [mpOpen, setMpOpen] = useState(false);
 
   useEffect(() => {
     document.title = `${EUROPA_TITLE} ${EUROPA_VERSION} – FMPlays`;
@@ -94,15 +100,20 @@ export default function EuropaPage() {
 
     let engine: EuropaEngine | null = null;
     let strategyModule: StrategyModule | null = null;
+    let multiplayerModule: MultiplayerModule | null = null;
     try {
-      strategyModule = createStrategyModule();
+      multiplayerModule = createMultiplayerModule({ session: mpSession });
+      strategyModule = createStrategyModule({ multiplayer: multiplayerModule.bridge });
       const strategyRef = strategyModule;
-      const ai = createAiController({ ownership: () => strategyRef.getOwnership() });
+      // Im Multiplayer gehört die KI-Karte dem Multiplayer; KI-Figuren nur im Einzelspieler.
+      const ai = createAiController({
+        ownership: () => (mpSession.getSnapshot().code ? null : strategyRef.getOwnership()),
+      });
       engine = createEuropaEngine({
         canvas,
         input,
         onSnapshot: setSnapshot,
-        modules: [ai, strategyModule],
+        modules: [ai, strategyModule, multiplayerModule],
       });
     } catch (error) {
       console.error('[Europa-Krone] 3D-Start fehlgeschlagen:', error);
@@ -146,8 +157,9 @@ export default function EuropaPage() {
       engine?.dispose();
       engineRef.current = null;
       setStrategy(null);
+      void mpSession.leave();
     };
-  }, [input, toggleMode]);
+  }, [input, toggleMode, mpSession]);
 
   useEffect(() => {
     menuOpenRef.current = menuOpen;
@@ -175,6 +187,10 @@ export default function EuropaPage() {
       />
 
       {!menuOpen && (
+        <MultiplayerStatus session={mpSession} mode={snapshot.mode === 'strategy' ? 'strategy' : 'walk'} />
+      )}
+
+      {!menuOpen && (
         <GameHud
           snapshot={snapshot}
           onOpenMenu={() => setMenuOpen(true)}
@@ -200,6 +216,19 @@ export default function EuropaPage() {
           fullscreenSupported={fullscreenSupported}
           onToggleFullscreen={toggleFullscreen}
           onStart={handleStart}
+          onOpenMultiplayer={() => setMpOpen(true)}
+        />
+      )}
+
+      {mpOpen && (
+        <MultiplayerPanel
+          session={mpSession}
+          onClose={() => setMpOpen(false)}
+          onEnterGame={() => {
+            setMpOpen(false);
+            setStarted(true);
+            setMenuOpen(false);
+          }}
         />
       )}
     </div>
