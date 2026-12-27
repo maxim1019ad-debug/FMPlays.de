@@ -165,7 +165,7 @@ export function buildLabelSpecs(grid: EuropeGrid, measureWidth: TextWidthMeasure
       kind: 'country',
       rank: 0,
       hideable: false,
-      position: { x: anchor.x, y: country.height + 2.5, z: anchor.z },
+      position: { x: anchor.x, y: Math.max(country.height, grid.heightAt(anchor.x, anchor.z)) + 2.4, z: anchor.z },
       aspect: size.width / size.height,
       heightRatio: size.height / fontPx,
     });

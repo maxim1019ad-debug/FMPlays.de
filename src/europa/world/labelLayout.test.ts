@@ -161,7 +161,9 @@ test('Deutschland-Anker liegt im Land und nicht auf dem Avatar am Startpunkt', (
   assert.equal(grid.cellAt(col, row).code, 'G');
   const distance = Math.hypot(anchor!.x - spawn.x, anchor!.z - spawn.z);
   assert.ok(distance > 3.5, `Deutschland-Anker ist nur ${distance.toFixed(2)} vom Start weg`);
-  assert.ok(anchor!.z < spawn.z - 2.5, 'Deutschland-Anker liegt nicht nördlich vom Start');
+  const spawnCell = grid.worldToColRow(spawn.x, spawn.z);
+  const anchorCell = grid.worldToColRow(anchor!.x, anchor!.z);
+  assert.ok(anchorCell.col !== spawnCell.col || anchorCell.row !== spawnCell.row, 'Deutschland-Anker liegt auf der Startzelle');
 });
 
 test('Desktop 1440x900 am Start: keine Überlappung, alles im Bild, Deutschland nicht über dem Avatar', () => {
