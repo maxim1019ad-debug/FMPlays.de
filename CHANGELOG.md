@@ -1,5 +1,14 @@
 # Changelog
 
+## V2.0 – Europa-Krone v0.3 mit neuem HUD (27.12.2026)
+
+- **Europa-Krone v0.3 (Baustein E):** HUD oben mit Land, Stadt, Version v0.3, Vollbild- und Menü-Knopf; kurze Steuerzeile am Desktop blendet nach 6 Sekunden aus.
+- Startmenü sagt jetzt, was schon da ist (Karte mit 35 Ländern, Avatar, KI-Figuren) und nennt Strategie-Modus und Multiplayer als nächstes Ziel.
+- Pausenmenü (Esc oder Menü-Knopf) mit Weiter, Zurück zum Portal und Vollbild an/aus; im Vollbild gibt es einen Knopf zum Verlassen.
+- Handy ab 360 px: Joystick links, Kamera-Hinweis rechts, Knöpfe mindestens 44 px, Safe-Areas für Notch und Leiste unten, kein seitlicher Überlauf, HUD und Menü überdecken sich nicht.
+- Portal-Version V1.9 → V2.0 (`PORTAL_VERSION`, `MAIN_GAME`, `CHANGELOG_V20`, Kopfzeile, Titel, Metadaten, Server/API-Version), Spieleliste zeigt Europa-Krone v0.3.
+- Für die Version angefasst: `src/europa/shared/constants.ts`, `src/data/games.ts`, `src/data/catalog.ts`, `src/components/GamesHub.tsx`, `src/App.tsx`, `src/utils/portalLogic.ts`, `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json` und die Tests `games.test.ts` und `portalLogic.test.ts`.
+
 ## V1.9 – Europa-Krone v0.2 mit KI-Ländern (27.12.2026)
 
 - **Europa-Krone v0.2**: In allen 35 Ländern laufen eigene KI-Figuren im blockigen Klötzchen-Stil des Avatars.

@@ -67,24 +67,28 @@ export function TouchControls({ input }: TouchControlsProps) {
         onPointerUp={handleEnd}
         onPointerCancel={handleEnd}
         onLostPointerCapture={handleEnd}
-        className="pointer-events-auto absolute left-3 flex h-[124px] w-[124px] touch-none items-center justify-center rounded-full border-2 border-sky-300/45 bg-[#0b1524]/70 shadow-lg backdrop-blur-sm"
-        style={{ bottom }}
+        className="pointer-events-auto absolute flex h-[124px] w-[124px] touch-none items-center justify-center rounded-full border-2 border-amber-300/40 bg-[#0b1524]/75 shadow-lg backdrop-blur-sm"
+        style={{ bottom, left: 'max(0.75rem, env(safe-area-inset-left))' }}
       >
         <span className="pointer-events-none absolute inset-3 rounded-full border border-sky-400/20" />
-        <span className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 text-[9px] font-extrabold uppercase tracking-wider text-sky-200/80">
+        <span className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 text-[10px] font-extrabold uppercase tracking-wider text-amber-200/90">
           Laufen
         </span>
         <div
           ref={knobRef}
-          className="pointer-events-none flex h-[52px] w-[52px] items-center justify-center rounded-full border-2 border-sky-200/70 bg-gradient-to-br from-sky-400 to-cyan-200 shadow-[0_0_18px_rgba(56,189,248,0.35)]"
+          className="pointer-events-none flex h-[52px] w-[52px] items-center justify-center rounded-full border-2 border-amber-100/70 bg-gradient-to-br from-amber-300 to-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.35)]"
         >
           <span className="h-2 w-2 rounded-full bg-[#08101c]/70" />
         </div>
       </div>
 
       <p
-        className="absolute right-3 max-w-[46%] rounded-full border border-sky-400/20 bg-[#08101c]/80 px-3 py-1.5 text-right text-[10px] font-bold leading-tight text-slate-200"
-        style={{ bottom: `calc(${bottom} + 38px)` }}
+        data-testid="europa-camera-hint"
+        className="absolute max-w-[46%] rounded-full border border-sky-400/20 bg-[#08101c]/85 px-3 py-1.5 text-right text-[11px] font-bold leading-tight text-slate-200"
+        style={{
+          bottom: `calc(${bottom} + 38px)`,
+          right: 'max(0.75rem, env(safe-area-inset-right))',
+        }}
       >
         Rechte Seite ziehen: Kamera
       </p>

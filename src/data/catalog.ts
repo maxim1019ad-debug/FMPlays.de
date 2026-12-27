@@ -136,16 +136,29 @@ export const CHANGELOG_V19: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V20: ChangelogEntry = {
+  version: 'V2.0',
+  dateLabel: 'Update Heute',
+  title: 'Europa-Krone v0.3: neues HUD, klares Menü und Vollbild',
+  items: [
+    'Europa-Krone (v0.3): Aufgeräumtes HUD mit Land, Stadt, Version und Menü-Knopf, alles passt ab 360 px',
+    'Pausenmenü mit Weiter, Zurück zum Portal und Vollbild an oder aus; im Vollbild gibt es einen Knopf zum Verlassen',
+    'Startmenü sagt jetzt klar, was schon da ist: Karte mit 35 Ländern, Avatar und KI-Figuren; nächstes Ziel sind Strategie-Modus und Multiplayer',
+    'Handy: Joystick links, Kamera-Ziehen rechts, große Knöpfe und Abstand zu Notch und Leiste unten',
+    'Spieleliste auf der Startseite zeigt Europa-Krone mit Version v0.3',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'fmplays-portal',
-  title: 'FMPlays Portal V1.9',
-  statusLabel: 'V1.9',
+  title: 'FMPlays Portal V2.0',
+  statusLabel: 'V2.0',
   genre: 'Portal',
   studio: 'FMPlays',
   thumbnail: '',
-  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.2 bringt KI-Länder und Figuren auf die Karte.',
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Europa-Krone v0.3 bringt neues HUD, Pausenmenü und Vollbild.',
   roadmapTarget: 'Europa-Krone: Strategie und Multiplayer',
-  highlights: ['Europa-Krone v0.2', 'KI-Figuren in 35 Ländern', 'Strategie geplant'],
+  highlights: ['Europa-Krone v0.3', 'HUD und Handy-Feinschliff', 'Strategie geplant'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

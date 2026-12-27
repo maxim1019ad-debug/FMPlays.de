@@ -469,7 +469,7 @@ async function main(): Promise<void> {
         database,
         websocketAvailable: false,
         transport: 'http',
-        version: 'V1.9',
+        version: 'V2.0',
         rooms: rooms.size,
       }))
       .catch(() => res.status(503).json({
@@ -1574,7 +1574,7 @@ async function main(): Promise<void> {
 
   if (!process.env.VERCEL) {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`[FMPlays V1.9 Server] Listening on http://0.0.0.0:${PORT}`);
+      console.log(`[FMPlays V2.0 Server] Listening on http://0.0.0.0:${PORT}`);
     });
   }
 }
