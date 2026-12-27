@@ -25,7 +25,7 @@ import {
   type AdminOverviewResponse,
   type ServerAccountProfile,
 } from '../portal/apiClient';
-import type { UserRole } from '../utils/portalLogic';
+import { PORTAL_VERSION, type UserRole } from '../utils/portalLogic';
 import type {
   AdminCommandAction,
   AdminRuntimeConfig,
@@ -219,7 +219,7 @@ export function AdminDashboardModal({
           </div>
           <div>
             <h1 className="font-display text-2xl font-extrabold text-white">
-              FM Plays Admin-Dashboard · V1.6
+              FM Plays Admin-Dashboard · {PORTAL_VERSION}
             </h1>
             <p className="text-xs text-amber-200/80">
               Live-Moderation, Online-Monitoring &amp; Streamer-Lobbys (Anti-Cheat aktiv · Kein Münz-Generator)

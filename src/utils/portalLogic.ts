@@ -36,17 +36,9 @@ import {
   type UpgradeLevels,
 } from '../data/maps.ts';
 
-export const PORTAL_VERSION = 'V1.6';
+export const PORTAL_VERSION = 'V1.7';
 
-export type NavTab =
-  | 'home'
-  | 'advent'
-  | 'silvester'
-  | 'builder'
-  | 'shop'
-  | 'friends'
-  | 'settings'
-  | 'admin';
+export type NavTab = 'home' | 'settings' | 'admin';
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type ViewDistanceTier = 'near' | 'medium' | 'far';
 export type UserRole = 'player' | 'streamer' | 'admin';
@@ -441,7 +433,7 @@ const RAW_DEFAULT_STATE: Omit<PortalState, 'integrityHash'> = {
   christmasGiftClaimed: false,
   silvesterGiftClaimed: false,
   trainingConfig: { ...DEFAULT_TRAINING_CONFIG },
-  playerName: 'Runner',
+  playerName: 'Spieler',
   friendId: 'FM-1024',
   portalSettings: { ...DEFAULT_PORTAL_SETTINGS },
   gameSettings: {
@@ -972,11 +964,6 @@ export function matchesGameSearch(game: MainGameItem, query: string): boolean {
 }
 
 export function parseTabParam(raw: string | null): NavTab {
-  if (raw === 'advent') return 'advent';
-  if (raw === 'silvester') return 'silvester';
-  if (raw === 'builder') return 'builder';
-  if (raw === 'shop') return 'shop';
-  if (raw === 'friends') return 'friends';
   if (raw === 'settings') return 'settings';
   if (raw === 'admin') return 'admin';
   return 'home';
@@ -1140,7 +1127,7 @@ export function parsePortalState(raw: string | null): PortalState {
     const playerName =
       typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
         ? parsed.playerName.trim().slice(0, 18)
-        : 'Runner';
+        : 'Spieler';
 
     const friendId =
       typeof parsed.friendId === 'string' && /^FM-\d{4,6}$/.test(parsed.friendId)

@@ -1,6 +1,5 @@
 import { User } from 'lucide-react';
 import type { SkinOutfitItem } from '../data/catalog';
-import { useSkinThumbnails } from '../game/skinThumbnailRenderer';
 
 interface SkinPortraitProps {
   skin: SkinOutfitItem;
@@ -13,8 +12,7 @@ export function SkinPortrait({
   className = 'h-full w-full object-cover object-top',
   iconClassName = 'h-8 w-8 text-zinc-500',
 }: SkinPortraitProps) {
-  const thumbnails = useSkinThumbnails();
-  const src = thumbnails[skin.id] || skin.image;
+  const src = skin.image;
 
   if (!src) {
     return (
@@ -27,11 +25,5 @@ export function SkinPortrait({
     );
   }
 
-  return (
-    <img
-      src={src}
-      alt={skin.name}
-      className={className}
-    />
-  );
+  return <img src={src} alt={skin.name} className={className} />;
 }

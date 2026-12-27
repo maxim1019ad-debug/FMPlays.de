@@ -92,10 +92,10 @@ import {
   withIntegritySignature,
 } from './portalLogic';
 
-test('MAIN_GAME is Subway Surfers: FM Winter V1.6 with Winter Wonderland & 7 city maps', () => {
-  assert.equal(MAIN_GAME.title, 'Subway Surfers: FM Winter V1.6');
-  assert.equal(MAIN_GAME.statusLabel, 'V1.6');
-  assert.equal(PORTAL_VERSION, 'V1.6');
+test('MAIN_GAME is the FMPlays portal V1.7 (game catalog kept for data keys)', () => {
+  assert.equal(MAIN_GAME.title, 'FMPlays Portal V1.7');
+  assert.equal(MAIN_GAME.statusLabel, 'V1.7');
+  assert.equal(PORTAL_VERSION, 'V1.7');
   assert.equal(MAPS_CATALOG.length, 7);
   assert.deepEqual(
     MAPS_CATALOG.map((m) => m.id),
@@ -113,8 +113,8 @@ test('MAIN_GAME is Subway Surfers: FM Winter V1.6 with Winter Wonderland & 7 cit
   assert.equal(normalizeModeId('training'), 'training');
   assert.equal(trainingMode.isSandbox, true);
   assert.equal(trainingMode.allowRevives, false);
-  assert.equal(parseTabParam('silvester'), 'silvester');
-  assert.equal(parseTabParam('builder'), 'builder');
+  assert.equal(parseTabParam('silvester'), 'home');
+  assert.equal(parseTabParam('builder'), 'home');
 });
 
 test('currency formatting, duration timer formatting, and keybindings work cleanly', () => {
@@ -647,10 +647,11 @@ test('graphics tiers disable shadows and particles on low/medium and enable full
   assert.ok(camHigh.farPlane > camLow.farPlane);
   assert.ok(camUltra.farPlane > camHigh.farPlane);
 
-  assert.equal(parseTabParam('advent'), 'advent');
+  assert.equal(parseTabParam('advent'), 'home');
+  assert.equal(parseTabParam('settings'), 'settings');
   assert.equal(parseTabParam('admin'), 'admin');
   assert.equal(normalizeRoomCode(' fm-win9 '), 'FMWIN9');
   assert.equal(sanitizePlayerName('   '), 'Runner');
-  assert.equal(matchesGameSearch(MAIN_GAME, 'Winter'), true);
+  assert.equal(matchesGameSearch(MAIN_GAME, 'Portal'), true);
   assert.equal(getRankTier(2600).name, 'FM-Champion');
 });

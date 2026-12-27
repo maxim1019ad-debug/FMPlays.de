@@ -1,4 +1,12 @@
-# Changelog – FMPlays / Europa-Krone
+# Changelog
+
+## V1.7 – Neustart (27.12.2026)
+
+- Alle alten Spiele (Seiten, Routen, Komponenten, Spiel-Logik, Assets, Tests, Downloads) entfernt.
+- Startseite bleibt im aktuellen Design; die Spieleliste zeigt „Neue Spiele kommen bald“.
+- Login, Konto, Einstellungen, Admin-Bereich und PWA-Installation bleiben.
+- Download-Seite und PC-Block entfernt (waren nur Spiele-Downloads).
+- Backup vor dem Neustart: Tag `vor-neustart-27-12-2026`.
 
 ## FMPlays V1.6 – Bug-Fix-Runde für Portal, Shop & Spiele
 - **Version:** Portal und Spiel heißen jetzt V1.6 (Startseite, Top-Leiste, Lobby, FM-Menü, Shop, Adventskalender, Admin, Server/API, Titel, Metadaten und `/downloads`); `package.json`/`package-lock.json` um +0,1 auf `9.2.0`; Europa-Krone auf v9.1.

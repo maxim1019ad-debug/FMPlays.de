@@ -2,7 +2,7 @@
   "id": "/",
   "name": "FMPlays",
   "short_name": "FMPlays",
-  "description": "FMPlays: alle Spiele an einem Ort – Web GTA, Subway Surfers: FM Winter und Europa-Krone. Einmal installieren und direkt starten.",
+  "description": "FMPlays: Startseite mit Konto, Einstellungen und Admin-Bereich. Neue Spiele kommen bald.",
   "lang": "de",
   "dir": "ltr",
   "start_url": "/",
@@ -12,7 +12,7 @@
   "orientation": "any",
   "background_color": "#08101c",
   "theme_color": "#08101c",
-  "categories": ["games", "entertainment"],
+  "categories": ["entertainment"],
   "icons": [
     {
       "src": "/icons/fmplays-192.png",

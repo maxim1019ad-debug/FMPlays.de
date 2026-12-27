@@ -62,8 +62,6 @@ import {
   readPublicRuntimeConfig,
   saveAdminRuntimeConfigPersistent,
 } from './adminRuntimeConfigStore.ts';
-import { handleWebgtaTurn } from './webgtaTurn.ts';
-import { handleEuropaKi } from './europaKi.ts';
 
 export type VercelApiRequest = IncomingMessage & { body?: unknown };
 export type JsonBody = Record<string, unknown>;
@@ -396,7 +394,7 @@ export async function handleHealth(
       database,
       websocketAvailable: false,
       transport: 'http',
-      version: 'V1.6',
+      version: 'V1.7',
       rooms: await countActiveRooms(),
     });
   });
@@ -1281,7 +1279,7 @@ export async function handleRoomList(
       })),
       websocketAvailable: false,
       transport: 'http',
-      version: 'V1.6',
+      version: 'V1.7',
     });
   });
 }
@@ -1356,7 +1354,7 @@ export async function handleRoomsRequest(
           })),
           websocketAvailable: false,
           transport: 'http',
-          version: 'V1.6',
+          version: 'V1.7',
         });
         return;
       }
@@ -1592,7 +1590,6 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/friends/remove': handleFriendRemove,
   '/api/ai-autopilot': handleAiAutopilot,
   '/api/_internal/ai-autopilot': handleAiAutopilot,
-  '/api/ki': handleEuropaKi,
 };
 
 function readHeader(req: VercelApiRequest, name: string): string | null {
@@ -1642,14 +1639,6 @@ export async function routeVercelApiRequest(
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.end();
     return;
-  }
-  if (pathname === '/api') {
-    // Web-GTA-Multiplayer: optionale TURN-Daten (leer, solange METERED_* nicht gesetzt ist).
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.searchParams.get('mp') === 'turn') {
-      await handleWebgtaTurn(req, res);
-      return;
-    }
   }
   if (pathname === '/api/rooms' || pathname.startsWith('/api/rooms/')) {
     await handleRoomsRequest(req, res, pathname);

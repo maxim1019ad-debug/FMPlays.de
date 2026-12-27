@@ -1,7 +1,8 @@
-import { MAIN_GAME } from './catalog.ts';
-import { EUROPA_VERSION } from '../europa/version.ts';
-import { GAME_TITLE } from '../webgta/ui/content.ts';
-import { parseAdminOnlyFlag } from '../webgta/access/adminAccess.ts';
+/** Admin-only flag: true unless the value is explicitly turned off. */
+function parseAdminOnlyFlag(raw: string | undefined): boolean {
+  const v = (raw ?? '').trim().toLowerCase();
+  return !(v === 'false' || v === '0' || v === 'off' || v === 'no');
+}
 
 /** Art eines Eintrags: nur echte Spiele bekommen eine Download-Karte. */
 export type PortalGameArt = 'game' | 'app';
@@ -31,44 +32,10 @@ export interface PortalGameEntry {
 }
 
 /**
- * Zentrale Spieleliste des Portals. Die Download-Seite und das Download-Skript
- * lesen aus dieser Liste; neue Spiele werden hier einmal eingetragen.
+ * Zentrale Spieleliste des Portals. Nach dem Neustart (V1.7) ist sie leer.
+ * Neue Spiele werden hier einmal eingetragen.
  */
-export const PORTAL_GAMES: PortalGameEntry[] = [
-  {
-    id: 'subway-surfers-fm',
-    name: MAIN_GAME.title.replace(/\s+V[\d.]+$/, ''),
-    tagline: 'Endlos-Runner durch sieben Städte mit Modi, Skins und Hoverboards.',
-    playPath: '/',
-    art: 'game',
-    download: {
-      zipFile: 'subway-surfers.zip',
-      folder: 'Subway-Surfers',
-      build: 'subway',
-    },
-  },
-  {
-    id: 'europa-krone',
-    name: 'Europa-Krone',
-    tagline: `Strategiespiel auf der großen Europa-Karte: Länder, Städte, Truppen und Forschung (${EUROPA_VERSION}).`,
-    playPath: '/europa',
-    art: 'game',
-    download: {
-      zipFile: 'europa-krone.zip',
-      folder: 'Europa-Krone',
-      build: 'europa',
-    },
-  },
-  {
-    id: 'webgta',
-    name: GAME_TITLE,
-    tagline: 'Offene Welt in Neon Bay: Missionen, Verkehr, Tag und Nacht, Nebenjobs.',
-    playPath: '/webgta',
-    art: 'game',
-    adminOnlyEnv: 'NEXT_PUBLIC_WEBGTA_ADMIN_ONLY',
-    download: null,
-  },
-];
+export const PORTAL_GAMES: PortalGameEntry[] = [];
 
 export type GameEnv = Record<string, string | undefined>;
 

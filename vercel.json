@@ -9,114 +9,11 @@
       "destination": "/api"
     },
     {
-      "source": "/webgta",
-      "destination": "/web-gta.html"
-    },
-    {
-      "source": "/webgta/",
-      "destination": "/web-gta.html"
-    },
-    {
-      "source": "/europa",
-      "destination": "/europa.html"
-    },
-    {
-      "source": "/europa/",
-      "destination": "/europa.html"
-    },
-    {
-      "source": "/downloads",
-      "destination": "/downloads.html"
-    },
-    {
-      "source": "/downloads/",
-      "destination": "/downloads.html"
-    },
-    {
-      "source": "/download",
-      "destination": "/downloads"
-    },
-    {
-      "source": "/download/",
-      "destination": "/downloads"
-    },
-    {
-      "source": "/((?!api/|models/|assets/|src/|downloads/|.*\\.glb$|.*\\.gltf$).*)",
+      "source": "/((?!api/|assets/|icons/|.*\\.png$|.*\\.js$|.*\\.webmanifest$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
-    {
-      "source": "/assets/webgta/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
-    {
-      "source": "/images/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=604800"
-        }
-      ]
-    },
-    {
-      "source": "/web-gta.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/webgta",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/webgta/",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/sw-europa.js",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache"
-        },
-        {
-          "key": "Content-Type",
-          "value": "application/javascript; charset=utf-8"
-        }
-      ]
-    },
-    {
-      "source": "/manifest-europa.webmanifest",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache"
-        },
-        {
-          "key": "Content-Type",
-          "value": "application/manifest+json; charset=utf-8"
-        }
-      ]
-    },
     {
       "source": "/sw-fmplays.js",
       "headers": [
@@ -149,33 +46,6 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=604800"
-        }
-      ]
-    },
-    {
-      "source": "/europa.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/europa",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/europa/",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
         }
       ]
     }

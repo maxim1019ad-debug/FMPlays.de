@@ -41,7 +41,7 @@ export function sollInstallStreifenZeigen(lage: InstallStreifenLage): boolean {
 export function installUntertitel(plattform: InstallPlattform): string {
   if (plattform === 'ios') return 'Teilen → Zum Startbildschirm';
   if (plattform === 'android') return 'Antippen, installieren und vom Startbildschirm starten.';
-  return 'Einmal installieren, alle Spiele an einem Ort.';
+  return 'Einmal installieren, FMPlays immer griffbereit.';
 }
 
 export function installHinweisText(plattform: InstallPlattform): string {

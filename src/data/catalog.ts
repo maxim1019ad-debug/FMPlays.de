@@ -1,8 +1,3 @@
-const subwayCoverThumb = new URL(
-  '../assets/images/subway_surfers_cover_1797110354367.jpg',
-  import.meta.url,
-).href;
-
 export interface MainGameItem {
   id: string;
   title: string;
@@ -93,7 +88,7 @@ export const CHANGELOG_V15: ChangelogEntry = {
 
 export const CHANGELOG_V16: ChangelogEntry = {
   version: 'V1.6',
-  dateLabel: 'Update Heute',
+  dateLabel: 'Update V1.6',
   title: 'Bug-Fix-Runde für Portal, Shop & Spiele',
   items: [
     'Shop & Lobby zeigen Silvester-Exklusivware korrekt an (Skin & Feuerwerk-Board statt „Zu wenig FM“ oder „24.12.“)',
@@ -104,22 +99,27 @@ export const CHANGELOG_V16: ChangelogEntry = {
   ],
 };
 
-export const MAIN_GAME: MainGameItem = {
-  id: 'subway-surfers-fm',
-  title: 'Subway Surfers: FM Winter V1.6',
-  statusLabel: 'V1.6',
-  genre: 'Endless Runner & Mega-Multiplayer',
-  studio: 'FMPlays',
-  thumbnail: subwayCoverThumb,
-  description:
-    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.6: Bug-Fix-Runde für Shop, Runner, Adventskalender und Downloads.',
-  roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
-  highlights: [
-    '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',
-    '5 Modi: Klassik, No-Coin-Modus, Last Runner Standing, Speed-Rush & freie Training-Sandbox',
-    'Grafik-Upgrade mit Speed-FX, Grind-Funken & Hoverboard-Trails + Low-Spec-Schalter für 60 FPS',
-    'Silvester-Geschenk & Roblox-Style Map-Builder für jedes Game auf FMPlays.de',
+export const CHANGELOG_V17: ChangelogEntry = {
+  version: 'V1.7',
+  dateLabel: 'Update Heute',
+  title: 'Neustart: Alte Spiele entfernt, neue Spiele kommen bald',
+  items: [
+    'Alle bisherigen Spiele, Downloads und Spiel-Links sind entfernt',
+    'Startseite, Login, Konto, Einstellungen und Admin-Bereich bleiben erhalten',
+    'Die Spieleliste ist leer: Neue Spiele kommen bald',
   ],
+};
+
+export const MAIN_GAME: MainGameItem = {
+  id: 'fmplays-portal',
+  title: 'FMPlays Portal V1.7',
+  statusLabel: 'V1.7',
+  genre: 'Portal',
+  studio: 'FMPlays',
+  thumbnail: '',
+  description: 'FMPlays Startseite mit Konto, Einstellungen und Admin-Bereich. Neue Spiele kommen bald.',
+  roadmapTarget: 'Neue Spiele kommen bald',
+  highlights: ['Neue Spiele kommen bald'],
 };
 
 export const SKINS_CATALOG: SkinOutfitItem[] = [

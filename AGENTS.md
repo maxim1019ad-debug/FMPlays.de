@@ -2,13 +2,14 @@
 
 ## Antworten
 - Deutsch, kurz und direkt.
-- Nur das umsetzen, was gefragt ist; bestehende Features (Login, Neon-DB, Profile, Admin, V1.5, Web GTA) nicht kaputt machen.
+- Nur das umsetzen, was gefragt ist; bestehende Features (Login, Neon-DB, Profile, Admin, Einstellungen) nicht kaputt machen.
+- Stand V1.7: Alle alten Spiele sind entfernt. Die Startseite zeigt eine leere Spieleliste („Neue Spiele kommen bald“).
 
 ## Rahmenbedingungen
 - Vercel Hobby: nur **eine** Serverless Function (`api/index.ts`). Keine zusätzlichen Functions/WebSockets.
 - Dev-Server: `server.ts`; Vercel-API: `src/server/vercelApi.ts`.
 - Persistente Geräte-Anmeldung läuft über HttpOnly-Cookie `fmplays_token` (30 Tage, gleitend) und `/api/auth/me`.
-- Multiplayer läuft über HTTP-Polling (`src/game/multiplayerClient.ts`, `src/utils/multiplayerProtocol.ts`), nicht über WebSockets.
+- Hinweis: Teile der Multiplayer-/Raum-API liegen noch als Backend in `server.ts` und `src/server/`.
 
 ## Automatische Chat-Übergabe (Pflicht)
 Wenn der Chat zu lang oder unwirksam wird – z. B. viele Runden, wiederholte Fehlversuche, widersprüchliche Zwischenstände oder der Kontext droht verloren zu gehen – **nicht einfach weiterlaufen**, sondern selbstständig einen fertigen Prompt für einen neuen Chat erzeugen.

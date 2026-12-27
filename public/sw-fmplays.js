@@ -1,12 +1,8 @@
 // Service Worker für die FMPlays-App (Portal unter /).
 // Cacht nur das Gerüst der Portal-Startseite: Startseite, Manifest, Symbole und
-// die CSS/JS-Dateien des Portals (inklusive Spielelisten). Spielseiten wie
-// /europa und /webgta werden nicht vorab geladen. Wenn ein Spiel einmal
-// geöffnet wurde, kommt seine Startseite bei wackligem Netz aus dem Cache.
-// Fremde Seiten und API-Aufrufe werden nie gecacht.
-const CACHE = 'fmplays-app-v3';
+// die CSS/JS-Dateien des Portals. Fremde Seiten und API-Aufrufe werden nie gecacht.
+const CACHE = 'fmplays-app-v4';
 const PORTAL_START = ['/', '/index.html'];
-const SPIEL_START = ['/europa', '/europa/', '/europa.html', '/webgta', '/webgta/', '/web-gta.html'];
 const ICONS = [
   '/icons/fmplays-192.png',
   '/icons/fmplays-512.png',
@@ -102,15 +98,7 @@ async function portalAssetAntwort(request, pfad) {
 }
 
 function istPortalAsset(pfad) {
-  if (!pfad.startsWith('/assets/')) return false;
-  if (pfad.startsWith('/assets/webgta/') || pfad.startsWith('/assets/aistudio/')) return false;
-  if (/^\/assets\/(europa|web-gta|subway)/i.test(pfad)) return false;
-  if (/\.(glb|gltf)$/i.test(pfad)) return false;
-  return true;
-}
-
-function istSpielStart(pfad) {
-  return SPIEL_START.includes(pfad);
+  return pfad.startsWith('/assets/');
 }
 
 async function portalStartAusNetz(request) {
@@ -143,29 +131,6 @@ async function portalStartAusNetz(request) {
   }
 }
 
-// Spiel-Startseite: erst Netz, dann Cache. Nur die HTML-Seite, keine Spiel-Assets.
-async function spielStartAusNetz(request, pfad) {
-  const cache = await caches.open(CACHE);
-  try {
-    const antwort = await fetch(request);
-    if (antwort && antwort.ok && antwort.type === 'basic') {
-      cache.put(pfad, antwort.clone()).catch(() => {});
-    }
-    return antwort;
-  } catch {
-    const gespeichert =
-      (await cache.match(pfad)) ||
-      (await cache.match(pfad.endsWith('/') ? pfad.slice(0, -1) : `${pfad}/`)) ||
-      (pfad.startsWith('/europa') ? await cache.match('/europa.html') : null) ||
-      (pfad.startsWith('/webgta') || pfad.startsWith('/web-gta') ? await cache.match('/web-gta.html') : null);
-    if (gespeichert) return gespeichert;
-    return new Response('Dieses Spiel ist offline noch nicht geladen. Bitte einmal mit Internet öffnen.', {
-      status: 503,
-      headers: {'Content-Type': 'text/plain; charset=utf-8'},
-    });
-  }
-}
-
 async function cacheZuerst(request) {
   const cache = await caches.open(CACHE);
   const gespeichert = await cache.match(request);
@@ -190,11 +155,7 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(portalStartAusNetz(request));
       return;
     }
-    if (istSpielStart(url.pathname)) {
-      event.respondWith(spielStartAusNetz(request, url.pathname));
-      return;
-    }
-    // /downloads und alle anderen Seiten laufen normal über das Netz.
+    // Alle anderen Seiten laufen normal über das Netz.
     return;
   }
 

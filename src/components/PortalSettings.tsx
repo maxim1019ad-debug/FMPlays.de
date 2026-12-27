@@ -13,18 +13,15 @@ import {
   Shield,
   Sliders,
   Snowflake,
-  Trophy,
   User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { HOVERBOARDS_CATALOG, SKINS_CATALOG, getRankTier } from '../data/catalog';
-import { UPGRADES_CATALOG } from '../data/maps';
+import { SKINS_CATALOG, getRankTier } from '../data/catalog';
 import type { ServerAccountProfile } from '../portal/apiClient';
 import { claimAdminRole } from '../portal/apiClient';
 import {
   PORTAL_VERSION,
-  formatDurationMs,
   formatFmCoins,
   formatNormalCoins,
   type GraphicsQuality,
@@ -99,8 +96,6 @@ export function PortalSettings({
 
   const activeSkin =
     SKINS_CATALOG.find((s) => s.id === portalState.activeSkinId) ?? SKINS_CATALOG[0];
-  const activeBoard =
-    HOVERBOARDS_CATALOG.find((b) => b.id === portalState.activeBoardId) ?? HOVERBOARDS_CATALOG[0];
   const rankTier = getRankTier(portalState.rankPoints);
   const isStreamerMode = portalState.portalSettings.streamerMode;
 
@@ -130,7 +125,7 @@ export function PortalSettings({
             Portal-Einstellungen &amp; Konto
           </h1>
           <p className="mt-1 text-sm text-slate-300">
-            Passe Grafik-Qualität (60 FPS), Winter-Effekte, Streamer-Modus und dein gesichertes FM-Plays-Konto an.
+            Passe Darstellung, Effekte, Streamer-Modus und dein gesichertes FM-Plays-Konto an.
           </p>
         </div>
 
@@ -176,8 +171,7 @@ export function PortalSettings({
                     Freundes-ID:{' '}
                     <span className="font-mono text-sky-300">
                       {isStreamerMode ? 'FM-••••' : portalState.friendId}
-                    </span>{' '}
-                    · Board: <span className="text-white">{activeBoard.name}</span>
+                    </span>
                   </p>
                 </div>
               </div>
@@ -222,7 +216,7 @@ export function PortalSettings({
               <div className="flex flex-wrap items-end gap-2 border-t border-sky-400/15 pt-4">
                 <div className="flex-1 min-w-[200px]">
                   <label htmlFor="portal-player-name" className="block text-xs font-bold text-slate-400 uppercase">
-                    Anzeigename (Lobby &amp; Multiplayer)
+                    Anzeigename
                   </label>
                   <div className="mt-1.5 flex items-center gap-2">
                     <User className="h-4 w-4 text-slate-500 shrink-0" />
@@ -290,112 +284,6 @@ export function PortalSettings({
                 {adminClaimStatus && <p role="status" className="mt-2 text-xs text-amber-100">{adminClaimStatus}</p>}
               </form>
             )}
-
-            {/* Dual Wallet & Inventory (Strictly read-only; no coin cheats!) */}
-            <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
-              <div className="rounded-xl border border-amber-400/25 bg-[#08101c] p-3">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                  <CoinIcon className="h-3.5 w-3.5" />
-                  Spiel-Münzen
-                </span>
-                <p className="mt-1 font-mono text-base font-extrabold text-amber-200 tabular-nums">
-                  {formatNormalCoins(portalState.coins)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-cyan-400/35 bg-[#08101c] p-3">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                  <FmCoinIcon className="h-3.5 w-3.5" />
-                  FM Münzen (Selten)
-                </span>
-                <p className="mt-1 font-mono text-base font-extrabold text-cyan-200 tabular-nums">
-                  {formatFmCoins(portalState.fmCoins)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-sky-400/25 bg-[#08101c] p-3">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                  <KeyRound className="h-3.5 w-3.5 text-sky-400" />
-                  Schlüssel
-                </span>
-                <p className="mt-1 font-mono text-base font-extrabold text-sky-200 tabular-nums">
-                  {portalState.keys}
-                </p>
-              </div>
-              <div className="rounded-xl border border-purple-400/25 bg-[#08101c] p-3">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-                  <Shield className="h-3.5 w-3.5 text-purple-300" />
-                  Hoverboards
-                </span>
-                <p className="mt-1 font-mono text-base font-extrabold text-purple-200 tabular-nums">
-                  {portalState.hoverboards}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Statistics */}
-          <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5">
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
-              <Trophy className="h-4 w-4 text-amber-400" />
-              Spieler-Statistiken
-            </h2>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
-                <span className="text-[11px] text-slate-400">Highscore</span>
-                <p className="mt-1 font-mono text-base font-extrabold text-white tabular-nums">
-                  {portalState.bestScore.toLocaleString('de-DE')}
-                </p>
-              </div>
-              <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
-                <span className="text-[11px] text-slate-400">No-Coin Best</span>
-                <p className="mt-1 font-mono text-base font-extrabold text-emerald-300 tabular-nums">
-                  {portalState.bestNoCoinTimeSec > 0 ? formatDurationMs(portalState.bestNoCoinTimeSec) : '00:00.00'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
-                <span className="text-[11px] text-slate-400">Gespielte Runs</span>
-                <p className="mt-1 font-mono text-base font-extrabold text-white tabular-nums">
-                  {portalState.totalRuns}
-                </p>
-              </div>
-              <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
-                <span className="text-[11px] text-slate-400">Rang-Punkte</span>
-                <p className="mt-1 font-mono text-base font-extrabold text-cyan-300 tabular-nums">
-                  {portalState.rankPoints} RP
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Upgrades & Badges */}
-          <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-4">
-            <h2 className="text-base font-extrabold text-white">
-              Power-Up-Stufen &amp; Abzeichen
-            </h2>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {UPGRADES_CATALOG.map((upg) => (
-                <div
-                  key={upg.id}
-                  className="flex items-center justify-between rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2 text-xs"
-                >
-                  <span className="font-semibold text-slate-200 truncate">{upg.name}</span>
-                  <span className="font-mono font-bold text-white shrink-0">
-                    Lv.{portalState.upgradeLevels[upg.id] ?? 1}/{upg.maxLevel}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {portalState.badges.length > 0 && (
-              <div className="flex flex-wrap gap-2 border-t border-sky-400/15 pt-3">
-                {portalState.badges.map((b) => (
-                  <span
-                    key={b}
-                    className="rounded-lg border border-amber-400/35 bg-amber-950/40 px-2.5 py-1 text-xs font-bold text-amber-200"
-                  >
-                    {b}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         </section>
 
@@ -404,7 +292,7 @@ export function PortalSettings({
           <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-5">
             <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
               <Sliders className="h-4 w-4 text-sky-400" />
-              Grafik (60 FPS), Low-Spec &amp; Silvester-Optionen
+              Darstellung, Low-Spec &amp; Effekte
             </h2>
 
             {/* Low-Spec Performance Switch */}
@@ -425,8 +313,7 @@ export function PortalSettings({
                   Low-Spec-Modus (Performance-Schalter)
                 </span>
                 <p className="mt-1 text-[11px] leading-snug text-slate-400">
-                  Erzwingt niedrige Grafikstufe, weniger Pixel, keine Schatten/Partikel und schaltet
-                  Schnee, Feuerwerk, Konfetti &amp; Glitzer-Animationen ab.
+                  Schaltet Schnee, Feuerwerk und Animationen ab.
                 </p>
               </div>
               <button
@@ -488,7 +375,7 @@ export function PortalSettings({
               <div className="flex items-center justify-between rounded-xl border border-sky-400/15 bg-[#08101c] px-3.5 py-2.5">
                 <span className="flex items-center gap-2 text-xs font-bold text-slate-200">
                   <Snowflake className="h-4 w-4 text-sky-300" />
-                  Schneefall (Portal &amp; 3D-Strecke)
+                  Schneefall
                 </span>
                 <button
                   type="button"

@@ -469,7 +469,7 @@ async function main(): Promise<void> {
         database,
         websocketAvailable: false,
         transport: 'http',
-        version: 'V1.6',
+        version: 'V1.7',
         rooms: rooms.size,
       }))
       .catch(() => res.status(503).json({
@@ -1217,11 +1217,6 @@ async function main(): Promise<void> {
     await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
-  // Europa-Krone: echter KI-Weg über den Server (Schlüssel nur in der Umgebung).
-  app.all('/api/ki', async (req, res) => {
-    await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
-  });
-
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' });
   });
@@ -1555,22 +1550,6 @@ async function main(): Promise<void> {
     });
   }
 
-  // Lokale Entwicklung/Preview: /webgta und /webgta/ wie auf Vercel auf web-gta.html zeigen.
-  // /europa und /europa/ zeigen auf europa.html (Spiel Europa-Krone).
-  app.use((req, _res, next) => {
-    if (req.path === '/webgta' || req.path === '/webgta/') {
-      req.url = '/web-gta.html';
-    } else if (req.path === '/europa' || req.path === '/europa/') {
-      req.url = '/europa.html';
-    } else if (req.path === '/downloads' || req.path === '/downloads/') {
-      req.url = '/downloads.html';
-    } else if (req.path === '/download' || req.path === '/download/') {
-      _res.redirect(301, '/downloads');
-      return;
-    }
-    next();
-  });
-
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -1595,7 +1574,7 @@ async function main(): Promise<void> {
 
   if (!process.env.VERCEL) {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`[FMPlays V1.6 Server] Listening on http://0.0.0.0:${PORT}`);
+      console.log(`[FMPlays V1.7 Server] Listening on http://0.0.0.0:${PORT}`);
     });
   }
 }
