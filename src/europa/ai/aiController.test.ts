@@ -275,3 +275,36 @@ test('Territorien bleiben klein genug für flüssige Bildraten', () => {
   assert.ok(totalWaypoints < 1500, `zu viele Wegpunkte: ${totalWaypoints}`);
   assert.ok(codes.length >= 35);
 });
+
+test('Nach einer Eroberung wechselt die Figur den Besitz und bleibt auf neuem Land', () => {
+  // Polen gehört nach der Eroberung zu Deutschland (G).
+  const owners: Record<CountryCode, CountryCode> = {};
+  for (const code of codes) owners[code] = code;
+  const controller = createAiController({ seed: 7, ownership: () => owners });
+  const scene = new THREE.Scene();
+  const ctx = {
+    dt: 0.05,
+    elapsedSec: 0,
+    mode: 'walk' as const,
+    input: { forward: 0, right: 0 },
+    player: { x: 0, y: 1, z: 0, yaw: 0, moving: false },
+    camera: { yaw: 0, pitch: 0.3, distance: 13 },
+    scene,
+    grid: grid as EuropeGrid,
+  };
+  controller.update(ctx);
+  assert.ok(controller.getFiguresOf('P').length > 0, 'Polen hat eigene Figuren');
+
+  owners['P'] = 'G';
+  for (let i = 0; i < 60; i += 1) controller.update({ ...ctx, elapsedSec: i * 0.05 });
+
+  const polandFigures = controller.getFiguresOf('P');
+  assert.equal(polandFigures.length, 0, 'keine Figur steht mehr auf altem Besitz');
+  assert.ok(controller.getFiguresOf('G').length > 0);
+  for (const fig of controller.getFigures()) {
+    const land = grid.countryAt(fig.x, fig.z)?.code;
+    assert.ok(land, `${fig.id} steht nicht im Wasser`);
+    assert.equal(owners[land], fig.country, `${fig.id} läuft nur im Besitz seines Besitzers`);
+  }
+  controller.dispose();
+});

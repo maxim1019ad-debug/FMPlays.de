@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { InputState } from '../controls/inputState.ts';
 
 const KNOB_RADIUS = 40;
@@ -7,11 +7,12 @@ interface TouchControlsProps {
   input: InputState;
 }
 
-/** Handy-Steuerung: Joystick unten links, Hinweis fürs Kamera-Ziehen unten rechts. */
+/** Handy-Steuerung: Joystick unten links, Rennen und Springen unten rechts. */
 export function TouchControls({ input }: TouchControlsProps) {
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const activeId = useRef<number | null>(null);
+  const [running, setRunning] = useState(false);
 
   const updateFromPointer = (clientX: number, clientY: number) => {
     const base = baseRef.current;
@@ -54,7 +55,21 @@ export function TouchControls({ input }: TouchControlsProps) {
     if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
   };
 
+  const toggleRun = () => {
+    setRunning((was) => {
+      const next = !was;
+      input.setTouchSprint(next);
+      return next;
+    });
+  };
+
+  const handleJump = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    input.triggerJump();
+  };
+
   const bottom = 'max(1rem, env(safe-area-inset-bottom))';
+  const right = 'max(0.75rem, env(safe-area-inset-right))';
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20" data-testid="europa-touch-controls">
@@ -82,15 +97,48 @@ export function TouchControls({ input }: TouchControlsProps) {
         </div>
       </div>
 
+      <div
+        className="absolute flex items-end gap-2"
+        style={{ bottom, right }}
+      >
+        <button
+          type="button"
+          data-testid="europa-run-btn"
+          aria-label="Rennen"
+          aria-pressed={running}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            toggleRun();
+          }}
+          className={`pointer-events-auto flex h-[68px] w-[68px] touch-none flex-col items-center justify-center rounded-full border-2 text-[10px] font-extrabold uppercase tracking-wide shadow-lg backdrop-blur-sm transition-colors ${
+            running
+              ? 'border-amber-100 bg-gradient-to-br from-amber-300 to-yellow-400 text-[#08101c]'
+              : 'border-amber-300/40 bg-[#0b1524]/75 text-amber-100'
+          }`}
+        >
+          Rennen
+          <span className="text-[9px] font-bold normal-case opacity-80">{running ? 'an' : 'aus'}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="europa-jump-btn"
+          aria-label="Springen"
+          onPointerDown={handleJump}
+          className="pointer-events-auto flex h-[80px] w-[80px] touch-none flex-col items-center justify-center rounded-full border-2 border-sky-300/60 bg-gradient-to-br from-sky-400 to-sky-600 text-[11px] font-extrabold uppercase tracking-wide text-[#08101c] shadow-lg"
+        >
+          Springen
+        </button>
+      </div>
+
       <p
         data-testid="europa-camera-hint"
-        className="absolute max-w-[46%] rounded-full border border-sky-400/20 bg-[#08101c]/85 px-3 py-1.5 text-right text-[11px] font-bold leading-tight text-slate-200"
+        className="absolute max-w-[44%] rounded-full border border-sky-400/20 bg-[#08101c]/85 px-3 py-1.5 text-right text-[11px] font-bold leading-tight text-slate-200"
         style={{
-          bottom: `calc(${bottom} + 38px)`,
-          right: 'max(0.75rem, env(safe-area-inset-right))',
+          bottom: `calc(${bottom} + 92px)`,
+          right,
         }}
       >
-        Rechte Seite ziehen: Kamera
+        Rechte Seite wischen: Kamera
       </p>
     </div>
   );

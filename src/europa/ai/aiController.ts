@@ -12,6 +12,7 @@ import {
   createCountryFigures,
   createRng,
   stepFigure,
+  type CountryTerritory,
   type FigureRuntime,
   type TerritoryMap,
 } from './figureLogic.ts';
@@ -20,6 +21,28 @@ import { createCountryProfiles, type AiCountryBehaviorProfile } from './profiles
 export interface AiControllerOptions {
   /** Startwert für den Zufall. Gleicher Wert = gleicher Ablauf. */
   seed?: number;
+  /** Aktueller Besitzer je Land (aus dem Strategie-Modus). Fehlt es, gilt jedes Land sich selbst. */
+  ownership?: () => Record<CountryCode, CountryCode> | null;
+}
+
+/** Weidegebiet eines Besitzers: alle Länder, die ihm gerade gehören. */
+function buildOwnerTerritories(base: TerritoryMap, owners: Record<CountryCode, CountryCode>): TerritoryMap {
+  const merged: TerritoryMap = {};
+  for (const territory of Object.values(base)) {
+    const owner = owners[territory.country] ?? territory.country;
+    let target = merged[owner];
+    if (!target) {
+      target = { country: owner, waypoints: [], cellsByComponent: [[]], mainComponent: 0 };
+      merged[owner] = target;
+    }
+    for (const wp of territory.waypoints) {
+      target.waypoints.push({ ...wp, component: 0 });
+    }
+    for (const cells of territory.cellsByComponent) {
+      target.cellsByComponent[0]!.push(...cells);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -61,6 +84,8 @@ export function createAiController(options: AiControllerOptions = {}): AiControl
   let visual: AiFigureVisual | null = null;
   let profiles: Record<CountryCode, AiCountryBehaviorProfile> = {};
   let territories: TerritoryMap = {};
+  let ownerTerritories: TerritoryMap | null = null;
+  let ownershipSignature = '';
   let figures: FigureRuntime[] = [];
   let disposed = false;
 
@@ -114,9 +139,42 @@ export function createAiController(options: AiControllerOptions = {}): AiControl
       figureById.clear();
       for (const fig of figures) figureById.set(fig.id, fig);
 
+      // Besitz aus dem Strategie-Modus: nach einer Eroberung wechselt die Figur
+      // den Besitzer und läuft im neuen Besitz weiter, nie auf altem Land.
+      const owners = options.ownership?.() ?? null;
+      if (owners) {
+        const signature = Object.keys(owners)
+          .sort()
+          .map((code) => `${code}:${owners[code] ?? code}`)
+          .join(',');
+        if (signature !== ownershipSignature || !ownerTerritories) {
+          ownershipSignature = signature;
+          ownerTerritories = buildOwnerTerritories(territories, owners);
+        }
+      }
+      const merged = owners ? ownerTerritories : null;
+
       const dt = Math.max(0, Math.min(0.1, ctx.dt));
-      for (const fig of figures) {
-        const territory = territories[fig.country];
+      for (let index = 0; index < figures.length; index += 1) {
+        const fig = figures[index]!;
+        let canWalk: ((x: number, z: number) => boolean) | undefined;
+        if (owners) {
+          const owner = owners[fig.country] ?? fig.country;
+          if (owner !== fig.country) {
+            fig.country = owner;
+            fig.component = 0;
+            visual.setFigureColor(index, grid.countries[owner]?.color ?? '#38bdf8');
+          } else if (fig.component !== 0) {
+            fig.component = 0;
+          }
+          const current = fig.country;
+          canWalk = (x, z) => {
+            const land = grid!.countryAt(x, z)?.code;
+            if (!land) return false;
+            return (owners[land] ?? land) === current;
+          };
+        }
+        const territory = (merged?.[fig.country] ?? territories[fig.country]) as CountryTerritory | undefined;
         const profile = profiles[fig.country];
         if (!territory || !profile) continue;
         stepFigure(fig, dt, {
@@ -125,6 +183,7 @@ export function createAiController(options: AiControllerOptions = {}): AiControl
           profile,
           rng: figRng(fig),
           leader: fig.leaderId ? figureById.get(fig.leaderId) ?? null : null,
+          canWalk,
         });
       }
 

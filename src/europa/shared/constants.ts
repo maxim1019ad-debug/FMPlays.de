@@ -1,6 +1,6 @@
 /** Sichtbarer Name und Version des Spiels Europa-Krone. */
 export const EUROPA_TITLE = 'Europa-Krone';
-export const EUROPA_VERSION = 'v0.5';
+export const EUROPA_VERSION = 'v0.6';
 
 /** Raster der Europakarte: 1 Spalte = 1 Längengrad, 1 Zeile = 1 Breitengrad. */
 export const GRID_COLS = 56;
@@ -24,6 +24,13 @@ export const DEFAULT_LAND_HEIGHT = 0.8;
 export const PLAYER_HEIGHT = 1.9;
 export const PLAYER_SPEED = 7.5;
 export const PLAYER_TURN_SPEED = 12;
+export const PLAYER_RUN_SPEED = 12.5;
+export const PLAYER_JUMP_VELOCITY = 8.4;
+export const PLAYER_GRAVITY = 24;
+/** Maximale Stufenhöhe, die der Spieler am Boden hochlaufen kann. */
+export const PLAYER_STEP_HEIGHT = 0.55;
+/** Radius des Spielers für Kollision mit Häusern und Bäumen. */
+export const PLAYER_RADIUS = 0.34;
 export const SPAWN_COL = 23; // Magdeburg
 export const SPAWN_ROW = 17;
 export const SPAWN_YAW = Math.PI; // schaut nach Norden
@@ -35,6 +42,8 @@ export const CAMERA_MIN_PITCH = -0.08;
 export const CAMERA_MAX_PITCH = 1.1;
 export const CAMERA_START_PITCH = 0.34;
 export const LOOK_SENSITIVITY = 0.0052;
+/** Kleinster Kamera-Abstand, wenn ein Berg oder Haus im Weg steht. */
+export const CAMERA_MIN_DISTANCE = 3.2;
 
 /** Speicher-Schlüssel für spätere Bausteine (Einstellungen, Spielstand). */
 export const EUROPA_STORAGE_KEY = 'fmplays_europa_v1';

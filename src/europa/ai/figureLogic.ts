@@ -262,6 +262,8 @@ export interface StepContext {
   profile: AiCountryBehaviorProfile;
   rng: RandomSource;
   leader: FigureRuntime | null;
+  /** Darf die Figur hier laufen? Fehlt es, gilt ihr eigenes Land. */
+  canWalk?: (x: number, z: number) => boolean;
 }
 
 function setOwnTarget(figure: FigureRuntime, territory: CountryTerritory, profile: AiCountryBehaviorProfile, rng: RandomSource): void {
@@ -271,7 +273,12 @@ function setOwnTarget(figure: FigureRuntime, territory: CountryTerritory, profil
 }
 
 /** Ziel für eine Figur in der Gruppe: läuft versetzt hinter der Leitfigur. */
-function setFollowTarget(figure: FigureRuntime, leader: FigureRuntime, grid: EuropeGrid): void {
+function setFollowTarget(
+  figure: FigureRuntime,
+  leader: FigureRuntime,
+  grid: EuropeGrid,
+  canWalk?: (x: number, z: number) => boolean,
+): void {
   const cos = Math.cos(leader.yaw);
   const sin = Math.sin(leader.yaw);
   // Versatz in Blickrichtung der Leitfigur drehen, damit die Gruppe zusammen bleibt.
@@ -279,7 +286,8 @@ function setFollowTarget(figure: FigureRuntime, leader: FigureRuntime, grid: Eur
   const oz = -figure.offsetX * sin + figure.offsetZ * cos;
   const tx = leader.x + ox;
   const tz = leader.z + oz;
-  if (grid.countryAt(tx, tz)?.code === figure.country) {
+  const allowed = canWalk ? canWalk(tx, tz) : grid.countryAt(tx, tz)?.code === figure.country;
+  if (allowed) {
     figure.targetX = tx;
     figure.targetZ = tz;
   } else {
@@ -304,7 +312,7 @@ function pickNewGoal(figure: FigureRuntime, ctx: StepContext): void {
     if (wander) {
       setOwnTarget(figure, territory, profile, rng);
     } else {
-      setFollowTarget(figure, leader, grid);
+      setFollowTarget(figure, leader, grid, ctx.canWalk);
     }
   } else {
     figure.wandering = true;
@@ -333,7 +341,7 @@ export function stepFigure(figure: FigureRuntime, dt: number, ctx: StepContext):
       // Laufziel der Gruppe folgt der Leitfigur.
       const beforeX = figure.targetX;
       const beforeZ = figure.targetZ;
-      setFollowTarget(figure, leader, grid);
+      setFollowTarget(figure, leader, grid, ctx.canWalk);
       if (Math.hypot(beforeX - figure.targetX, beforeZ - figure.targetZ) > 0.4) {
         figure.stuckTimer = 0;
       }
@@ -385,10 +393,11 @@ export function stepFigure(figure: FigureRuntime, dt: number, ctx: StepContext):
   const nz = figure.z + (dz / dist) * stepLength;
 
   // Nicht durchs Wasser und nicht über die Grenze: an der Grenze Halt machen.
-  if (grid.countryAt(nx, nz)?.code !== figure.country) {
+  const allowed = ctx.canWalk ? ctx.canWalk(nx, nz) : grid.countryAt(nx, nz)?.code === figure.country;
+  if (!allowed) {
     startPause(figure, profile, rng, 0.8);
     if (!following) pickNewGoal(figure, ctx);
-    else if (leader) setFollowTarget(figure, leader, grid);
+    else if (leader) setFollowTarget(figure, leader, grid, ctx.canWalk);
     return;
   }
 

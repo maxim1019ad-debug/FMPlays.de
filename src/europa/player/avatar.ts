@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 
+export interface AvatarUpdateOptions {
+  /** Rennen: schnellere und weitere Armschwünge. */
+  sprint?: boolean;
+  /** In der Luft: Sprungpose. */
+  airborne?: boolean;
+}
+
 export interface Avatar {
   group: THREE.Group;
   /** Animation pro Bild: moving steuert Lauf- oder Standpose. */
-  update(dt: number, moving: boolean): void;
+  update(dt: number, moving: boolean, options?: AvatarUpdateOptions): void;
   dispose(): void;
 }
 
@@ -114,20 +121,34 @@ export function createAvatar(): Avatar {
 
   return {
     group,
-    update: (dt: number, moving: boolean) => {
+    update: (dt: number, moving: boolean, options: AvatarUpdateOptions = {}) => {
       idleTime += dt;
+      const sprint = Boolean(options.sprint && moving);
+      const airborne = Boolean(options.airborne);
       if (moving) {
-        phase += dt * 10.5;
+        phase += dt * (sprint ? 15.5 : 10.5);
         swing = Math.min(1, swing + dt * 8);
       } else {
         swing = Math.max(0, swing - dt * 8);
       }
+      if (airborne) {
+        // Sprungpose: ein Bein vorn, ein Bein hinten, Arme hoch.
+        legLeft.rotation.x = 0.55;
+        legRight.rotation.x = -0.45;
+        armLeft.rotation.x = -1.9;
+        armRight.rotation.x = -1.9;
+        rig.position.y = 0.04;
+        return;
+      }
       const s = Math.sin(phase);
-      legLeft.rotation.x = s * 0.75 * swing;
-      legRight.rotation.x = -s * 0.75 * swing;
-      armLeft.rotation.x = -s * 0.62 * swing;
-      armRight.rotation.x = s * 0.62 * swing;
-      rig.position.y = Math.abs(Math.cos(phase)) * 0.06 * swing + Math.sin(idleTime * 2.2) * 0.015 * (1 - swing);
+      const legAmp = sprint ? 1.0 : 0.75;
+      const armAmp = sprint ? 0.95 : 0.62;
+      legLeft.rotation.x = s * legAmp * swing;
+      legRight.rotation.x = -s * legAmp * swing;
+      armLeft.rotation.x = -s * armAmp * swing;
+      armRight.rotation.x = s * armAmp * swing;
+      const hop = sprint ? 0.1 : 0.06;
+      rig.position.y = Math.abs(Math.cos(phase)) * hop * swing + Math.sin(idleTime * 2.2) * 0.015 * (1 - swing);
     },
     dispose: () => {
       for (const g of geos) g.dispose();

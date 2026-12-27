@@ -44,7 +44,7 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
     name: 'Europa-Krone',
     tagline:
       'Lauf als dein Avatar über die blockige Karte von Europa und wechsle in den Strategie-Modus: Truppen sammeln, in Bunker stecken, Nachbarländer angreifen und in 3 Minuten 10 Länder erobern.',
-    version: 'v0.5',
+    version: 'v0.6',
     playPath: '/europa',
     art: 'game',
     download: null,

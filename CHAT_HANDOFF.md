@@ -1,12 +1,21 @@
 # CHAT-HANDOFF – FMPlays
 
-## Runde: Europa-Krone v0.5 / Portal V2.2 (27.12.2026) – Bunker und Schutz
+## Runde: Europa-Krone v0.6 / Portal V2.3 (27.12.2026) – Spieler und Kamera
 
-- **Ziel:** Baustein D erweitert: Bunker und Schutz in `src/europa/strategy/`, Version Europa-Krone v0.4 → v0.5, Portal V2.1 → V2.2.
-- **Neu:** `strategy/bunkers.ts` (Bunkertabelle je Land mit Stufe und Schutz, Schweiz Stufe 5 / 60 %). `strategyState.ts`: `resolveCombat` mit optionalen Bunker-Truppen und Schutz, `storeInBunker`/`takeFromBunker`, KI bunkert nach `strategyTendencies` (vorsichtige rein, aggressive raus) und rechnet Bunkertruppen in Angriffe ein. `strategyMode.ts`: Bunker-Symbol mit Stufe und Bunker-Truppen silbern am Land, Snapshot mit Bunkerwerten, Modul-Methoden `storeInBunker`/`takeFromBunker`. `strategyHud.tsx`: Zeile „Bunker: Stufe · Schutz %“, Knöpfe „In Bunker“/„Aus Bunker“ (min. 44 px), Panel scrollbar, Bunker-Truppen silbern.
-- **Verdrahtung:** `shared/types.ts` (additiv `bunkerTroops?`), `shared/constants.ts` (v0.5), Version in `games.ts`, `catalog.ts` (`CHANGELOG_V22`, `MAIN_GAME` V2.2), `GamesHub.tsx`, `App.tsx`, `portalLogic.ts`, `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, Tests `games.test.ts`/`portalLogic.test.ts`, `CHANGELOG.md`, `README`.
-- **Nicht umgebaut:** `world/`, `ai/` (nur gelesen und importiert).
-- **Befehle:** `npx tsc --noEmit`, `npm test` (92 grün), `npm run build`.
-- **Browser-Check:** Desktop 1024×659 und Handy 360×640. Land auswählen, „In Bunker“ (14 → 7 normal + 7 Bunker, silbern am Badge), „Aus Bunker“ (zurück auf 16), Schweiz als Ziel zeigt „Bunker: 5 · Schutz 60 %“, Angriff mit 18 Truppen erobert die Schweiz (16 übrig), KI greift an („Niederlande erobert dein Deutschland“). Am Handy alle Knöpfe mind. 44 px, Panel innerhalb 360 px, kein seitlicher Überlauf. Konsole nur Manifest-403/401 des Vorschau-Servers.
-- **Screenshots:** `evidence/europa-v05-menu-desktop.png`, `europa-v05-strategy-desktop.png`, `europa-v05-selected-desktop.png`, `europa-v05-bunker-in-desktop.png`, `europa-v05-target-desktop.png`, `europa-v05-conquered-desktop.png`, `europa-v05-strategy-360.png`.
-- **Offen:** Schweiz im Browser nur mit wenigen normalen Truppen angegriffen (Bunker-Truppen der Schweiz waren leer); Kampf mit gefülltem Bunker und KI-Bunkern ist per Unit-Test geprüft. KI-Städte/Figuren unverändert. Nächster Baustein: Multiplayer (F).
+- **Ziel:** Baustein B (Spieler, Kamera, Kollision) in `src/europa/player/` und `controls/`, Version Europa-Krone v0.5 → v0.6, Portal V2.2 → V2.3.
+- **Neu:**
+  - `player/movement.ts`: Laufen, Rennen (`PLAYER_RUN_SPEED`), Springen (Schwerkraft, Landung), steile Hänge/Stufen als Sperre, seitliches Ausweichen vor Bäumen/Häusern, kein Einsinken in den Boden, Wasser begehbar.
+  - `player/collision.ts`: liest Häuser (`city-walls`) und Bäume (`tree-trunks`) nur lesend aus den Welt-Meshes, `createCollisionWorld`, `findFreeSpot` für den Startplatz.
+  - `player/cameraRig.ts`: Kamera rückt bei Bergen und Häusern näher heran (`cameraPose` mit Blockade-Abfrage).
+  - `player/avatar.ts`: schnellere Armschwünge beim Rennen, Sprungpose in der Luft.
+  - `controls/inputState.ts`: Shift/Handy-Knopf für Rennen, Leertaste/Handy-Knopf für Sprung.
+  - `controls/pointerLook.ts`: Desktop rechte Maustaste halten mit Pointer-Lock, Handy rechte Bildschirmhälfte wischen; nur im Lauf-Modus aktiv.
+  - `hud/TouchControls.tsx`: Knöpfe Rennen (an/aus) und Springen unten rechts, Kamera-Hinweis darüber.
+  - KI-Figuren: `strategy/strategyMode.ts` liefert `getOwnership()`, `EuropaPage.tsx` reicht sie an `ai/aiController.ts` weiter; `ai/figureLogic.ts` hat optional `canWalk`; nach Eroberung wechselt Figur Besitzer und Farbe und läuft nur im neuen Besitz. `world/` nicht geändert.
+- **Wichtig:** Startplatz wird per `findFreeSpot` neben Magdeburg auf freie Fläche gesetzt, weil der Avatar sonst in einem Haus startete und festsaß.
+- **Verdrahtung:** `shared/constants.ts` (v0.6, neue Spielwerte), `shared/types.ts` (additiv `vy?`, `grounded?`, `sprint?`, `jump?`), `game/engine.ts`, `EuropaPage.tsx`, `hud/GameHud.tsx`, `hud/GameMenu.tsx`, `strategy/strategyMode.ts`, `ai/aiController.ts`, `ai/figureLogic.ts`, `ai/aiFigures.ts`, Version in `games.ts`, `catalog.ts` (`CHANGELOG_V23`, `MAIN_GAME` V2.3), `GamesHub.tsx`, `App.tsx`, `portalLogic.ts`, `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, Tests `games.test.ts`/`portalLogic.test.ts`, `CHANGELOG.md`, `README`.
+- **Tests:** `player/collision.test.ts` neu; `player/movement.test.ts` um Rennen, Springen, Hang, Hindernis, Wasser, Kamera-Gegenstände erweitert; `ai/aiController.test.ts` um Besitzwechsel erweitert.
+- **Befehle:** `npx tsc --noEmit`, `npm test` (105 grün), `npm run build`.
+- **Browser-Check:** Desktop 1024×693: Laufen, Rennen (Shift), Springen (Leertaste), Kamera per rechter Maustaste mit Pointer-Lock, Strategie per K und zurück (Avatar bleibt an derselben Stelle), Polen erobert (Ziel 2/10, Figuren wechseln Farbe). Handy 360×640: Touch-Knöpfe sichtbar, kein seitlicher Überlauf, keine Überlappung, Rennen-Knopf an, Joystick-Rennen, Strategie per Knopf und zurück. Konsole nur Manifest-/WebSocket-Fehler des Vorschau-Servers.
+- **Screenshots:** `evidence/europa-v06-menu-desktop.png`, `europa-v06-walk-desktop.png`, `europa-v06-run-desktop.png`, `europa-v06-jump-desktop.png`, `europa-v06-camera-desktop.png`, `europa-v06-strategy-desktop.png`, `europa-v06-conquered-desktop.png`, `europa-v06-after-strategy.png`, `europa-v06-walk-360.png`, `europa-v06-strategy-360.png`.
+- **Offen:** Nächster Baustein: Multiplayer (F).
