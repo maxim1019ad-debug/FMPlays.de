@@ -1,10 +1,12 @@
 # CHAT-HANDOFF – FMPlays
 
-## Runde: Europa-Krone v0.2 / Portal V1.9 (27.12.2026) – Baustein C (KI-Länder und Figuren)
+## Runde: Europa-Krone v0.3 / Portal V2.0 (27.12.2026) – Baustein E (HUD, Menü, Handy)
 
-- **Ziel:** KI-Länder und Figuren in `src/europa/ai/`, Einbau als `EuropaModule`, Version Europa-Krone v0.1 → v0.2, Portal V1.8 → V1.9.
-- **Neu in `src/europa/ai/`:** `profiles.ts` (Stufen `leicht`, `normal`, `schwer`, `profi` + feste Verteilung auf 35 Länder), `figureLogic.ts` (Gebiete, Städte/Grenz-Wegpunkte, Bewegung, Gruppen, Pausen, Fehler), `aiFigures.ts` (InstancedMeshes, 8 Draw-Calls, Animation nur in der Nähe), `aiController.ts` (`createAiController()` als `EuropaModule`), `aiController.test.ts`, aktualisierte `README.md`.
-- **Geändert:** `src/europa/shared/types.ts` (`EuropaModuleContext` additiv um `scene?` und `grid?` erweitert), `src/europa/game/engine.ts` (reicht `scene`/`grid` in den Modul-Kontext, ruft `mod.dispose()` beim Aufräumen), `src/europa/EuropaPage.tsx` (übergibt `modules: [createAiController()]`), Versionen in `shared/constants.ts` (v0.2), `src/data/games.ts`, `catalog.ts` (`CHANGELOG_V19`, `MAIN_GAME` V1.9), `GamesHub.tsx`, `App.tsx`, `portalLogic.ts`, `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, `public/sw-fmplays.js` (Cache v6), `package.json`/`package-lock.json` 9.5.0, Tests `games.test.ts` und `portalLogic.test.ts`, `README.md`, `AGENTS.md`, `CHANGELOG.md`, `src/europa/README.md`.
-- **Befehle:** `npx tsc --noEmit`, `npm test`, `npm run build`.
-- **Nächster Schritt:** Welt-Feinschliff (Baustein A), danach Spieler/Kamera (B), HUD/Handy (E), Strategie (D), Multiplayer (F). Der Strategie-Modus nutzt `getProfiles()`, `strategyTendencies()`, `getFiguresOf(country)` und `buildTerritories(grid)`.
-- **Offen:** Keine Markennamen im sichtbaren Text. Alte Multiplayer-/Shop-Reste im Backend sind noch da, werden vom Portal aber nicht angezeigt.
+- **Ziel:** HUD und Handy in `src/europa/hud/` und `src/europa/EuropaPage.tsx` fertig machen, Version Europa-Krone v0.2 → v0.3, Portal V1.9 → V2.0.
+- **Geändert:** `hud/GameHud.tsx` (Kopfzeile mit Land/Stadt, Version, Vollbild- und Menü-Knopf, Desktop-Hinweis blendet nach 6 s aus), `hud/GameMenu.tsx` (Start- und Pausenmenü getrennt, neuer Text zu KI-Ländern + Ziel Strategie/Multiplayer, Vollbild-Knopf), `hud/TouchControls.tsx` (Safe-Areas links/rechts/unten), `EuropaPage.tsx` (Pausenmodus, Vollbild über die Seite, HUD nur bei geschlossenem Menü).
+- **Nur für die Version angefasst:** `src/europa/shared/constants.ts` (v0.3), `src/data/games.ts`, `src/data/catalog.ts` (`CHANGELOG_V20`, `MAIN_GAME` V2.0), `src/components/GamesHub.tsx`, `src/App.tsx`, `src/utils/portalLogic.ts` (`PORTAL_VERSION` V2.0), `server.ts`, `src/server/vercelApi.ts`, `index.html`, `metadata.json`, Tests `games.test.ts` und `portalLogic.test.ts`.
+- **Nicht angefasst:** `world/`, `ai/`, `player/`, `controls/`, `strategy/`, `shared/types.ts`.
+- **Befehle:** `npx tsc --noEmit`, `npm test` (64 grün), `npm run build`.
+- **Browser-Check:** Desktop 1024 px, Handy 360×640 px (Touch emuliert). Kein seitlicher Überlauf, Knöpfe ≥ 44 px, HUD und Menü überdecken sich nicht, Joystick bewegt den Spieler, Vollbild an/aus funktioniert auf beiden Größen. Build- und Konsolenfehler nur die 403-Meldung zum Manifest im Vite-Dev-Server.
+- **Screenshots:** `evidence/europa-v03-start-desktop.png`, `europa-v03-hud-desktop.png`, `europa-v03-fullscreen.png`, `europa-v03-start-360.png`, `europa-v03-hud-360.png`, `europa-v03-pause-360.png`, `europa-v03-fullscreen-360.png`.
+- **Offen:** Kein iPhone-Safari-Test (dort gibt es kein Seiten-Vollbild, der Knopf wird dann ausgeblendet). Nächste Bausteine: Welt-Feinschliff (A), Spieler/Kamera (B), Strategie (D), Multiplayer (F).
