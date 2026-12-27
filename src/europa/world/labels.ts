@@ -108,8 +108,14 @@ interface LabelEntry {
   base: THREE.Vector3;
 }
 
+export interface BuildLabelsOptions {
+  /** Wird beim ersten Bild mit dem Renderer aufgerufen (für Schatten der Welt). */
+  onRenderer?: (renderer: THREE.WebGLRenderer) => void;
+}
+
 /** Beschriftungen für alle Länder und Städte, kollisionsfrei im Bildschirm ausgelegt. */
-export function buildLabels(grid: EuropeGrid): BuiltLabels {
+export function buildLabels(grid: EuropeGrid, options: BuildLabelsOptions = {}): BuiltLabels {
+  let rendererSeen = false;
   const group = new THREE.Group();
   group.name = 'labels';
   const textures: THREE.Texture[] = [];
@@ -230,6 +236,10 @@ export function buildLabels(grid: EuropeGrid): BuiltLabels {
     _scene: THREE.Scene,
     camera: THREE.Camera,
   ): void => {
+    if (!rendererSeen) {
+      rendererSeen = true;
+      options.onRenderer?.(renderer);
+    }
     const frame = renderer.info.render.frame;
     if (frame === lastFrame) return;
     lastFrame = frame;
