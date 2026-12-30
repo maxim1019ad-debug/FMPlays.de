@@ -150,10 +150,86 @@ export function nearestOnTrack(x: number, z: number, path: TrackPath = TRACK_PAT
   return best!;
 }
 
+/** Nebenstraßen, die von der Runde in die Stadt führen (Start auf der Streckenmitte). */
+export interface SideRoad {
+  id: 'allee' | 'ost' | 'diagonal';
+  name: string;
+  /** Kreuzung auf der Hauptstrecke. */
+  x: number;
+  z: number;
+  /** Richtung in die Stadt hinein (normiert). */
+  dx: number;
+  dz: number;
+  /** Länge ab Kreuzung bis zum Ende (Meter). */
+  length: number;
+  halfWidth: number;
+  sidewalk: number;
+  /** Bogenlänge der Kreuzung auf der Hauptstrecke. */
+  s: number;
+}
+
+/** Zentraler Platz, an dem Allee und Diagonalstraße enden. */
+export const PLAZA = { x: -58, z: 20, radius: 26 } as const;
+
+function sideRoad(
+  id: SideRoad['id'],
+  name: string,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  length: number,
+  halfWidth: number,
+  sidewalk: number,
+): SideRoad {
+  const len = Math.hypot(dx, dz) || 1;
+  return { id, name, x, z, dx: dx / len, dz: dz / len, length, halfWidth, sidewalk, s: nearestOnTrack(x, z).s };
+}
+
+export const SIDE_ROADS: readonly SideRoad[] = [
+  sideRoad('allee', 'Allee', -58, 171.1, 0, -1, 125.5, 4.6, 2.4),
+  sideRoad('ost', 'Oststraße', 234.3, 29.6, -0.992, -0.125, 152, 4.2, 2.2),
+  sideRoad('diagonal', 'Diagonalstraße', -203.1, -112.1, 0.7395, 0.6732, 170, 4.2, 2.2),
+];
+
+/** Abstand eines Punktes zur nächsten Nebenstraße (quer, 0 wenn außerhalb der Länge). */
+export function sideRoadLateral(x: number, z: number, road: SideRoad): { along: number; lateral: number } {
+  const rx = x - road.x;
+  const rz = z - road.z;
+  const along = rx * road.dx + rz * road.dz;
+  const lateral = Math.abs(rx * -road.dz + rz * road.dx);
+  return { along, lateral };
+}
+
+/** true, wenn der Punkt im Korridor einer Nebenstraße liegt (mit Zusatzabstand margin). */
+export function nearSideRoad(x: number, z: number, margin = 0): boolean {
+  for (const road of SIDE_ROADS) {
+    const { along, lateral } = sideRoadLateral(x, z, road);
+    if (along < -margin || along > road.length + margin) continue;
+    if (lateral <= road.halfWidth + road.sidewalk + margin) return true;
+  }
+  return false;
+}
+
+/** true, wenn der Punkt im Platz oder in dessen Randbereich liegt. */
+export function inPlaza(x: number, z: number, margin = 0): boolean {
+  const dx = x - PLAZA.x;
+  const dz = z - PLAZA.z;
+  const r = PLAZA.radius + margin;
+  return dx * dx + dz * dz <= r * r;
+}
+
 /** Untergrund an einer Stelle: Straße, Bordstein oder Gelände. */
 export function surfaceAt(x: number, z: number, path: TrackPath = TRACK_PATH): SurfaceKind {
   const hit = nearestOnTrack(x, z, path);
   if (hit.dist <= ROAD_HALF_WIDTH) return 'road';
+  if (inPlaza(x, z)) return 'road';
+  for (const road of SIDE_ROADS) {
+    const { along, lateral } = sideRoadLateral(x, z, road);
+    if (along < ROAD_HALF_WIDTH - 0.5 || along > road.length) continue;
+    if (lateral <= road.halfWidth) return 'road';
+    if (lateral <= road.halfWidth + road.sidewalk) return 'kerb';
+  }
   if (hit.dist <= ROAD_HALF_WIDTH + KERB_WIDTH) return 'kerb';
   return 'offroad';
 }

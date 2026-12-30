@@ -27,11 +27,16 @@ export interface MoodConfig {
   exposure: number;
   envIntensity: number;
   bgIntensity: number;
-  litWindows: boolean;
+  /** 1 = Abend (Fenster leuchten im Shader), 0 = Tag. */
+  nightAmount: number;
   lampEmissive: number;
   lampPool: number;
+  /** Deckkraft der Fake-Lichtkegel an den Laternen. */
+  lampCone: number;
   headlights: boolean;
   bloomStrength: number;
+  bloomRadius: number;
+  bloomThreshold: number;
 }
 
 export const MOODS: Record<MoodId, MoodConfig> = {
@@ -39,41 +44,47 @@ export const MOODS: Record<MoodId, MoodConfig> = {
     label: 'Tag',
     sunDir: [0.82, 0.39, 0.41],
     sunColor: 0xfff0d8,
-    sunIntensity: 2.1,
+    sunIntensity: 2.2,
     hemiSky: 0xbfd6f5,
     hemiGround: 0x5c5548,
-    hemiIntensity: 0.28,
+    hemiIntensity: 0.26,
     fogColor: 0xa9bfd2,
-    fogNear: 240,
-    fogFar: 1100,
-    exposure: 0.6,
-    envIntensity: 0.52,
-    bgIntensity: 0.62,
-    litWindows: false,
+    fogNear: 230,
+    fogFar: 980,
+    exposure: 0.56,
+    envIntensity: 0.48,
+    bgIntensity: 0.6,
+    nightAmount: 0,
     lampEmissive: 0,
     lampPool: 0,
+    lampCone: 0,
     headlights: false,
-    bloomStrength: 0.1,
+    bloomStrength: 0.07,
+    bloomRadius: 0.5,
+    bloomThreshold: 0.92,
   },
   evening: {
     label: 'Abend',
     sunDir: [0.74, 0.06, 0.67],
-    sunColor: 0xff9b4f,
-    sunIntensity: 2.1,
-    hemiSky: 0x6672ad,
-    hemiGround: 0x3b302b,
-    hemiIntensity: 0.26,
-    fogColor: 0xc98a68,
-    fogNear: 170,
-    fogFar: 900,
-    exposure: 0.76,
-    envIntensity: 0.5,
-    bgIntensity: 0.7,
-    litWindows: true,
-    lampEmissive: 4.0,
-    lampPool: 0.3,
+    sunColor: 0xff9a4a,
+    sunIntensity: 2.3,
+    hemiSky: 0x5c6aa6,
+    hemiGround: 0x3a2f2b,
+    hemiIntensity: 0.3,
+    fogColor: 0x9a6650,
+    fogNear: 230,
+    fogFar: 920,
+    exposure: 0.64,
+    envIntensity: 0.42,
+    bgIntensity: 0.55,
+    nightAmount: 1,
+    lampEmissive: 5.5,
+    lampPool: 0.5,
+    lampCone: 0.075,
     headlights: true,
-    bloomStrength: 0.2,
+    bloomStrength: 0.14,
+    bloomRadius: 0.42,
+    bloomThreshold: 0.9,
   },
 };
 

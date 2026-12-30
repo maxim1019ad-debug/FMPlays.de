@@ -1,4 +1,4 @@
-# Vollgas v0.1 – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 und v0.2) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -53,17 +53,31 @@ Modellseiten: <https://grab3d.com/models/vehicles/rally-car>,
 <https://grab3d.com/models/vehicles/1990s-sports-car>,
 <https://grab3d.com/models/vehicles/motorcycle>.
 
-Im Spiel aufgewertet: Klarlack-Schicht (`MeshPhysicalMaterial` mit Clearcoat),
-transparentes Glas, stärkere Chrom-Reflexionen, drehende Räder, gelenkte
-Vorderräder, Scheinwerfer-Spots für die Abendstimmung und ein selbst gebauter
-Fahrer aus Grundkörpern auf dem Motorrad.
+Im Spiel aufgewertet (v0.2): Klarlack-Schicht (`MeshPhysicalMaterial` mit
+Clearcoat, metalness 0.6, roughness 0.35, Flocken-Normalmap, Reflexionen aus
+der Environment-Map), Glas und Chrom getrennt behandelt, drehende Räder,
+gelenkte Vorderräder, Bremslichter (leuchten beim Bremsen stärker), ein
+Scheinwerfer-Spot mit Fake-Lichtkegel auf der Straße, Kontaktschatten unter dem
+Fahrzeug und ein selbst gebauter Fahrer aus Grundkörpern auf dem Motorrad.
+Die Modelle selbst sind weiterhin die schlichten CC0-GLB von Grab3D.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 
 - Strecke, Gehwege, Fahrbahnmarkierungen, Pfützen, Laternen, Gebäude, Fenster,
   Dächer, Türen, Bäume, Hügel: komplett im Code aus Three.js-Geometrie gebaut.
-- Rauch- und Staubpartikel, Lichtkegel der Laternen, Pfützen-Alphamaske:
-  Canvas-Texturen zur Laufzeit.
+- Rauch- und Staubpartikel, Funken, Pfützen-Alphamaske, Laternen-Pool und
+  weicher Lichtkegel (Shader mit Randausblendung), Laub der Bäume,
+  Schilder-Atlas mit acht erfundenen Läden (CAFÉ, BÄCKEREI, MARKT, BLUMEN,
+  KIOSK, PIZZA, BUCHLADEN, FRISEUR), Flocken-Normalmap für den Autolack und
+  Kontaktschatten: alles Canvas- oder DataTexture zur Laufzeit, keine fremden
+  Dateien.
+- Fenster sind kein eigenes Mesh: ein Raster im Wand-Shader (`onBeforeCompile`
+  auf das Wandmaterial) zeichnet Rahmen, Glas und abends per Hash beleuchtete
+  Fenster (warm/kalt, Helligkeit, Jalousien). Alle Häuser einer Wandart sind
+  zu einem Mesh verschmolzen.
+- Laternen, Bäume, Büsche, Bänke, Mülleimer, Leitplanken, Markierungen,
+  Zebrastreifen, Hügel und Gebäudeteile sind verschmolzene oder instanzierte
+  Meshes (wenige Draw-Calls).
 - Motorensound, Reifenquietschen, Wind und Umgebung: WebAudio-Synthese zur
   Laufzeit, keine Musik- oder Sounddateien.
 

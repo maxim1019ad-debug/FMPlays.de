@@ -2,13 +2,25 @@ import * as THREE from 'three';
 
 export interface ParticleSystem {
   points: THREE.Points;
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, color: [number, number, number], alpha: number): void;
+  emit(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    life: number,
+    color: [number, number, number],
+    alpha: number,
+    gravity?: number,
+  ): void;
   update(dt: number): void;
   dispose(): void;
 }
 
-/** Weiche Partikelwolken für Reifenrauch und Staub (ein Points-Draw-Call). */
-export function createParticles(max = 180): ParticleSystem {
+/** Partikelwolken für Reifenrauch, Staub und Funken (je ein Points-Draw-Call). */
+export function createParticles(max = 180, options: { additive?: boolean } = {}): ParticleSystem {
   const positions = new Float32Array(max * 3);
   const sizes = new Float32Array(max);
   const alphas = new Float32Array(max);
@@ -21,7 +33,7 @@ export function createParticles(max = 180): ParticleSystem {
     life: 0, maxLife: 1,
     size: 1, alpha: 0,
     r: 1, g: 1, b: 1,
-    drag: 1.4, rise: 0.5, grow: 1.6,
+    drag: 1.4, rise: 0.5, grow: 2.2, gravity: 0,
   }));
   let cursor = 0;
 
@@ -78,15 +90,15 @@ export function createParticles(max = 180): ParticleSystem {
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.NormalBlending,
+    blending: options.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
 
   const points = new THREE.Points(geometry, material);
-  points.name = 'particles';
+  points.name = options.additive ? 'sparks' : 'particles';
   points.frustumCulled = false;
-  points.renderOrder = 5;
+  points.renderOrder = options.additive ? 6 : 5;
 
-  const emit: ParticleSystem['emit'] = (x, y, z, vx, vy, vz, size, life, color, alpha) => {
+  const emit: ParticleSystem['emit'] = (x, y, z, vx, vy, vz, size, life, color, alpha, gravity = 0) => {
     const p = data[cursor]!;
     cursor = (cursor + 1) % max;
     p.active = true;
@@ -95,6 +107,9 @@ export function createParticles(max = 180): ParticleSystem {
     p.life = life; p.maxLife = life;
     p.size = size; p.alpha = alpha;
     p.r = color[0]; p.g = color[1]; p.b = color[2];
+    p.gravity = gravity;
+    p.grow = options.additive ? 0.4 : 2.2;
+    p.rise = options.additive ? 0 : 0.5;
   };
 
   const update = (dt: number) => {
@@ -113,13 +128,13 @@ export function createParticles(max = 180): ParticleSystem {
         const damp = Math.exp(-p.drag * dt);
         p.vx *= damp;
         p.vz *= damp;
-        p.vy += p.rise * dt;
+        p.vy += (p.rise + p.gravity) * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.z += p.vz * dt;
         const t = 1 - p.life / p.maxLife;
-        positions[o] = p.x; positions[o + 1] = Math.max(0.05, p.y); positions[o + 2] = p.z;
-        sizes[i] = p.size * (1 + t * 2.2);
+        positions[o] = p.x; positions[o + 1] = Math.max(0.04, p.y); positions[o + 2] = p.z;
+        sizes[i] = p.size * (1 + t * p.grow);
         alphas[i] = p.alpha * (1 - t) * (1 - t) * Math.min(1, t * 8 + 0.25);
         colors[o] = p.r; colors[o + 1] = p.g; colors[o + 2] = p.b;
       } else {

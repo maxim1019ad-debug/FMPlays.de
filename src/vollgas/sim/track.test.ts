@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { KERB_WIDTH, ROAD_HALF_WIDTH } from '../shared/constants.ts';
 import {
+  PLAZA,
+  SIDE_ROADS,
   TRACK_CONTROL_POINTS,
   TRACK_PATH,
+  inPlaza,
   isWithinWorld,
+  nearSideRoad,
   nearestOnTrack,
   pointAtDistance,
   respawnPose,
+  sideRoadLateral,
   startPose,
   surfaceAt,
 } from './track.ts';
@@ -69,6 +74,36 @@ describe('Strecke', () => {
     const c = pointAtDistance(-1);
     const d = pointAtDistance(TRACK_PATH.length - 1);
     expect(Math.hypot(c.x - d.x, c.z - d.z)).toBeLessThan(0.01);
+  });
+
+  it('hat drei Nebenstraßen mit Kreuzungen auf der Runde', () => {
+    expect(SIDE_ROADS.map((r) => r.id)).toEqual(['allee', 'ost', 'diagonal']);
+    for (const road of SIDE_ROADS) {
+      expect(Math.hypot(road.dx, road.dz)).toBeCloseTo(1, 5);
+      const hit = pointAtDistance(road.s);
+      expect(Math.hypot(hit.x - road.x, hit.z - road.z)).toBeLessThan(4);
+      const endX = road.x + road.dx * (road.length - 2);
+      const endZ = road.z + road.dz * (road.length - 2);
+      expect(surfaceAt(endX, endZ)).toBe('road');
+      const midLateral = road.halfWidth + road.sidewalk * 0.5;
+      const sideX = endX - road.dz * midLateral;
+      const sideZ = endZ + road.dx * midLateral;
+      expect(surfaceAt(sideX, sideZ)).toBe('kerb');
+      expect(nearSideRoad(endX, endZ, 2)).toBe(true);
+    }
+  });
+
+  it('kennt den Platz am Ende der Allee', () => {
+    expect(surfaceAt(PLAZA.x, PLAZA.z)).toBe('road');
+    expect(surfaceAt(PLAZA.x + PLAZA.radius - 1, PLAZA.z)).toBe('road');
+    expect(inPlaza(PLAZA.x, PLAZA.z, 3)).toBe(true);
+    expect(inPlaza(PLAZA.x + PLAZA.radius + 12, PLAZA.z)).toBe(false);
+    const allee = SIDE_ROADS[0]!;
+    const endX = allee.x + allee.dx * (allee.length - 1);
+    const endZ = allee.z + allee.dz * (allee.length - 1);
+    expect(sideRoadLateral(endX, endZ, allee).lateral).toBeLessThan(0.01);
+    // Die Allee endet direkt am Platz.
+    expect(Math.hypot(endX - PLAZA.x, endZ - PLAZA.z)).toBeLessThan(PLAZA.radius + 6);
   });
 
   it('kennt die Weltgrenze', () => {

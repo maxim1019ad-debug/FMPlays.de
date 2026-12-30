@@ -23,7 +23,8 @@ interface StoredVollgasState {
 }
 
 function readStoredState(): StoredVollgasState {
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'day' };
+  // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening' };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
@@ -55,6 +56,11 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     skidding: false,
     wheelie: false,
     paused: true,
+    drawCalls: 0,
+    triangles: 0,
+    fps: 0,
+    pixelRatio: 1,
+    renderMs: 0,
   };
 }
 
@@ -361,6 +367,11 @@ export default function VollgasPage() {
       {showGameUi && (
         <>
           <SpeedLines speedKmh={snapshot.speedKmh} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[15]"
+            style={{ background: 'radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.42) 100%)' }}
+          />
           <VollgasHud
             snapshot={snapshot}
             garageOpen={garageOpen}

@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KERB_HEIGHT, VOLLGAS_VERSION } from '../shared/constants.ts';
 import type { DriveInput } from '../controls/input.ts';
-import { cameraModeLabel, cameraModesFor, chaseCameraPose, type CameraMode } from '../sim/camera.ts';
+import {
+  cameraModeLabel,
+  cameraModesFor,
+  chaseCameraPose,
+  decayTrauma,
+  fovForMode,
+  shakeOffset,
+  type CameraMode,
+} from '../sim/camera.ts';
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { respawnPose, startPose, surfaceAt } from '../sim/track.ts';
 import {
@@ -43,6 +52,12 @@ export interface VollgasSnapshot {
   skidding: boolean;
   wheelie: boolean;
   paused: boolean;
+  /** Entwicklungsdaten: Draw-Calls, Dreiecke und Bildrate des letzten Bildes. */
+  drawCalls: number;
+  triangles: number;
+  fps: number;
+  pixelRatio: number;
+  renderMs: number;
 }
 
 export interface VollgasEngineOptions {
@@ -93,12 +108,48 @@ function disposeObject(root: THREE.Object3D): void {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/** Radialer Unschärfe-Effekt für hohes Tempo (nur aktiv, wenn die Bildrate es hergibt). */
+const SpeedBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uStrength: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uStrength;
+    varying vec2 vUv;
+    void main() {
+      vec2 dir = vUv - vec2(0.5, 0.47);
+      float edge = smoothstep(0.16, 0.7, length(dir));
+      float w = uStrength * edge;
+      vec3 col = vec3(0.0);
+      for (int i = 0; i < 5; i++) {
+        float t = float(i) / 4.0;
+        col += texture2D(tDiffuse, vUv - dir * w * t * 0.055).rgb;
+      }
+      gl_FragColor = vec4(col / 5.0, 1.0);
+    }
+  `,
+};
+
 /** Erzeugt Renderer, Welt, Fahrzeuge, Sound und die Spielschleife für /vollgas. */
 export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngine {
   const { canvas, input } = options;
   const audio = new VollgasAudio();
   const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const pixelRatio = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, coarse ? 1.5 : 2);
+  const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  // Pixelverhältnis auf höchstens 2 begrenzen (Handy-Schonung).
+  const pixelRatioCap = 2;
+  let pixelRatio = Math.min(rawDpr, pixelRatioCap);
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const blurParam = params.get('blur');
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -125,18 +176,24 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = MOODS[options.mood].exposure;
+  // EIN Schattenlicht mit 1024er Karte; auf Handys das günstigere PCF.
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 2600);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 2200);
 
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1280, 720), MOODS[options.mood].bloomStrength, 0.55, 0.92);
+  const initMood = MOODS[options.mood];
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1280, 720), initMood.bloomStrength, initMood.bloomRadius, initMood.bloomThreshold);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const speedBlur = new ShaderPass(SpeedBlurShader);
+  speedBlur.enabled = false;
+  composer.addPass(speedBlur);
 
   let disposed = false;
   let ready = false;
@@ -150,6 +207,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let assets: VollgasAssets | null = null;
   let world: VollgasWorld | null = null;
   let particles: ParticleSystem | null = null;
+  let sparks: ParticleSystem | null = null;
   const visuals = new Map<VehicleId, VehicleVisual>();
   const gltfRoots: THREE.Object3D[] = [];
 
@@ -160,6 +218,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let lastDrive: VehicleInput = makeInput();
   let lastSurface: SurfaceKind = 'road';
   let snapCamera = true;
+  let trauma = 0;
+  let shakeTime = 0;
+  let prevWheelie = 0;
+  let fpsEma = 60;
+  let renderMsEma = 2;
+  let lastDrawCalls = 0;
+  let lastTriangles = 0;
 
   const camMount = new THREE.Object3D();
   camMount.name = 'camera-mount';
@@ -172,13 +237,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
     if (w < 2 || h < 2) return;
+    pixelRatio = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, pixelRatioCap);
+    renderer.setPixelRatio(pixelRatio);
+    composer.setPixelRatio(pixelRatio);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (particles) {
-      (particles.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
-    }
+    if (particles) (particles.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
+    if (sparks) (sparks.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
   };
   resize();
   window.addEventListener('resize', resize);
@@ -212,17 +279,25 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       skidding: state.skid > 0.35,
       wheelie: state.wheelie > 0.15,
       paused,
+      drawCalls: lastDrawCalls,
+      triangles: lastTriangles,
+      fps: Math.round(fpsEma),
+      pixelRatio: Math.round(pixelRatio * 100) / 100,
+      renderMs: Math.round(renderMsEma * 10) / 10,
     });
   };
 
   const applyMoodInternal = (next: MoodId) => {
     if (!assets || !world) return;
     mood = next;
+    const cfg = MOODS[mood];
     world.applyMood(mood, assets.hdr[mood], assets.env[mood]);
-    renderer.toneMappingExposure = MOODS[mood].exposure;
-    bloom.strength = MOODS[mood].bloomStrength * (coarse ? 0.8 : 1);
+    renderer.toneMappingExposure = cfg.exposure;
+    bloom.strength = cfg.bloomStrength;
+    bloom.radius = cfg.bloomRadius;
+    bloom.threshold = cfg.bloomThreshold;
     for (const visual of visuals.values()) visual.setHeadlights(false);
-    visuals.get(vehicleId)?.setHeadlights(MOODS[mood].headlights);
+    visuals.get(vehicleId)?.setHeadlights(cfg.headlights);
   };
 
   const setVehicleInternal = (id: VehicleId) => {
@@ -235,6 +310,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       camMount.removeFromParent();
       camLook.removeFromParent();
       old.setHeadlights(false);
+      old.setBrake(false);
     }
     vehicleId = id;
     spec = getVehicle(id);
@@ -247,6 +323,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       resetVehicleState(state, respawnPose(state.x, state.z), spec);
     }
     ySmooth = 0;
+    trauma = 0;
+    prevWheelie = 0;
     nextVisual.root.position.set(state.x, 0, state.z);
     nextVisual.root.rotation.set(0, state.yaw, 0);
     nextVisual.tilt.rotation.set(0, 0, 0);
@@ -261,11 +339,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const resetVehicleInternal = () => {
     resetVehicleState(state, respawnPose(state.x, state.z), spec);
     emitAccum = 0;
+    trauma = 0;
+    prevWheelie = 0;
     snapCamera = true;
   };
 
   const updateCamera = (dt: number) => {
     const speedRatio = Math.min(1, Math.abs(state.speed) / spec.maxSpeed);
+    const shake = shakeOffset(trauma, shakeTime);
     if (cameraMode === 'chase') {
       const ideal = chaseCameraPose(state.x, state.z, state.yaw, speedRatio);
       if (spec.kind === 'motorcycle') {
@@ -292,14 +373,16 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         camTarget.z += (ideal.tz - camTarget.z) * kTarget;
         camera.fov += (ideal.fov - camera.fov) * kFov;
       }
-      camera.position.copy(camPos);
-      camera.lookAt(camTarget);
+      camera.position.set(camPos.x + shake.x, camPos.y + shake.y, camPos.z);
+      camera.lookAt(camTarget.x + shake.yaw * 14, camTarget.y + shake.pitch * 14, camTarget.z);
+      camera.rotateZ(shake.roll);
     } else {
       camMount.getWorldPosition(camPos);
       camLook.getWorldPosition(camTarget);
-      camera.position.copy(camPos);
-      camera.lookAt(camTarget);
-      const targetFov = cameraMode === 'cockpit' ? 67 : 64;
+      camera.position.set(camPos.x + shake.x * 0.4, camPos.y + shake.y * 0.4, camPos.z);
+      camera.lookAt(camTarget.x, camTarget.y + shake.pitch * 14, camTarget.z);
+      camera.rotateZ(shake.roll * 0.65);
+      const targetFov = fovForMode(cameraMode, speedRatio);
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     }
     camera.updateProjectionMatrix();
@@ -317,6 +400,32 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     for (const wheel of visual.wheels) wheel.rotation.x = state.wheelSpin;
     for (const pivot of visual.frontPivots) pivot.rotation.y = -state.steerAngle;
     if (visual.steerNode) visual.steerNode.quaternion.setFromAxisAngle(visual.steerAxis, -state.steerAngle * 0.8);
+    const braking =
+      !paused &&
+      Math.abs(state.speed) > 0.4 &&
+      ((lastDrive.brake > 0.1 && state.speed > 0.3) || (lastDrive.handbrake && Math.abs(state.speed) > 1.2));
+    visual.setBrake(braking);
+  };
+
+  const burstSparks = (nx: number, nz: number, count: number, strength: number) => {
+    if (!sparks) return;
+    for (let i = 0; i < count; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const s = (1.5 + Math.random() * 4.5) * strength;
+      sparks.emit(
+        state.x + (Math.random() - 0.5) * 0.5,
+        0.18 + Math.random() * 0.35,
+        state.z + (Math.random() - 0.5) * 0.5,
+        Math.cos(a) * s + nx * 2.2,
+        1.2 + Math.random() * 3.2,
+        Math.sin(a) * s + nz * 2.2,
+        0.26 + Math.random() * 0.2,
+        0.26 + Math.random() * 0.34,
+        [1.0, 0.68 + Math.random() * 0.2, 0.28],
+        0.95,
+        -9.5,
+      );
+    }
   };
 
   const emitParticles = (dt: number) => {
@@ -328,7 +437,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       emitAccum = 0;
       return;
     }
-    emitAccum += dt * (wantSmoke ? 24 + state.skid * 52 : 14 + speed * 0.9);
+    emitAccum += dt * (wantSmoke ? 26 + state.skid * 58 : 14 + speed * 0.9);
     const fx = Math.sin(state.yaw);
     const fz = Math.cos(state.yaw);
     const rx = -fz;
@@ -342,11 +451,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const vx = state.vx * 0.22 + (Math.random() - 0.5) * 1.8 + rx * side * 1.4;
       const vz = state.vz * 0.22 + (Math.random() - 0.5) * 1.8 + rz * side * 1.4;
       if (wantSmoke) {
-        const g = 0.78 + Math.random() * 0.14;
-        particles.emit(px, ySmooth + 0.22 + Math.random() * 0.25, pz, vx, 0.8 + Math.random() * 1.0, vz, 1.2 + Math.random() * 1.3, 0.85 + Math.random() * 0.7, [g, g, g * 1.04], 0.32 + state.skid * 0.24);
+        const g = 0.74 + Math.random() * 0.16;
+        particles.emit(px, ySmooth + 0.22 + Math.random() * 0.25, pz, vx, 0.8 + Math.random() * 1.0, vz, 1.2 + Math.random() * 1.3, 0.85 + Math.random() * 0.7, [g, g, g * 1.04], 0.3 + state.skid * 0.24);
       } else {
-        const t = 0.72 + Math.random() * 0.14;
-        particles.emit(px, ySmooth + 0.12 + Math.random() * 0.2, pz, vx, 0.45 + Math.random() * 0.7, vz, 1.1 + Math.random() * 1.1, 0.75 + Math.random() * 0.6, [t, t * 0.86, t * 0.64], 0.3);
+        const t = 0.68 + Math.random() * 0.14;
+        particles.emit(px, ySmooth + 0.12 + Math.random() * 0.2, pz, vx, 0.45 + Math.random() * 0.7, vz, 1.1 + Math.random() * 1.1, 0.75 + Math.random() * 0.6, [t, t * 0.84, t * 0.62], 0.3);
       }
     }
   };
@@ -354,11 +463,17 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const frame = (now: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
-    if (!ready || !world || !particles) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+    if (!ready || !world || !particles || !sparks) return;
+
+    const rawDt = Math.max(0.001, (now - lastNow) / 1000);
+    // Bildrate nur aus echten Bildabständen (nicht aus der Physik-Zeit) schätzen.
+    if (rawDt < 1.5) fpsEma += (1 / rawDt - fpsEma) * 0.08;
+    const dt = Math.min(0.05, rawDt);
     lastNow = now;
+    shakeTime += dt;
 
     lastDrive = paused ? makeInput() : input.read(dt);
+    const speedBefore = state.speed;
     if (!paused) {
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
@@ -366,18 +481,64 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }));
     }
     lastSurface = surfaceAt(state.x, state.z);
+    const speedNow = Math.abs(state.speed);
+    const speedNorm = clamp01(speedNow / spec.maxSpeed);
+
+    // Trauma: Aufprall, Gelände, Bordsteine, hohes Tempo und Wheelie-Landung.
+    const fx = Math.sin(state.yaw);
+    const fz = Math.cos(state.yaw);
+    if (state.collision && Math.abs(speedBefore) > 2.2) {
+      trauma = Math.min(1, trauma + 0.34 + Math.min(0.4, Math.abs(speedBefore) * 0.014));
+      burstSparks(fx, fz, 14, 1.0);
+    }
+    if (!paused && lastSurface === 'offroad' && speedNow > 5) {
+      trauma = Math.min(0.55, trauma + dt * 0.5);
+    } else if (!paused && lastSurface === 'kerb' && speedNow > 9) {
+      trauma = Math.min(0.3, trauma + dt * 0.18);
+    } else if (!paused && speedNorm > 0.8) {
+      trauma = Math.min(0.3, trauma + dt * 0.9 * (speedNorm - 0.76));
+    }
+    if (prevWheelie > 0.35 && state.wheelie < 0.12) {
+      trauma = Math.min(1, trauma + 0.22);
+      const rearX = state.x - fx * spec.wheelBase * 0.5;
+      const rearZ = state.z - fz * spec.wheelBase * 0.5;
+      for (let i = 0; i < 8; i += 1) {
+        const a = Math.random() * Math.PI * 2;
+        sparks?.emit(rearX, 0.14, rearZ, Math.cos(a) * (1 + Math.random() * 2.2) - fx * 1.5, 0.6 + Math.random() * 1.4, Math.sin(a) * (1 + Math.random() * 2.2) - fz * 1.5, 0.24, 0.28 + Math.random() * 0.2, [1.0, 0.66, 0.26], 0.85, -9);
+      }
+    }
+    prevWheelie = state.wheelie;
+    trauma = decayTrauma(trauma, dt);
+
     applyVisual(dt, lastSurface);
     world.update(dt, state.x, state.z);
     emitParticles(dt);
     particles.update(dt);
+    sparks.update(dt);
     updateCamera(dt);
     audio.update(state, spec, lastDrive.throttle, paused, dt);
+
+    // Motion Blur nur bei hohem Tempo und guter Bildrate (oder per ?blur=1 erzwungen).
+    const blurAllowed = blurParam === '1' || (blurParam !== '0' && fpsEma > 48);
+    const speedBlurAmount = clamp01((speedNorm - 0.68) / 0.3) * 0.9;
+    // ?blur=1 erzwingt eine sichtbare Unschärfe (nur zur Kontrolle im Entwicklungsmodus).
+    const blurAmount = blurParam === '1' ? Math.max(0.35, speedBlurAmount) : blurAllowed ? speedBlurAmount : 0;
+    speedBlur.enabled = blurAmount > 0.02;
+    speedBlur.uniforms.uStrength!.value = blurAmount;
+
     snapshotAccum += dt;
     if (snapshotAccum >= 0.07) {
       snapshotAccum = 0;
       pushSnapshot();
     }
+
+    renderer.info.reset();
+    const tRender = performance.now();
     composer.render();
+    const renderCost = performance.now() - tRender;
+    if (renderCost < 200) renderMsEma += (renderCost - renderMsEma) * 0.1;
+    lastDrawCalls = renderer.info.render.calls;
+    lastTriangles = renderer.info.render.triangles;
   };
 
   const init = async () => {
@@ -402,12 +563,23 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
       if (disposed) return;
 
-      world = buildWorld(scene, assets, { shadowMapSize: coarse ? 1024 : 2048 });
-      particles = createParticles(190);
+      world = buildWorld(scene, assets, { shadowMapSize: 1024 });
+      particles = createParticles(200);
       scene.add(particles.points);
+      sparks = createParticles(64, { additive: true });
+      scene.add(sparks.points);
 
       spec = getVehicle(vehicleId);
       resetVehicleState(state, startPose(), spec);
+      // ?spawn=x,z,yaw setzt den Startpunkt (nur zur Kontrolle im Entwicklungsmodus).
+      const spawnParam = params.get('spawn');
+      if (spawnParam) {
+        const [sx, sz, syaw] = spawnParam.split(',').map(Number);
+        if (sx !== undefined && sz !== undefined && syaw !== undefined && [sx, sz, syaw].every(Number.isFinite)) {
+          resetVehicleState(state, { x: sx, z: sz, yaw: syaw }, spec);
+          if (world.isBlocked(state.x, state.z)) resetVehicleState(state, respawnPose(state.x, state.z), spec);
+        }
+      }
       ySmooth = 0;
 
       const activeVisual = visuals.get(vehicleId)!;
@@ -484,6 +656,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       resizeObserver?.disconnect();
       audio.dispose();
       particles?.dispose();
+      sparks?.dispose();
       for (const visual of visuals.values()) visual.dispose();
       for (const root of gltfRoots) disposeObject(root);
       visuals.clear();
