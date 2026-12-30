@@ -2,15 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PORTAL_GAMES, gelisteteDownloads, istOeffentlichSpielbar, type PortalGameEntry } from './games.ts';
 
-test('Spieleliste enthält Europa-Krone v0.6 auf /europa', () => {
-  assert.equal(PORTAL_GAMES.length, 1);
-  const spiel = PORTAL_GAMES[0]!;
-  assert.equal(spiel.id, 'europa-krone');
-  assert.equal(spiel.name, 'Europa-Krone');
-  assert.equal(spiel.version, 'v0.6');
-  assert.equal(spiel.playPath, '/europa');
-  assert.equal(spiel.art, 'game');
-  assert.ok(spiel.tagline.length > 10);
+test('Spieleliste enthält Europa-Krone und Vollgas v0.1 auf /vollgas', () => {
+  assert.equal(PORTAL_GAMES.length, 2);
+  const europa = PORTAL_GAMES.find((spiel) => spiel.id === 'europa-krone');
+  assert.ok(europa);
+  assert.equal(europa.name, 'Europa-Krone');
+  assert.equal(europa.version, 'v0.6');
+  assert.equal(europa.playPath, '/europa');
+  assert.equal(europa.art, 'game');
+  assert.ok(europa.tagline.length > 10);
+
+  const vollgas = PORTAL_GAMES.find((spiel) => spiel.id === 'vollgas');
+  assert.ok(vollgas);
+  assert.equal(vollgas.name, 'Vollgas');
+  assert.equal(vollgas.version, 'v0.1');
+  assert.equal(vollgas.playPath, '/vollgas');
+  assert.equal(vollgas.art, 'game');
+  assert.ok(vollgas.tagline.length > 10);
 });
 
 test('Ohne ZIP gibt es keine Download-Einträge', () => {

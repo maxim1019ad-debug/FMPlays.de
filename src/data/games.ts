@@ -28,6 +28,8 @@ export interface PortalGameEntry {
   version: string;
   /** Seite auf dem Portal, auf der das Spiel im Browser läuft. */
   playPath: string;
+  /** Kurze Art-Angabe für die Karte, z. B. "3D-Weltkarte" oder "Fahrspiel · 3D". */
+  genre?: string;
   art: PortalGameArt;
   /** Schalter, der das Spiel für alle öffnet; fehlt er, ist es öffentlich. */
   adminOnlyEnv?: string;
@@ -46,6 +48,18 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
       'Lauf als dein Avatar über die blockige Karte von Europa und wechsle in den Strategie-Modus: Truppen sammeln, in Bunker stecken, Nachbarländer angreifen und in 3 Minuten 10 Länder erobern.',
     version: 'v0.6',
     playPath: '/europa',
+    genre: '3D-Weltkarte',
+    art: 'game',
+    download: null,
+  },
+  {
+    id: 'vollgas',
+    name: 'Vollgas',
+    tagline:
+      'Fahr Auto oder Motorrad über die Stadtrand-Runde: nasse Straßen, HDRI-Himmel, echtes Fahrgefühl mit Wheelies und Drift. Tag und Abend, am PC und am Handy.',
+    version: 'v0.1',
+    playPath: '/vollgas',
+    genre: 'Fahrspiel · 3D',
     art: 'game',
     download: null,
   },

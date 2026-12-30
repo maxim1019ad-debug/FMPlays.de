@@ -1,0 +1,213 @@
+import { KERB_WIDTH, ROAD_HALF_WIDTH, WORLD_RADIUS } from '../shared/constants.ts';
+import type { SurfaceKind, VehiclePose } from './physics.ts';
+
+export interface TrackPoint {
+  x: number;
+  z: number;
+  /** Tangente in Fahrtrichtung (normiert). */
+  tx: number;
+  tz: number;
+  /** Rechte Normale in Fahrtrichtung (normiert). */
+  nx: number;
+  nz: number;
+  /** Bogenlänge ab Start. */
+  s: number;
+}
+
+export interface TrackPath {
+  points: TrackPoint[];
+  length: number;
+}
+
+export interface TrackHit {
+  /** Abstand zur Streckenmitte in Metern. */
+  dist: number;
+  /** Vorzeichenbehafteter Versatz: positiv = rechts der Fahrtrichtung. */
+  lateral: number;
+  s: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  nx: number;
+  nz: number;
+  index: number;
+}
+
+/** Kontrollpunkte der geschlossenen Stadtrand-Runde (x nach Osten, z nach Süden). */
+export const TRACK_CONTROL_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [-150, 160],
+  [-40, 172],
+  [80, 172],
+  [170, 150],
+  [226, 86],
+  [230, 8],
+  [178, -52],
+  [104, -68],
+  [58, -104],
+  [40, -168],
+  [-26, -200],
+  [-118, -182],
+  [-196, -122],
+  [-232, -34],
+  [-212, 68],
+  [-186, 122],
+];
+
+const SAMPLES_PER_SEGMENT = 20;
+const START_NEAR: readonly [number, number] = [-42, 172];
+const RESPAWN_LANE = 3.2;
+
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
+function buildTrackPath(control: ReadonlyArray<readonly [number, number]>): TrackPath {
+  const count = control.length;
+  const raw: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < count; i += 1) {
+    const p0 = control[(i - 1 + count) % count]!;
+    const p1 = control[i]!;
+    const p2 = control[(i + 1) % count]!;
+    const p3 = control[(i + 2) % count]!;
+    for (let j = 0; j < SAMPLES_PER_SEGMENT; j += 1) {
+      const t = j / SAMPLES_PER_SEGMENT;
+      raw.push({ x: catmullRom(p0[0], p1[0], p2[0], p3[0], t), z: catmullRom(p0[1], p1[1], p2[1], p3[1], t) });
+    }
+  }
+  const total = raw.length;
+  const points: TrackPoint[] = [];
+  let s = 0;
+  for (let i = 0; i < total; i += 1) {
+    const prev = raw[(i - 1 + total) % total]!;
+    const cur = raw[i]!;
+    const next = raw[(i + 1) % total]!;
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const tx = dx / len;
+    const tz = dz / len;
+    // Rechte Normale in Fahrtrichtung: bei Blick nach +Z zeigt sie nach -X.
+    const nx = -tz;
+    const nz = tx;
+    if (i > 0) {
+      const last = raw[i - 1]!;
+      s += Math.hypot(cur.x - last.x, cur.z - last.z);
+    }
+    points.push({ x: cur.x, z: cur.z, tx, tz, nx, nz, s });
+  }
+  const lastPoint = points[total - 1]!;
+  const firstPoint = points[0]!;
+  const length = lastPoint.s + Math.hypot(firstPoint.x - lastPoint.x, firstPoint.z - lastPoint.z);
+  return { points, length };
+}
+
+export const TRACK_PATH: TrackPath = buildTrackPath(TRACK_CONTROL_POINTS);
+
+/** Nächstgelegener Punkt auf der Strecke (projiziert auf alle Segmente). */
+export function nearestOnTrack(x: number, z: number, path: TrackPath = TRACK_PATH): TrackHit {
+  const pts = path.points;
+  const count = pts.length;
+  let bestDistSq = Infinity;
+  let best: TrackHit | null = null;
+  for (let i = 0; i < count; i += 1) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % count]!;
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz || 1;
+    let t = ((x - a.x) * abx + (z - a.z) * abz) / lenSq;
+    t = Math.min(1, Math.max(0, t));
+    const px = a.x + abx * t;
+    const pz = a.z + abz * t;
+    const dx = x - px;
+    const dz = z - pz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      const segLen = Math.sqrt(lenSq);
+      const tx = abx / segLen;
+      const tz = abz / segLen;
+      const nx = -tz;
+      const nz = tx;
+      const segS = a.s + (b.s >= a.s ? b.s - a.s : path.length - a.s) * t;
+      best = {
+        dist: Math.sqrt(distSq),
+        lateral: dx * nx + dz * nz,
+        s: segS,
+        x: px,
+        z: pz,
+        tx,
+        tz,
+        nx,
+        nz,
+        index: i,
+      };
+    }
+  }
+  return best!;
+}
+
+/** Untergrund an einer Stelle: Straße, Bordstein oder Gelände. */
+export function surfaceAt(x: number, z: number, path: TrackPath = TRACK_PATH): SurfaceKind {
+  const hit = nearestOnTrack(x, z, path);
+  if (hit.dist <= ROAD_HALF_WIDTH) return 'road';
+  if (hit.dist <= ROAD_HALF_WIDTH + KERB_WIDTH) return 'kerb';
+  return 'offroad';
+}
+
+export function isWithinWorld(x: number, z: number): boolean {
+  return x * x + z * z <= WORLD_RADIUS * WORLD_RADIUS;
+}
+
+function lanePose(hit: TrackHit, lane = RESPAWN_LANE): VehiclePose {
+  return {
+    x: hit.x + hit.nx * lane,
+    z: hit.z + hit.nz * lane,
+    yaw: Math.atan2(hit.tx, hit.tz),
+  };
+}
+
+/** Startplatz in der rechten Fahrspur auf der nördlichen Geraden. */
+export function startPose(path: TrackPath = TRACK_PATH): VehiclePose {
+  const hit = nearestOnTrack(START_NEAR[0], START_NEAR[1], path);
+  return lanePose(hit);
+}
+
+/** Zurücksetzen: zurück auf die rechte Fahrspur, in Fahrtrichtung der Strecke. */
+export function respawnPose(x: number, z: number, path: TrackPath = TRACK_PATH): VehiclePose {
+  return lanePose(nearestOnTrack(x, z, path));
+}
+
+/** Punkt auf der Strecke bei Bogenlänge s (für Laternen, Markierungen usw.). */
+export function pointAtDistance(s: number, path: TrackPath = TRACK_PATH): TrackHit {
+  const wrapped = ((s % path.length) + path.length) % path.length;
+  const pts = path.points;
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (pts[mid]!.s <= wrapped) lo = mid;
+    else hi = mid - 1;
+  }
+  const a = pts[lo]!;
+  const b = pts[(lo + 1) % pts.length]!;
+  const segLen = b.s >= a.s ? b.s - a.s : path.length - a.s;
+  const t = segLen > 0 ? Math.min(1, Math.max(0, (wrapped - a.s) / segLen)) : 0;
+  const x = a.x + (b.x - a.x) * t;
+  const z = a.z + (b.z - a.z) * t;
+  return {
+    dist: 0,
+    lateral: 0,
+    s: wrapped,
+    x,
+    z,
+    tx: a.tx,
+    tz: a.tz,
+    nx: a.nx,
+    nz: a.nz,
+    index: lo,
+  };
+}

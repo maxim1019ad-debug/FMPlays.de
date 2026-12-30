@@ -1,4 +1,4 @@
-import { Crown, Gamepad2, Play, Settings, Sparkles, Snowflake } from 'lucide-react';
+import { Crown, Gauge, Gamepad2, Play, Settings, Sparkles, Snowflake } from 'lucide-react';
 import { InstallBanner } from './InstallBanner';
 import { CHANGELOG_V25, getRankTier } from '../data/catalog';
 import { PORTAL_GAMES } from '../data/games';
@@ -52,8 +52,14 @@ export function GamesHub({
                 className="flex min-w-0 flex-col gap-4 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 shadow-xl sm:p-6"
               >
                 <div className="flex items-start gap-3">
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-200/60 bg-gradient-to-br from-amber-300 to-yellow-500 text-[#08101c] shadow-lg">
-                    <Crown className="h-6 w-6" />
+                  <span
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border text-[#08101c] shadow-lg ${
+                      game.id === 'europa-krone'
+                        ? 'border-amber-200/60 bg-gradient-to-br from-amber-300 to-yellow-500'
+                        : 'border-orange-200/60 bg-gradient-to-br from-amber-300 to-orange-500'
+                    }`}
+                  >
+                    {game.id === 'europa-krone' ? <Crown className="h-6 w-6" /> : <Gauge className="h-6 w-6" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -68,7 +74,7 @@ export function GamesHub({
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-sky-300/90">
-                      Browserspiel · 3D-Weltkarte
+                      Browserspiel · {game.genre ?? '3D-Weltkarte'}
                     </p>
                   </div>
                 </div>
