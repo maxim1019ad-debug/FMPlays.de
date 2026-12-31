@@ -11,6 +11,7 @@
 - **Browser gesehen:** Autobahn bei Tag mit 2 Bot-Autos, Markierungen, Leitplanke, Leitpfosten und Berg-/Waldhorizont; Auffahrt vom Zubringer zur Fahrbahn; See mit Sandufer und Stadt im Hintergrund; Dorfstraße mit Häusern, Fenstern, Dächern und Kirchturm; Karte mit km-Angabe und Namen; Handy 390 und 360 px. Nicht im Browser gefahren: komplette Runde über die Autobahn, Überholmanöver live, ABS/Gänge/Schauraum/Wheelie/Rennen in v1.9 erneut (v1.8-Funktionen unverändert, durch bestehende Tests abgedeckt).
 - **Tests:** `npx tsc --noEmit`, `npx vitest run` (171, inkl. 6 neue Autobahn-Tests), `npm test` (130), `npm run build` grün. `track.test.ts` Weltgrenze an 1150 m angepasst.
 - **Screenshots:** `docs/screenshots/vollgas-v19-autobahn-verkehr.png`, `vollgas-v19-auffahrt.png`, `vollgas-v19-see.png`, `vollgas-v19-dorf.png`, `vollgas-v19-karte.png`, `vollgas-v19-handy-390x844.png`, `vollgas-v19-handy-360x780.png`.
+- **Live (fm-plays-de.vercel.app/vollgas):** HTML lädt `VollgasPage-Cn37thYb.js` mit v1.9/autobahn-asphalt/AUTOBAHN; Browser mit `?spawn=471.7,-604.6,-5.375&warp=100`: Titel „Vollgas v1.9 – FMPlays“, HUD „v1.9“, „2,30 × 2,30 km“, Autobahn mit 2 Bot-Autos, Leitplanke, Leitpfosten und Berg-/Waldhorizont sichtbar (`docs/screenshots/vollgas-v19-live.png`).
 - **Offen:** Bot-Autos sind einfache LOD-Boxautos (keine GLB-Modelle) für Leistung; Dorf ohne Türen/Deko; Berge glatt/flächig; kein Test auf echtem Handy.
 
 ## Runde: Vollgas v1.8 (31.12.2026) – Fahrverhalten, Getriebe, Sound, Schauraum, Cockpit
