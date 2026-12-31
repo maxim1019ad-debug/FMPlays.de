@@ -1,5 +1,10 @@
 # Credits – FMPlays
 
+## Vollgas v1.9 – Autobahn und Landschaft
+
+- Autobahnring, Anschlussstellen, Schilder, Brücken und Autobahn-Verkehr sind eigene prozedurale 3D-Geometrie (keine Fremdmodelle).
+- Vegetation, Dorf, Höfe, Felder, See und Berge sind eigene prozedurale Geometrie mit den vorhandenen CC0-Texturen (Poly Haven: Asphalt, Beton, Sand, Gras, Putz, Dachziegel).
+
 ## Vollgas v1.8 – Fahrzeugmodelle
 
 Alle Modelle wurden für das Spiel bearbeitet („edited“): Texturen auf höchstens 1024 Pixel

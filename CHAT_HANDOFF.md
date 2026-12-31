@@ -1,5 +1,18 @@
 # CHAT-HANDOFF – FMPlays
 
+## Runde: Vollgas v1.9 (31.12.2026) – Autobahn und Landschaft
+
+- **Version:** v1.9 in `shared/constants.ts`, `src/data/games.ts`, `games.test.ts`, `CREDITS.md`; HUD/Meta zeigten im Browser v1.9.
+- **Map-Größe:** `WORLD_RADIUS = 1150` → 2,30 km × 2,30 km (Kreis, ca. 4,15 km²); Anzeige „2,30 × 2,30 km“ über der HUD-Karte (`data-testid="vollgas-map-size"`). Karte mit Namen AUTOBAHN, STADT, DORF, SEE, Zubringern/Rampen und See/Dorf-Symbolen.
+- **Autobahn (`sim/highway.ts`, `game/highwayVisual.ts`):** Ring mit Radius 760 m, 2 Richtungen, je 3 Spuren (3,5 m) + Standstreifen (2,4 m), Mittelleitplanke mit Pfosten, Randlinien/Leitlinien, Leitpfosten, 14 Tempolimit-Schilder „120“, 2 Brückenüberführungen, Lärmschutzwand (Bogen 0,12–0,52 rad), 2 Anschlussstellen (Ost/Hafen, West/Altstadt) mit Zubringer und je 4 Auffahrten/Abfahrten (außen/innen, entry/exit). `surfaceAt` liefert auf Fahrbahnen und Rampen/Zubringern `road`; `respawnPose` setzt auf die passende Spur. Einfahrt ohne Ausbrechen im Browser geprüft (Zubringer: 0→41 km/h, Gang 1→2, Querdrift 0, YawRate 0, kein Crash; Bremsung 41→16 km/h, Querdrift 0).
+- **Autobahn-Verkehr:** 12 Bots (InstancedMeshes Karosserie/Glas/Räder), IDM-Folgen, Bremsen, Spurwechsel zum Überholen; Geschwindigkeiten 110–128 km/h (Test 110–130). Browser mit `?warp=100`: 12 Bots, 110–128 km/h, 1 abgeschlossener Spurwechsel; 2 Autos im Bild.
+- **Landschaft (`game/landscape.ts`, `game/outskirtsKit.ts`):** Gebirgsring als Horizont (ab r 1150 bis 1600 m, bis ~170 m hoch), 360+170 Bäume im Waldgürtel/Berghang plus Gruppen/Streubäume innen (2 InstancedMeshes Nadel/Laub, LOD), 11 Felder, See (r 96 m) mit Sandufer, Bach und Teich, 7 Feldwege, Dorfstraße, 10 Wohnhäuser + Kirche mit Turm (Fenster-Instancing), 3 Höfe mit Scheune/Schuppen/Wohnhaus und 6 Silos; Materialien aus vorhandenen CC0-Texturen (Asphalt, Beton, Sand, Gras, Putz, Dach). Alte Randhügel aus `world.ts` entfernt, Nebel `fogFar` Tag 1750 / Abend 1650 / Nacht 1200.
+- **Messwerte Cloud-Browser (Tag, Autobahn):** Desktop 1280×720: 230–232 Drawcalls, ca. 390–398k Dreiecke (Dorf 348 Calls / 491k durch Stadtverkehr, See 269 / 480k); FPS im Cloud-Browser 9–17 (kurze Startmessung auch 115). Handy-Emulation: 390×844 und 360×780 je 230 Drawcalls, 397.766 Dreiecke, kein horizontaler Überlauf (scrollW = innerW), Minimap/Km-Angabe/Kamera-Knopf ohne Überlappung; per rAF gemessen je 3 fps (Cloud-Software-GPU, kein Handy-Maßstab).
+- **Browser gesehen:** Autobahn bei Tag mit 2 Bot-Autos, Markierungen, Leitplanke, Leitpfosten und Berg-/Waldhorizont; Auffahrt vom Zubringer zur Fahrbahn; See mit Sandufer und Stadt im Hintergrund; Dorfstraße mit Häusern, Fenstern, Dächern und Kirchturm; Karte mit km-Angabe und Namen; Handy 390 und 360 px. Nicht im Browser gefahren: komplette Runde über die Autobahn, Überholmanöver live, ABS/Gänge/Schauraum/Wheelie/Rennen in v1.9 erneut (v1.8-Funktionen unverändert, durch bestehende Tests abgedeckt).
+- **Tests:** `npx tsc --noEmit`, `npx vitest run` (171, inkl. 6 neue Autobahn-Tests), `npm test` (130), `npm run build` grün. `track.test.ts` Weltgrenze an 1150 m angepasst.
+- **Screenshots:** `docs/screenshots/vollgas-v19-autobahn-verkehr.png`, `vollgas-v19-auffahrt.png`, `vollgas-v19-see.png`, `vollgas-v19-dorf.png`, `vollgas-v19-karte.png`, `vollgas-v19-handy-390x844.png`, `vollgas-v19-handy-360x780.png`.
+- **Offen:** Bot-Autos sind einfache LOD-Boxautos (keine GLB-Modelle) für Leistung; Dorf ohne Türen/Deko; Berge glatt/flächig; kein Test auf echtem Handy.
+
 ## Runde: Vollgas v1.8 (31.12.2026) – Fahrverhalten, Getriebe, Sound, Schauraum, Cockpit
 
 - **Version:** v1.8 in `shared/constants.ts`, `src/data/games.ts`, `games.test.ts`, `CREDITS.md`.

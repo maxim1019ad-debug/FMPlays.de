@@ -2620,25 +2620,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     }
   }
 
-  // ---------- Hügel am Rand ----------
-  {
-    const hillGeo = keep(new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2));
-    const hillCount = 26;
-    for (let i = 0; i < hillCount; i += 1) {
-      const angle = (i / hillCount) * Math.PI * 2 + (rng() - 0.5) * 0.2;
-      const dist = 470 + rng() * 230;
-      const rx = 110 + rng() * 90;
-      const ry = 15 + rng() * 24;
-      const rz = 90 + rng() * 70;
-      tmpMatrix.compose(new THREE.Vector3(Math.cos(angle) * dist, -1.5, Math.sin(angle) * dist), yawQuat(rng() * Math.PI), new THREE.Vector3(rx, ry, rz));
-      if (i % 9 === 3) {
-        bHillSand.addGeometry(hillGeo, tmpMatrix, [0.78 + rng() * 0.1, 0.7 + rng() * 0.1, 0.55 + rng() * 0.1]);
-      } else {
-        const v = 0.62 + rng() * 0.16;
-        bHillsGrass.addGeometry(hillGeo, tmpMatrix, [v * 0.9, v * 0.98, v * 0.74]);
-      }
-    }
-  }
+  // Hügel und Berge kommen seit v1.9 aus der Landschaft (game/landscape.ts).
 
   // ---------- Alles zu Meshes machen ----------
   const addBuilt = (builder: Builder | WallBuilder, material: THREE.Material, name: string, opts: { cast?: boolean; receive?: boolean; order?: number } = {}): THREE.Mesh | null => {

@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { DEALER, PLAZA, TRACK_PATH } from '../sim/track.ts';
 import { ALTSTADT_SQUARE, DISTRICTS, HAFEN_WATER } from '../sim/districts.ts';
+import { HW_RADIUS, HW_ROADS } from '../sim/highway.ts';
+import { LAKE, VILLAGE } from '../game/landscape.ts';
+import { WORLD_RADIUS } from '../shared/constants.ts';
 
 interface VollgasMinimapProps {
   x: number;
@@ -11,17 +14,18 @@ interface VollgasMinimapProps {
   onToggleDealerTarget: () => void;
 }
 
-const SIZE = 112;
-// Fester Kartenausschnitt um Runde und neue Viertel (Weltkoordinaten).
-const BOUNDS = { minX: -405, maxX: 410, minZ: -245, maxZ: 250 };
+const SIZE = 124;
+// Fester Kartenausschnitt über die ganze Welt (2,30 km × 2,30 km).
+const BOUNDS = { minX: -1180, maxX: 1180, minZ: -1180, maxZ: 1180 };
+export const MAP_SIZE_KM = (WORLD_RADIUS * 2) / 1000;
 
 function toMap(x: number, z: number): [number, number] {
   const u = (x - BOUNDS.minX) / (BOUNDS.maxX - BOUNDS.minX);
   const v = (z - BOUNDS.minZ) / (BOUNDS.maxZ - BOUNDS.minZ);
-  return [6 + u * (SIZE - 12), 6 + v * (SIZE - 12)];
+  return [5 + u * (SIZE - 10), 5 + v * (SIZE - 10)];
 }
 
-/** Kleine Karte: Runde, Platz, Händler-Symbol, Spielerpfeil und Ziellinie. Klick setzt den Händler als Ziel. */
+/** Kleine Karte: Stadt, Autobahnring, See, Dorf und Umland. Klick setzt den Händler als Ziel. */
 export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealerTarget }: VollgasMinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -36,13 +40,70 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = 'rgba(26, 33, 29, 0.95)';
+    ctx.fillStyle = 'rgba(24, 33, 26, 0.96)';
     ctx.beginPath();
     ctx.roundRect(0, 0, SIZE, SIZE, 8);
     ctx.fill();
     ctx.strokeStyle = '#2f3b34';
     ctx.lineWidth = 1;
     ctx.stroke();
+
+    // Autobahnring (zwei Richtungsfahrbahnen) und Zubringer/Rampen.
+    const [cx, cy] = toMap(0, 0);
+    const ringR = (HW_RADIUS / (BOUNDS.maxX - BOUNDS.minX)) * (SIZE - 10);
+    ctx.strokeStyle = '#5d6a60';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#a8ada3';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#4e5a52';
+    ctx.lineWidth = 2;
+    for (const road of HW_ROADS) {
+      ctx.beginPath();
+      road.points.forEach((p, i) => {
+        const [mx, my] = toMap(p.x, p.z);
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.stroke();
+    }
+
+    // Waldgürtel außerhalb des Rings andeuten.
+    ctx.strokeStyle = 'rgba(63, 92, 56, 0.55)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(cx, cy, (SIZE - 10) * 0.47, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // See mit Ufer.
+    {
+      const [lx, lz] = toMap(LAKE.x, LAKE.z);
+      const lr = (LAKE.r / (BOUNDS.maxX - BOUNDS.minX)) * (SIZE - 10);
+      ctx.fillStyle = '#c9b998';
+      ctx.beginPath();
+      ctx.arc(lx, lz, lr + 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#35545c';
+      ctx.beginPath();
+      ctx.arc(lx, lz, lr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dorf als kleine Häusergruppe.
+    {
+      const [vx, vz] = toMap(VILLAGE.x, VILLAGE.z);
+      ctx.fillStyle = '#d8c9ad';
+      for (const [ox, oz] of [[-3, -1], [0, -2], [3, 0], [-2, 2], [2, 2], [0, 1]]) {
+        ctx.fillRect(vx + ox - 1, vz + oz - 1, 2.2, 2.2);
+      }
+      ctx.fillStyle = '#8a5a44';
+      for (const [ox, oz] of [[-3, -1], [3, 0], [0, 1]]) ctx.fillRect(vx + ox - 1, vz + oz - 1, 2.2, 1.1);
+    }
 
     // Neue Viertel als eigene Flächen mit Farbe und Namen.
     for (const district of DISTRICTS) {
@@ -55,13 +116,8 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       ctx.strokeStyle = district.id === 'hafen' ? '#2f6b4b' : '#c6a15b';
       ctx.lineWidth = 0.7;
       ctx.stroke();
-      ctx.fillStyle = '#f3efe4';
-      ctx.font = '900 6px Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(district.name.toUpperCase(), (x0 + x1) / 2, (z0 + z1) / 2);
     }
-    // Hafenwasser und Altstadt-Platz andeuten.
+    // Hafenwasser andeuten.
     {
       const [wx0, wz0] = toMap(HAFEN_WATER.minX, 78);
       const [wx1, wz1] = toMap(354, 180);
@@ -70,13 +126,13 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       const [sx, sz] = toMap(ALTSTADT_SQUARE.x, ALTSTADT_SQUARE.z);
       ctx.fillStyle = '#c6a15b';
       ctx.beginPath();
-      ctx.arc(sx, sz, 2, 0, Math.PI * 2);
+      ctx.arc(sx, sz, 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Runde als geschlossene Linie.
+    // Stadtrunde als geschlossene Linie.
     ctx.strokeStyle = '#a8ada3';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     const pts = TRACK_PATH.points;
     for (let i = 0; i < pts.length; i += 3) {
@@ -91,8 +147,23 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     const [px, pz] = toMap(PLAZA.x, PLAZA.z);
     ctx.fillStyle = '#2f3b34';
     ctx.beginPath();
-    ctx.arc(px, pz, 3.4, 0, Math.PI * 2);
+    ctx.arc(px, pz, 2.6, 0, Math.PI * 2);
     ctx.fill();
+
+    // Namen der neuen Gebiete.
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f3efe4';
+    ctx.font = '900 6.5px Arial, sans-serif';
+    ctx.fillText('AUTOBAHN', cx, cy - ringR - 7);
+    ctx.fillText('STADT', cx, cy);
+    const [lx, lz] = toMap(LAKE.x, LAKE.z);
+    ctx.fillStyle = '#cfe0e4';
+    ctx.font = '900 6px Arial, sans-serif';
+    ctx.fillText('SEE', lx, lz + 10.5);
+    const [vx, vz] = toMap(VILLAGE.x, VILLAGE.z);
+    ctx.fillStyle = '#f3efe4';
+    ctx.fillText('DORF', vx, vz - 8);
 
     // Ziellinie zum aktiven Ziel.
     if (target) {
@@ -112,10 +183,10 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     const [dx, dz] = toMap(DEALER.courtX, DEALER.courtZ);
     ctx.fillStyle = '#c6a15b';
     ctx.beginPath();
-    ctx.roundRect(dx - 5.5, dz - 5.5, 11, 11, 2.5);
+    ctx.roundRect(dx - 4.5, dz - 4.5, 9, 9, 2);
     ctx.fill();
     ctx.fillStyle = '#101513';
-    ctx.font = '900 8px Arial, sans-serif';
+    ctx.font = '900 7px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('A', dx, dz + 0.5);
@@ -149,10 +220,18 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       data-dealer-target={dealerTarget ? 'true' : 'false'}
       className="pointer-events-auto relative block rounded-lg border border-[#2f3b34] transition-colors hover:border-[#2f6b4b]"
     >
+      <span
+        data-testid="vollgas-map-size"
+        className="absolute -top-1 left-1/2 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-[#101513]/90 px-1.5 py-0.5 font-mono text-[8px] font-black uppercase tracking-wider text-[#c6a15b]"
+      >
+        {MAP_SIZE_KM.toFixed(2).replace('.', ',')} × {MAP_SIZE_KM.toFixed(2).replace('.', ',')} km
+      </span>
       <canvas ref={canvasRef} width={SIZE} height={SIZE} style={{ width: SIZE, height: SIZE }} className="block" />
-      <span className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 translate-y-full rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.14em] ${
-        dealerTarget ? 'bg-[#2f6b4b] text-[#f3efe4]' : 'bg-[#101513]/90 text-[#a8ada3]'
-      }`}>
+      <span
+        className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 translate-y-full rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.14em] ${
+          dealerTarget ? 'bg-[#2f6b4b] text-[#f3efe4]' : 'bg-[#101513]/90 text-[#a8ada3]'
+        }`}
+      >
         Händler
       </span>
     </button>

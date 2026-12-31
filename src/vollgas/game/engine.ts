@@ -62,6 +62,8 @@ import { createParticles, type ParticleSystem } from './particles.ts';
 import { createPedestrianVisuals, type PedestrianVisuals } from './pedestrianVisual.ts';
 import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
 import { createParkedVisuals, type ParkedVisuals } from './parkedVisual.ts';
+import { createHighwayVisuals, type HighwayVisuals } from './highwayVisual.ts';
+import { createLandscape } from './landscape.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
@@ -345,6 +347,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let traffic: TrafficSystem | null = null;
   let trafficVisual: TrafficVisuals | null = null;
   let parkedVisual: ParkedVisuals | null = null;
+  let highwayVisual: HighwayVisuals | null = null;
+  let landscapeVisual: { dispose(): void } | null = null;
   let peds: PedestrianSystem | null = null;
   let pedVisual: PedestrianVisuals | null = null;
   let simTime = 0;
@@ -627,6 +631,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     raceDef = null;
     raceOutcome = null;
     trafficVisual?.setHidden(false);
+    highwayVisual?.setHidden(false);
     updateRaceVisuals();
   };
 
@@ -656,6 +661,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     freeCombo = 0;
     nearMissCooldown = 0;
     trafficVisual?.setHidden(true);
+    highwayVisual?.setHidden(true);
     updateRaceVisuals();
     updateMissionMarkers();
   };
@@ -1229,6 +1235,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     }
     rainSys?.update(dt, state.x, state.z);
     trafficVisual?.update(simTime, state.x, state.z);
+    highwayVisual?.update(dt);
     parkedVisual?.update(state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
@@ -1446,6 +1453,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       world.setFlash(0);
       dealerVisual = buildDealer(scene);
       for (const c of dealerVisual.colliders) world.colliders.push(c);
+      landscapeVisual = createLandscape(scene, assets);
+      highwayVisual = createHighwayVisuals(scene, assets);
       buildMissionVisuals();
       particles = createParticles(200);
       scene.add(particles.points);
@@ -1485,6 +1494,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         for (let i = 0; i < steps; i += 1) {
           simTime += 1 / 30;
           traffic.update(1 / 30, simTime, playerAt);
+          highwayVisual?.update(1 / 30);
           peds.update(1 / 30, simTime);
         }
       }
@@ -1503,6 +1513,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             return { j: j.index, road: j.road.id, phase: c.phase, ring: c.ring, side: c.side, ped: c.ped };
           }),
           peds: peds!.debug(),
+          render: { drawCalls: lastDrawCalls, triangles: lastTriangles, fps: Math.round(fpsEma) },
+          highway: highwayVisual ? highwayVisual.debug() : null,
           audio: audio.debug(),
           physics: {
             speed: Math.round(state.speed * 100) / 100,
@@ -1574,6 +1586,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       updateCamera(0);
       applyVisual(0, 'road');
       trafficVisual.update(simTime, state.x, state.z);
+      highwayVisual?.update(0);
       parkedVisual?.update(state.x, state.z);
       pedVisual?.update(0, simTime, state.x, state.z);
 
@@ -1714,6 +1727,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       sparks?.dispose();
       rainSys?.dispose();
       trafficVisual?.dispose();
+      highwayVisual?.dispose();
+      landscapeVisual?.dispose();
       parkedVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();

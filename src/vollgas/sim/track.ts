@@ -1,4 +1,5 @@
 import { KERB_WIDTH, ROAD_HALF_WIDTH, WORLD_RADIUS } from '../shared/constants.ts';
+import { highwayRespawnPose, onHighway, onHighwayLink } from './highway.ts';
 import type { SurfaceKind, VehiclePose } from './physics.ts';
 import { districtSurfaceAt, nearDistrictRoad } from './districts.ts';
 
@@ -276,6 +277,7 @@ export function inPlaza(x: number, z: number, margin = 0): boolean {
 
 /** Untergrund an einer Stelle: Straße, Bordstein oder Gelände. */
 export function surfaceAt(x: number, z: number, path: TrackPath = TRACK_PATH): SurfaceKind {
+  if (onHighway(x, z) || onHighwayLink(x, z)) return 'road';
   const hit = nearestOnTrack(x, z, path);
   if (hit.dist <= ROAD_HALF_WIDTH) return 'road';
   if (inPlaza(x, z)) return 'road';
@@ -372,6 +374,8 @@ export function startPose(path: TrackPath = TRACK_PATH): VehiclePose {
 
 /** Zurücksetzen: zurück auf die rechte Fahrspur, in Fahrtrichtung der Strecke. */
 export function respawnPose(x: number, z: number, path: TrackPath = TRACK_PATH): VehiclePose {
+  const hw = highwayRespawnPose(x, z);
+  if (hw) return hw;
   return lanePose(nearestOnTrack(x, z, path));
 }
 

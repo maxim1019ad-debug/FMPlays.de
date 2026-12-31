@@ -109,7 +109,8 @@ describe('Strecke', () => {
   it('kennt die Weltgrenze', () => {
     expect(isWithinWorld(0, 0)).toBe(true);
     expect(isWithinWorld(300, 100)).toBe(true);
-    expect(isWithinWorld(500, 0)).toBe(false);
-    expect(isWithinWorld(-320, -320)).toBe(false);
+    expect(isWithinWorld(900, 0)).toBe(true);
+    expect(isWithinWorld(1200, 0)).toBe(false);
+    expect(isWithinWorld(-1200, -1200)).toBe(false);
   });
 });
