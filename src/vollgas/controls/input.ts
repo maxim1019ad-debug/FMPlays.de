@@ -2,7 +2,7 @@ import type { VehicleInput } from '../sim/physics.ts';
 
 
 export type KeyboardAction = 'gas' | 'brake' | 'left' | 'right' | 'handbrake' | 'shiftUp' | 'shiftDown' | 'reverse' | 'neutral' | 'drive' | 'reset' | 'camera';
-export type ControllerAction = 'shiftUp' | 'shiftDown' | 'reverse' | 'drive';
+export type ControllerAction = 'shiftUp' | 'shiftDown' | 'reverse' | 'drive' | 'camera';
 
 export interface ControlBindings {
   keyboard: Record<KeyboardAction, string>;
@@ -26,7 +26,7 @@ export const DEFAULT_BINDINGS: ControlBindings = {
     reset: 'KeyT',
     camera: 'KeyC',
   },
-  controller: { shiftUp: '5', shiftDown: '4', reverse: '1', drive: '12' },
+  controller: { shiftUp: '5', shiftDown: '4', reverse: '1', drive: '12', camera: '8' },
 };
 
 /** Laedt die Tastenbelegung aus localStorage und ergaenzt fehlende Felder mit den Vorgaben. */
@@ -76,7 +76,7 @@ export function keyLabel(code: string): string {
 }
 
 export function controllerLabel(value: string): string {
-  const names: Record<string, string> = { '0': 'A / Kreuz', '1': 'B / Kreis', '2': 'X / Quadrat', '3': 'Y / Dreieck', '4': 'LB / L1', '5': 'RB / R1', '6': 'LT / L2', '7': 'RT / R2', '12': 'Steuerkreuz hoch', '13': 'Steuerkreuz runter' };
+  const names: Record<string, string> = { '0': 'A / Kreuz', '1': 'B / Kreis', '2': 'X / Quadrat', '3': 'Y / Dreieck', '4': 'LB / L1', '5': 'RB / R1', '6': 'LT / L2', '7': 'RT / R2', '8': 'Zurück / View (Kamera)', '9': 'Start / Menü', '12': 'Steuerkreuz hoch', '13': 'Steuerkreuz runter' };
   return names[value] ?? `Taste ${value}`;
 }
 
@@ -123,6 +123,8 @@ export class DriveInput {
   private tiltSmoothed = 0;
   private steerSmoothed = 0;
   private prevPad: boolean[] = [];
+  private padCameraPending = false;
+  private padShiftPending: Array<1 | -1 | 'R' | 'D'> = [];
   /** Zeit für einen vollen Lenkeinschlag von Anschlag zu Anschlag in Sekunden (Tastatur). */
   static readonly STEER_TIME = 0.25;
 
@@ -137,6 +139,8 @@ export class DriveInput {
 
   reset(): void {
     this.keys.clear();
+    this.padCameraPending = false;
+    this.padShiftPending = [];
     this.steerSmoothed = 0;
     this.tiltSmoothed = 0;
     this.touch.gas = false;
@@ -185,10 +189,11 @@ export class DriveInput {
       this.prevPad[idx] = down;
       return down && !was;
     };
-    if (edge(c.shiftUp)) this.shiftManual(1);
-    if (edge(c.shiftDown)) this.shiftManual(-1);
-    if (edge(c.reverse)) this.selectGear(-1);
-    if (edge(c.drive)) this.selectGear('D');
+    if (edge(c.shiftUp)) this.padShiftPending.push(1);
+    if (edge(c.shiftDown)) this.padShiftPending.push(-1);
+    if (edge(c.reverse)) this.padShiftPending.push('R');
+    if (edge(c.drive)) this.padShiftPending.push('D');
+    if (edge(c.camera ?? '8')) this.padCameraPending = true;
     const axis = pad.axes[0] ?? 0;
     const steer = Math.abs(axis) > 0.12 ? Math.max(-1, Math.min(1, axis)) : 0;
     const gas = val(7) > 0.15 || btn(0);
@@ -196,11 +201,24 @@ export class DriveInput {
     return { gas, brake, steer, handbrake: btn(3) };
   }
 
+  /** Einmaliger Tastendruck am Gamepad: Kamera wechseln (v1.17). */
+  consumePadCamera(): boolean {
+    const v = this.padCameraPending;
+    this.padCameraPending = false;
+    return v;
+  }
+
   /** Aktuelle Eingabe für die Physik. Wird pro Bild einmal aufgerufen. */
   read(dt: number): VehicleInput {
     const k = this.keys;
     const b = this.bindings.keyboard;
     const pad = this.pollGamepad();
+    for (const action of this.padShiftPending) {
+      if (action === 1 || action === -1) this.shiftManual(action);
+      else if (action === 'R') this.selectGear(-1);
+      else this.selectGear('D');
+    }
+    this.padShiftPending = [];
     // Eingaben fuer Gas und Bremse sind streng getrennt; sie waehlen nie einen Gang.
     const throttle = k.has(b.gas) || k.has('ArrowUp') || this.touch.gas || Boolean(pad?.gas) ? 1 : 0;
     const brake = k.has(b.brake) || k.has('ArrowDown') || this.touch.brake || Boolean(pad?.brake) ? 1 : 0;

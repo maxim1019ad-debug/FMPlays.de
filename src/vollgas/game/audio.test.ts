@@ -15,6 +15,8 @@ import {
   loopRate,
   roadLevel,
   shouldBackfire,
+  sirenCutoffFor,
+  sirenLevelFor,
   squealLevel,
   VollgasAudio,
   windLevel,
@@ -77,17 +79,17 @@ describe('Rate-Grenzen', () => {
 });
 
 describe('Wind-Kurve', () => {
-  it('ist bis 80 km/h null und folgt darüber 0,22 * ((v-80)/120)^1,5', () => {
+  it('ist bis 80 km/h null und folgt darüber 0,34 * ((v-80)/120)^1,1', () => {
     expect(windLevel(0)).toBe(0);
     expect(windLevel(60)).toBe(0);
     expect(windLevel(80)).toBe(0);
-    expect(windLevel(120)).toBeCloseTo(0.22 * Math.pow(40 / 120, 1.5), 6);
-    expect(windLevel(120)).toBeCloseTo(0.042, 3);
-    expect(windLevel(160)).toBeCloseTo(0.22 * Math.pow(80 / 120, 1.5), 6);
-    expect(windLevel(160)).toBeCloseTo(0.12, 3);
-    expect(windLevel(200)).toBeCloseTo(0.22, 6);
+    expect(windLevel(120)).toBeCloseTo(0.34 * Math.pow(40 / 120, 1.1), 6);
+    expect(windLevel(120)).toBeCloseTo(0.1015, 3);
+    expect(windLevel(160)).toBeCloseTo(0.34 * Math.pow(80 / 120, 1.1), 6);
+    expect(windLevel(160)).toBeCloseTo(0.218, 3);
+    expect(windLevel(200)).toBeCloseTo(0.34, 6);
     // Über 200 km/h nicht weiter steigen.
-    expect(windLevel(260)).toBeCloseTo(0.22, 6);
+    expect(windLevel(260)).toBeCloseTo(0.34, 6);
     // Monoton steigend.
     let prev = -1;
     for (let v = 0; v <= 260; v += 10) {
@@ -180,6 +182,27 @@ describe('Fahrgeräusche', () => {
       expect(p.rate).toBeGreaterThanOrEqual(0.85);
       expect(p.rate).toBeLessThanOrEqual(1.15);
     }
+  });
+});
+
+describe('Polizeisirene (v1.17)', () => {
+  it('schwillt beim Näherkommen hörbar an und bleibt auch bei 200 m hörbar', () => {
+    const nah = sirenLevelFor(3);
+    const mittel = sirenLevelFor(30);
+    const fern = sirenLevelFor(200);
+    expect(nah).toBeGreaterThan(0.4);
+    expect(mittel).toBeGreaterThan(0.32);
+    expect(mittel).toBeLessThan(nah);
+    expect(fern).toBeGreaterThan(0.08);
+    expect(fern).toBeLessThan(mittel);
+    expect(sirenLevelFor(239)).toBeGreaterThan(0.07);
+    expect(sirenLevelFor(240)).toBe(0);
+    expect(sirenLevelFor(500)).toBe(0);
+    expect(sirenLevelFor(Number.NaN)).toBe(0);
+    // Fern dumpfer, nah klarer.
+    expect(sirenCutoffFor(3)).toBeGreaterThan(sirenCutoffFor(200));
+    expect(sirenCutoffFor(200)).toBeGreaterThan(900);
+    expect(AUDIO_LEVEL.siren).toBeGreaterThanOrEqual(0.4);
   });
 });
 

@@ -29,7 +29,7 @@ interface VollgasSettingsProps {
 }
 
 const KEY_CHOICES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyQ', 'KeyE', 'KeyR', 'KeyT', 'KeyX', 'KeyZ', 'KeyN', 'KeyC', 'KeyV', 'KeyB', 'KeyG', 'KeyP', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-const PAD_CHOICES = ['0', '1', '2', '3', '4', '5', '6', '7', '12', '13'];
+const PAD_CHOICES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '12', '13'];
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'fahren', label: 'Fahren' },
@@ -205,13 +205,13 @@ export function VollgasSettings({
                 ))}
               </div>
               <p className="vg-label mt-4" style={{ color: '#c6a15b' }}>Tastenbelegung Controller</p>
-              <p className="mt-1 max-w-[60ch] text-[12px]" style={{ color: '#a8ada3' }}>Standard: RT Gas, LT Bremse, linker Stick lenkt, LB/RB schalten, B wählt R, Steuerkreuz hoch wählt D.</p>
+              <p className="mt-1 max-w-[60ch] text-[12px]" style={{ color: '#a8ada3' }}>Standard: RT Gas, LT Bremse, linker Stick lenkt, Y Handbremse, LB/RB schalten, B wählt R, Steuerkreuz hoch wählt D, Zurück/View wechselt die Kamera.</p>
               <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {(['shiftDown', 'shiftUp', 'reverse', 'drive'] as ControllerAction[]).map((action) => (
+                {(['shiftDown', 'shiftUp', 'reverse', 'drive', 'camera'] as ControllerAction[]).map((action) => (
                   <label key={action} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px]">
-                    <span>{{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang R', drive: 'Fahrstufe D' }[action]}</span>
+                    <span>{{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang R', drive: 'Fahrstufe D', camera: 'Kamera' }[action]}</span>
                     <select
-                      aria-label={`Controller-Taste für ${{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang', drive: 'Fahrstufe' }[action]}`}
+                      aria-label={`Controller-Taste für ${{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang', drive: 'Fahrstufe', camera: 'Kamera' }[action]}`}
                       data-testid={`vollgas-binding-pad-${action}`}
                       value={bindings.controller[action]}
                       onChange={(e) => onBindingsChange({ keyboard: bindings.keyboard, controller: { ...bindings.controller, [action]: e.target.value } })}

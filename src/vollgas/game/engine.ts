@@ -397,6 +397,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   // Nur im Entwicklungsmodus: ?autopilot=1 fährt das Rennen automatisch (Ablauf- und Fototest).
   const devAutopilot = import.meta.env.DEV && params.get('autopilot') === '1';
   let devAutoStuck = 0;
+  // Nur DEV: Sirenen-Probe mit festem Abstand (für die Browserprüfung der Sirene bei 3/30/200 m).
+  let devSirenDistance: number | null = null;
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -1363,6 +1365,16 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
     input.speedKmh = Math.abs(state.speed) * 3.6;
     lastDrive = paused ? makeInput() : input.read(dt);
+    // v1.17: Kamera-Wechsel per Gamepad ( Zurück/View-Taste, Standard 8).
+    if (input.consumePadCamera()) {
+      const camOrder = cameraModesFor(spec.kind);
+      const camNext = camOrder[(camOrder.indexOf(cameraMode) + 1) % camOrder.length]!;
+      cameraMode = camNext;
+      updateCameraMount();
+      snapCamera = true;
+      options.onCameraChange?.(camNext);
+      pushSnapshot();
+    }
     if (raceSession && raceSession.phase !== 'running') {
       // Vor dem Start und nach dem Ziel: kein Gas, Handbremse hält das Auto auf dem Startplatz.
       const hold = makeInput();
@@ -1574,6 +1586,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (state.collision && Math.abs(speedBefore) > 2.2) {
       trauma = Math.min(1, trauma + 0.34 + Math.min(0.4, Math.abs(speedBefore) * 0.014));
       burstSparks(fx, fz, 14, 1.0);
+      // v1.17: Aufprall auch hörbar (vorher nur Funken und Kamerawackeln).
+      audio.impact(Math.min(1, Math.abs(speedBefore) / 16));
     }
     if (!paused && lastSurface === 'offroad' && speedNow > 5) {
       trauma = Math.min(0.55, trauma + dt * 0.5);
@@ -1713,7 +1727,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
     }
     policeVisual?.update(dt, state.x, state.z);
-    audio.setSiren(!!police && police.level > 0 && police.sirenDistance !== null, police?.sirenDistance ?? null, paused, dt);
+    if (devSirenDistance !== null) {
+      audio.setSiren(true, devSirenDistance, paused, dt);
+    } else {
+      audio.setSiren(!!police && police.level > 0 && police.sirenDistance !== null, police?.sirenDistance ?? null, paused, dt);
+    }
 
     // Schanze: Auffahrt startet den Sprung, Landung wird für den Stunt-Auftrag gewertet.
     if (!paused) {
@@ -1983,6 +2001,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         const w = window as unknown as Record<string, unknown>;
         w.__vollgasSetRender = (on: boolean) => {
           devSkipRender = !on;
+        };
+        w.__vollgasSirenProbe = (distance: number | null) => {
+          devSirenDistance = distance === null || !Number.isFinite(distance) ? null : Math.max(0, distance);
         };
         w.__vollgasSetFuel = (liters: number) => {
           const entry = fuelEntry(fuelStore, spec);

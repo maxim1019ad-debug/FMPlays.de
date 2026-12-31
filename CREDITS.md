@@ -1,5 +1,16 @@
 # Credits – FMPlays
 
+## Vollgas v1.17 – Sound, Sirene und Gamepad
+
+Eigene Umsetzung ohne fremde Marken und ohne neue Tondateien: Der Wind ist lauter und steigt mit
+1,1 statt 1,5 (0,34 statt 0,22 Spitze; bei 120 km/h rund 0,10 statt 0,04). Aufprall hat einen
+eigenen kurzen Rumms aus tiefem Ton und gefiltertem Rauschen (vorher gab es dafür keinen Klang).
+Die Polizeisirene schwillt mit der Nähe hörbar an und bleibt auch fern hörbar (0,42 Grundwert,
+18 % Grundpegel; 3 m ≈ 0,41, 30 m ≈ 0,35, 200 m ≈ 0,10 statt 0,007 bei 214 m) und wird mit
+Abstand dumpfer (Tiefpass 850–2.000 Hz). Das Gamepad bedient jetzt auch die Kamera (Zurück/View,
+Standardtaste 8, in den Einstellungen änderbar); Gas, Bremse, Lenkung und Handbremse waren schon da.
+Keine neuen Features.
+
 ## Vollgas v1.16 – Fahrgefühl, Lenkhilfe und Strecken
 
 Eigene Umsetzung ohne fremde Marken: Der Lenkwinkel sinkt mit steigendem Tempo sanft (bei 130 km/h

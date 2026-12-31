@@ -64,14 +64,18 @@ export const AUDIO_LEVEL = {
   roadAtKmh: 160,
   windFromKmh: 80,
   windSpanKmh: 120,
-  windMax: 0.22,
+  /** v1.17: Wind lauter (0,34 statt 0,22), damit er ab 120 km/h hörbar ist. */
+  windMax: 0.34,
+  windExponent: 1.1,
   city: 0.05,
   /** Regenrauschen (WebAudio-Rauschen, keine Datei) und nassere Reifen. */
   rain: 0.1,
   rainRoadBoost: 1.3,
   peelMax: 0.22,
-  /** Sirene der Polizei (WebAudio, keine Datei); leiser mit Abstand. */
-  siren: 0.36,
+  /** Sirene der Polizei (WebAudio, keine Datei); v1.17: 0,42 und mit hörbarem Grundpegel auch bei 200 m. */
+  siren: 0.42,
+  /** Aufprall (WebAudio, keine Datei): kurzer Rumms aus Rauschen und tiefem Ton. */
+  impact: 0.7,
   /** Elektroauto (v1.13): leises Summen/Pfeifen aus WebAudio, deutlich leiser als Verbrenner. */
   evIdle: 0.02,
   evCoast: 0.045,
@@ -89,12 +93,30 @@ export function loopRate(rpm: number, loopRpm: number): number {
   return clampRate(rpm / loopRpm);
 }
 
-/** Windpegel: 0 bis 80 km/h null, darüber 0,38 * ((v - 80) / 120)^1,5, gedeckelt bei 200 km/h. */
+/** Windpegel: 0 bis 80 km/h null, darüber 0,34 * ((v - 80) / 120)^1,1, gedeckelt bei 200 km/h. */
 export function windLevel(kmh: number): number {
   const v = Math.max(0, kmh);
   if (v <= AUDIO_LEVEL.windFromKmh) return 0;
   const x = Math.min(1, (v - AUDIO_LEVEL.windFromKmh) / AUDIO_LEVEL.windSpanKmh);
-  return AUDIO_LEVEL.windMax * Math.pow(x, 1.5);
+  return AUDIO_LEVEL.windMax * Math.pow(x, AUDIO_LEVEL.windExponent);
+}
+
+/**
+ * Polizeisirene nach Abstand (Meter): v1.17 schwillt hörbar an, bleibt aber auch bei 240 m
+ * mit einem Grundpegel von 18 % hörbar (vorher fiel sie bei 200 m auf 0,7 % ab).
+ * 3 m ≈ 0,41, 30 m ≈ 0,35, 200 m ≈ 0,10 (bei AUDIO_LEVEL.siren = 0,42).
+ */
+export function sirenLevelFor(distance: number): number {
+  if (!Number.isFinite(distance) || distance >= 240) return 0;
+  const near = Math.max(0, Math.min(1, 1 - Math.max(0, distance) / 240));
+  return AUDIO_LEVEL.siren * (0.18 + 0.82 * Math.pow(near, 1.6));
+}
+
+/** Sirenen-Tiefpass nach Abstand: nah klar (2 kHz), fern dumpfer (ca. 1 kHz). */
+export function sirenCutoffFor(distance: number): number {
+  if (!Number.isFinite(distance)) return 1000;
+  const near = Math.max(0, Math.min(1, 1 - Math.max(0, distance) / 240));
+  return 850 + 1150 * near;
 }
 
 /** Drei Motorschichten equal-power überblendet: Leerlauf bis 45 %, Mitte ab 50 %, hoch ab 55 %. */
@@ -193,6 +215,9 @@ export interface AudioDebugInfo {
   city: number;
   siren: number;
   backfires: number;
+  lastImpact: number;
+  /** Gemessener Ausschlag (RMS) an den Ausgängen: echter Klang am Graph-Ende, nicht nur Sollwert. */
+  rms: { master: number; engine: number; squeal: number; wind: number; siren: number };
 }
 
 interface LoopSet {
@@ -236,9 +261,13 @@ export class VollgasAudio {
   private rainGain: GainNode | null = null;
   private rainOn = false;
   private sirenGain: GainNode | null = null;
+  private sirenFilter: BiquadFilterNode | null = null;
   private sirenOsc: OscillatorNode[] = [];
   private sirenPhase = 0;
   private sirenLevel = 0;
+  private lastImpact = 0;
+  private impactBuffer: AudioBuffer | null = null;
+  private analysers: { master?: AnalyserNode; engine?: AnalyserNode; squeal?: AnalyserNode; wind?: AnalyserNode; siren?: AnalyserNode } = {};
 
   private muted = false;
   private volume = 1;
@@ -248,6 +277,7 @@ export class VollgasAudio {
   private prevThrottle = 0;
   private prevGear = 1;
   private peelCooldown = 0;
+  private impactCooldown = 0;
   private shiftUntil = 0;
   private backfireCount = 0;
   private last: {
@@ -295,6 +325,9 @@ export class VollgasAudio {
       master.gain.value = this.muted ? 0 : AUDIO_LEVEL.master * this.volume;
       master.connect(ctx.destination);
       this.master = master;
+      this.analysers.master = ctx.createAnalyser();
+      this.analysers.master.fftSize = 2048;
+      master.connect(this.analysers.master);
 
       const mix = ctx.createGain();
       mix.gain.value = 1;
@@ -309,6 +342,10 @@ export class VollgasAudio {
       sirenFilter.type = 'lowpass';
       sirenFilter.frequency.value = 1900;
       sirenFilter.connect(sirenGain);
+      this.sirenFilter = sirenFilter;
+      this.analysers.siren = ctx.createAnalyser();
+      this.analysers.siren.fftSize = 2048;
+      sirenGain.connect(this.analysers.siren);
       const oscA = ctx.createOscillator();
       oscA.type = 'sawtooth';
       oscA.frequency.value = 640;
@@ -435,6 +472,20 @@ export class VollgasAudio {
     }
     this.engineFilter = filter;
     this.engineGain = engineGain;
+    this.analysers.engine = ctx.createAnalyser();
+    this.analysers.engine.fftSize = 2048;
+    engineGain.connect(this.analysers.engine);
+
+    // Aufprall-Rauschen (v1.17): kurzer Rumms aus weißem Rauschen, keine Datei.
+    try {
+      const len = Math.floor(ctx.sampleRate * 0.45);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+      this.impactBuffer = buf;
+    } catch {
+      // Aufprall ist optional.
+    }
 
     // Elektro-Summen (v1.13): zwei leise Oszillatoren über Tiefpass, kein Download nötig.
     try {
@@ -481,6 +532,16 @@ export class VollgasAudio {
     this.roadGain = loopBus(AUDIO_FILES.road, 0);
     this.windGain = loopBus(AUDIO_FILES.wind, 0);
     this.cityGain = loopBus(AUDIO_FILES.city, AUDIO_LEVEL.city);
+    if (this.squealGain) {
+      this.analysers.squeal = ctx.createAnalyser();
+      this.analysers.squeal.fftSize = 2048;
+      this.squealGain.connect(this.analysers.squeal);
+    }
+    if (this.windGain) {
+      this.analysers.wind = ctx.createAnalyser();
+      this.analysers.wind.fftSize = 2048;
+      this.windGain.connect(this.analysers.wind);
+    }
 
     // Regenrauschen: gefiltertes Zufallsrauschen als Schleife, kein Download nötig.
     try {
@@ -583,6 +644,64 @@ export class VollgasAudio {
       src.start(ctx.currentTime + when);
     } catch {
       // Einzelner Ton konnte nicht starten.
+    }
+  }
+
+  /**
+   * Aufprall (v1.17): kurzer Rumms aus tiefem Ton und gefiltertem Rauschen, keine Datei.
+   * strength 0..1 (aus dem Tempo vor dem Einschlag), kurze Schonzeit gegen Dauerfeuer.
+   */
+  impact(strength: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.mix || !this.started || this.disposed || this.impactCooldown > 0) return;
+    const s = Math.min(1, Math.max(0.1, Number.isFinite(strength) ? strength : 0.5));
+    this.impactCooldown = 0.22;
+    this.lastImpact = AUDIO_LEVEL.impact * s;
+    try {
+      const now = ctx.currentTime;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(this.lastImpact, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      g.connect(this.mix);
+      // Tiefer Aufprallton.
+      const thump = ctx.createOscillator();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(95, now);
+      thump.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+      thump.connect(g);
+      thump.start(now);
+      thump.stop(now + 0.36);
+      // Rauschen für das Scheppern.
+      if (this.impactBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.impactBuffer;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 700 + s * 900;
+        src.connect(lp);
+        lp.connect(g);
+        src.start(now);
+        src.stop(now + 0.36);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            lp.disconnect();
+            g.disconnect();
+          } catch {
+            // schon getrennt.
+          }
+        };
+      }
+      thump.onended = () => {
+        try {
+          thump.disconnect();
+        } catch {
+          // schon getrennt.
+        }
+      };
+    } catch {
+      // Aufprall konnte nicht starten.
     }
   }
 
@@ -707,6 +826,7 @@ export class VollgasAudio {
   update(state: VehicleState, spec: VehicleSpec, throttle: number, paused: boolean, dt: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.started || this.disposed) return;
+    if (this.impactCooldown > 0) this.impactCooldown = Math.max(0, this.impactCooldown - dt);
     const rpmNorm = Math.min(1, Math.max(0, (state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm)));
     const kmh = Math.abs(state.speed) * 3.6;
     // Eigener Grundsound und Pitch je Fahrzeugklasse (Kleinwagen, Sportwagen, Muscle, Motorrad, Elektro).
@@ -821,24 +941,36 @@ export class VollgasAudio {
     this.prevGear = state.gear;
   }
 
-  /** Steuert die Polizeisirene: nur in der Nähe hörbar, leiser mit Abstand. */
+  /** Steuert die Polizeisirene: schwillt beim Näherkommen hörbar an, bleibt auch fern hörbar. */
   setSiren(active: boolean, distance: number | null, paused: boolean, dt: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.started || this.disposed || !this.sirenGain) return;
     this.sirenPhase += dt;
-    let target = 0;
-    if (active && distance !== null && !paused) {
-      const near = Math.max(0, Math.min(1, 1 - distance / 230));
-      target = AUDIO_LEVEL.siren * Math.pow(near, 1.45);
-    }
-    this.sirenLevel += (target - this.sirenLevel) * Math.min(1, dt * 6);
+    const target = active && distance !== null && !paused ? sirenLevelFor(distance) : 0;
+    this.sirenLevel += (target - this.sirenLevel) * Math.min(1, dt * 9);
     const now = ctx.currentTime;
-    this.sirenGain.gain.setTargetAtTime(Math.max(0.0001, this.sirenLevel), now, 0.06);
+    this.sirenGain.gain.setTargetAtTime(Math.max(0.0001, this.sirenLevel), now, 0.05);
+    if (this.sirenFilter) {
+      this.sirenFilter.frequency.setTargetAtTime(active && distance !== null ? sirenCutoffFor(distance) : 1900, now, 0.08);
+    }
     if (this.sirenOsc.length >= 2) {
       // Auf- und abschwellender Zweiklang.
       const wail = 0.5 + 0.5 * Math.sin(this.sirenPhase * 5.6);
       this.sirenOsc[0]!.frequency.setTargetAtTime(560 + wail * 190, now, 0.05);
       this.sirenOsc[1]!.frequency.setTargetAtTime(860 + wail * 220, now, 0.05);
+    }
+  }
+
+  private rmsOf(analyser: AnalyserNode | undefined): number {
+    if (!analyser) return 0;
+    try {
+      const data = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 1) sum += data[i]! * data[i]!;
+      return Math.round(Math.sqrt(sum / data.length) * 10000) / 10000;
+    } catch {
+      return 0;
     }
   }
 
@@ -870,6 +1002,14 @@ export class VollgasAudio {
       city: ctx && this.built && ctx.state === 'running' ? AUDIO_LEVEL.city : 0,
       siren: Math.round(this.sirenLevel * 1000) / 1000,
       backfires: this.backfireCount,
+      lastImpact: Math.round(this.lastImpact * 1000) / 1000,
+      rms: {
+        master: ctx && ctx.state === 'running' ? this.rmsOf(this.analysers.master) : 0,
+        engine: ctx && ctx.state === 'running' ? this.rmsOf(this.analysers.engine) : 0,
+        squeal: ctx && ctx.state === 'running' ? this.rmsOf(this.analysers.squeal) : 0,
+        wind: ctx && this.built && ctx.state === 'running' ? this.rmsOf(this.analysers.wind) : 0,
+        siren: ctx && ctx.state === 'running' ? this.rmsOf(this.analysers.siren) : 0,
+      },
     };
   }
 
