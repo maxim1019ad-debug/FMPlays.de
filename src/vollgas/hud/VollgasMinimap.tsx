@@ -36,11 +36,11 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = 'rgba(6, 9, 13, 0.62)';
+    ctx.fillStyle = 'rgba(26, 33, 29, 0.95)';
     ctx.beginPath();
-    ctx.roundRect(0, 0, SIZE, SIZE, 16);
+    ctx.roundRect(0, 0, SIZE, SIZE, 8);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = '#2f3b34';
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -48,14 +48,14 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     for (const district of DISTRICTS) {
       const [x0, z0] = toMap(district.minX, district.minZ);
       const [x1, z1] = toMap(district.maxX, district.maxZ);
-      ctx.fillStyle = district.id === 'hafen' ? 'rgba(47, 127, 158, 0.5)' : 'rgba(184, 116, 58, 0.5)';
+      ctx.fillStyle = '#2f3b34';
       ctx.beginPath();
       ctx.roundRect(x0, z0, x1 - x0, z1 - z0, 2);
       ctx.fill();
-      ctx.strokeStyle = district.id === 'hafen' ? 'rgba(125, 211, 252, 0.7)' : 'rgba(253, 186, 116, 0.7)';
+      ctx.strokeStyle = district.id === 'hafen' ? '#2f6b4b' : '#c6a15b';
       ctx.lineWidth = 0.7;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillStyle = '#f3efe4';
       ctx.font = '900 6px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -65,17 +65,17 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     {
       const [wx0, wz0] = toMap(HAFEN_WATER.minX, 78);
       const [wx1, wz1] = toMap(354, 180);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.fillStyle = '#101513';
       ctx.fillRect(wx0, wz0, wx1 - wx0, wz1 - wz0);
       const [sx, sz] = toMap(ALTSTADT_SQUARE.x, ALTSTADT_SQUARE.z);
-      ctx.fillStyle = 'rgba(255, 237, 213, 0.75)';
+      ctx.fillStyle = '#c6a15b';
       ctx.beginPath();
       ctx.arc(sx, sz, 2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Runde als geschlossene Linie.
-    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.strokeStyle = '#a8ada3';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     const pts = TRACK_PATH.points;
@@ -89,7 +89,7 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
 
     // Platz.
     const [px, pz] = toMap(PLAZA.x, PLAZA.z);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.fillStyle = '#2f3b34';
     ctx.beginPath();
     ctx.arc(px, pz, 3.4, 0, Math.PI * 2);
     ctx.fill();
@@ -98,7 +98,7 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     if (target) {
       const [tx, tz] = toMap(target.x, target.z);
       const [mx, my] = toMap(x, z);
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+      ctx.strokeStyle = '#c6a15b';
       ctx.lineWidth = 1.2;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -110,11 +110,11 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
 
     // Händler-Symbol (Gold, mit kleinem A für Autohaus).
     const [dx, dz] = toMap(DEALER.courtX, DEALER.courtZ);
-    ctx.fillStyle = dealerTarget ? '#fde047' : '#f59e0b';
+    ctx.fillStyle = '#c6a15b';
     ctx.beginPath();
     ctx.roundRect(dx - 5.5, dz - 5.5, 11, 11, 2.5);
     ctx.fill();
-    ctx.fillStyle = '#1a1206';
+    ctx.fillStyle = '#101513';
     ctx.font = '900 8px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -125,7 +125,7 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     ctx.save();
     ctx.translate(mx, my);
     ctx.rotate(-yaw);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#f3efe4';
     ctx.strokeStyle = 'rgba(0,0,0,0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -147,11 +147,11 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       title={dealerTarget ? 'Ziel Autohändler aufheben' : 'Ziel: Autohändler Kurvenwerk'}
       data-testid="vollgas-minimap"
       data-dealer-target={dealerTarget ? 'true' : 'false'}
-      className="pointer-events-auto relative block rounded-2xl border border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-colors hover:border-amber-300/50"
+      className="pointer-events-auto relative block rounded-lg border border-[#2f3b34] transition-colors hover:border-[#2f6b4b]"
     >
       <canvas ref={canvasRef} width={SIZE} height={SIZE} style={{ width: SIZE, height: SIZE }} className="block" />
       <span className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 translate-y-full rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.14em] ${
-        dealerTarget ? 'bg-amber-300 text-[#1a1206]' : 'bg-black/60 text-white/60'
+        dealerTarget ? 'bg-[#2f6b4b] text-[#f3efe4]' : 'bg-[#101513]/90 text-[#a8ada3]'
       }`}>
         Händler
       </span>

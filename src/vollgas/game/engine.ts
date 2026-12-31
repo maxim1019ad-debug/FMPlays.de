@@ -367,7 +367,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let raceDef: MissionDef | null = null;
   let raceDaily = false;
   let raceOutcome: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null = null;
-  const raceOpponents: Array<{ visual: VehicleVisual; model: VehicleId }> = [];
+  const raceOpponents: Array<{ visual: VehicleVisual; detail: VehicleVisual | null; model: VehicleId }> = [];
   const racePaints = [0xd9482f, 0x2f7fd9, 0xe8c33a];
   const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'rally'];
   let dealerVisual: DealerVisual | null = null;
@@ -593,21 +593,30 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const updateRaceVisuals = () => {
     for (let i = 0; i < raceOpponents.length; i += 1) {
       const entry = raceOpponents[i]!;
-      const racer = raceSession && !paused ? raceSession.racers[i] : raceSession ? raceSession.racers[i] : null;
-      if (!racer) {
-        entry.visual.root.visible = false;
-        entry.visual.setBrake(false);
-        continue;
+      const racer = raceSession ? raceSession.racers[i] : null;
+      const pose = (visual: VehicleVisual) => {
+        if (!racer) {
+          visual.root.visible = false;
+          visual.setBrake(false);
+          return;
+        }
+        visual.root.visible = true;
+        visual.root.position.set(racer.x, 0, racer.z);
+        visual.root.rotation.set(0, racer.yaw, 0);
+        visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
+        for (const wheel of visual.wheels) wheel.rotation.x += racer.speed * 0.008;
+        for (const pivot of visual.frontPivots) pivot.rotation.y = -racer.steer;
+        visual.setBrake(racer.brake > 0.35);
+        visual.setHeadlights(false);
+      };
+      pose(entry.visual);
+      // Detailmodell nur nah (unter 30 m) und nur wenn die Bildrate es hergibt; sonst LOD.
+      const useDetail = !!entry.detail && !!racer && Math.hypot(racer.x - state.x, racer.z - state.z) < 30 && fpsEma > 55;
+      entry.visual.root.visible = !!racer && !useDetail;
+      if (entry.detail) {
+        pose(entry.detail);
+        entry.detail.root.visible = useDetail;
       }
-      entry.visual.root.visible = true;
-      entry.visual.root.position.set(racer.x, 0, racer.z);
-      entry.visual.root.rotation.set(0, racer.yaw, 0);
-      entry.visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
-      for (const wheel of entry.visual.wheels) wheel.rotation.x += racer.speed * 0.008;
-      for (const pivot of entry.visual.frontPivots) pivot.rotation.y = -racer.steer;
-      entry.visual.setBrake(racer.brake > 0.35);
-      // Kein echtes Spotlicht für Gegner (spart Shader-Licht); nur das Modell.
-      entry.visual.setHeadlights(false);
     }
   };
 
@@ -1341,7 +1350,20 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         options.onProgress?.(0.62 + (0.28 * loaded) / VEHICLES.length);
       }
       if (disposed) return;
-      // Drei Gegner-Autos mit eigenem LOD-Modell (25.000-40.000 Dreiecke) und eigener Lackfarbe.
+      // Drei Gegner-Autos mit eigenem LOD-Modell und eigener Lackfarbe.
+      // Detailmodell wird nur unter 30 m und bei guter Bildrate gezeigt, sonst LOD.
+      const stripOpponent = (visual: VehicleVisual) => {
+        for (const light of visual.headlights) light.removeFromParent();
+        visual.setHeadlights(false);
+        visual.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+          }
+        });
+        visual.root.visible = false;
+      };
       for (let i = 0; i < raceModels.length; i += 1) {
         const modelId = raceModels[i]!;
         const baseSpec = getVehicle(modelId);
@@ -1356,21 +1378,17 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           if (!fallback) continue;
           lodScene = fallback.clone(true);
         }
-        const clone = lodScene.clone(true);
-        const visual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, clone);
-        // Gegner sparsam: keine eigenen Spotlichter und keine Schattenwerfer (Leistung am Handy).
-        for (const light of visual.headlights) light.removeFromParent();
-        visual.setHeadlights(false);
-        visual.root.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.castShadow = false;
-            mesh.receiveShadow = false;
-          }
-        });
-        visual.root.visible = false;
-        scene.add(visual.root);
-        raceOpponents.push({ visual, model: modelId });
+        const lodVisual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, lodScene.clone(true));
+        stripOpponent(lodVisual);
+        scene.add(lodVisual.root);
+        let detailVisual: VehicleVisual | null = null;
+        const detailSource = gltfScenes.get(modelId);
+        if (detailSource) {
+          detailVisual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, detailSource.clone(true));
+          stripOpponent(detailVisual);
+          scene.add(detailVisual.root);
+        }
+        raceOpponents.push({ visual: lodVisual, detail: detailVisual, model: modelId });
       }
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
@@ -1401,7 +1419,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       // Verkehr (Spur-Netz, Ampeln, Bots) und Fußgänger aufbauen.
       network = createTrafficNetwork();
       traffic = new TrafficSystem(network, { x: state.x, z: state.z });
-      trafficVisual = createTrafficVisuals(scene, network, traffic);
+      trafficVisual = await createTrafficVisuals(scene, network, traffic);
       peds = new PedestrianSystem(network);
       options.onProgress?.(0.94);
       pedVisual = await createPedestrianVisuals(scene, peds);
@@ -1462,7 +1480,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             hafenPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-hafen-quay').length : 0,
             altstadtPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-altstadt-markt').length : 0,
           },
-          race: raceSession ? { hud: raceSession.hud(), racers: raceSession.racers.map((r) => ({ x: Math.round(r.x * 10) / 10, z: Math.round(r.z * 10) / 10, yaw: Math.round(r.yaw * 100) / 100, speed: Math.round(r.speed * 10) / 10, s: Math.round(r.s * 10) / 10, lap: r.lap, lateral: Math.round(r.lateral * 100) / 100, finished: r.finished, finishTime: r.finishTime })) } : null,
+          race: raceSession ? { hud: raceSession.hud(), route: raceSession.route ? { id: raceSession.route.id, length: Math.round(raceSession.route.length * 10) / 10, points: raceSession.route.points, cornerSpeed: raceSession.route.cornerSpeed } : null, racers: raceSession.racers.map((r) => ({ x: Math.round(r.x * 10) / 10, z: Math.round(r.z * 10) / 10, yaw: Math.round(r.yaw * 100) / 100, speed: Math.round(r.speed * 10) / 10, s: Math.round(r.s * 10) / 10, lap: r.lap, lateral: Math.round(r.lateral * 100) / 100, finished: r.finished, finishTime: r.finishTime })) } : null,
           mission: {
             running: missionRun.status === 'running' ? missionRun.def?.id ?? null : null,
             status: missionRun.status,
@@ -1644,7 +1662,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trafficVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();
-      for (const entry of raceOpponents) entry.visual.root.removeFromParent();
+      for (const entry of raceOpponents) {
+        entry.visual.root.removeFromParent();
+        entry.detail?.root.removeFromParent();
+      }
       raceOpponents.length = 0;
       for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
       if (missionRoot) disposeObject(missionRoot);

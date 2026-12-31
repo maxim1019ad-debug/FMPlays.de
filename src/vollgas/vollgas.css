@@ -168,3 +168,18 @@
 }
 .vg-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
 .vg-scroll::-webkit-scrollbar-thumb { background: var(--vg-line); border-radius: 3px; }
+
+
+/* v1.6: Fahrbild-HUD nutzt dieselbe Palette wie Menue/Autohaus. */
+.vg-hud {
+  background: transparent !important;
+  font-family: 'Barlow', 'Barlow Condensed', system-ui, sans-serif;
+  color: #f3efe4;
+}
+.vg-hud .font-mono {
+  font-family: 'Barlow Condensed', 'Barlow', ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+.vg-hud .font-display {
+  font-family: 'Barlow Condensed', 'Barlow', sans-serif;
+}

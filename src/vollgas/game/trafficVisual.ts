@@ -14,6 +14,8 @@ import {
   type TrafficSystem,
 } from '../sim/traffic.ts';
 import { Builder, yawQuat, type V3 } from './worldKit.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /**
  * Günstige Darstellung für Verkehr und Ampeln:
@@ -31,96 +33,6 @@ export interface TrafficVisuals {
   dispose(): void;
 }
 
-function boxFaces(b: Builder, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: V3): void {
-  const uv: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  const q = (a: V3, c: V3, d: V3, e: V3) => b.quad(a, c, d, e, uv, color);
-  // vorn (+z)
-  q([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
-  // hinten (-z)
-  q([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]);
-  // rechts (+x)
-  q([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]);
-  // links (-x)
-  q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
-  // oben
-  q([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]);
-  // unten
-  q([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
-}
-
-/** Sehr einfaches Auto aus wenigen Quadern (ca. 80 Dreiecke). Lokal: +z ist vorn. */
-function buildBotCarGeometry(variant: BotVariant): THREE.BufferGeometry {
-  const b = new Builder();
-  const paint: V3 = [1, 1, 1];
-  const glass: V3 = [0.03, 0.038, 0.05];
-  const rubber: V3 = [0.018, 0.018, 0.022];
-  const headlight: V3 = [0.46, 0.42, 0.34];
-  const taillight: V3 = [0.4, 0.028, 0.024];
-  const uv: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  const quad = (a: V3, c: V3, d: V3, e: V3, color: V3) => b.quad(a, c, d, e, uv, color);
-
-  if (variant === 1) {
-    // Van: länger und höher, kantig.
-    const hw = 0.97;
-    const hl = 2.5;
-    const y0 = 0.34;
-    const y1 = 2.02;
-    boxFaces(b, -hw, hw, y0, y1, -hl, hl, paint);
-    // Windschutzscheibe (schräg) und Seitenfenster vorn
-    quad([-hw + 0.1, 1.28, hl + 0.005], [hw - 0.1, 1.28, hl + 0.005], [hw - 0.16, 1.9, hl - 0.22], [-hw + 0.16, 1.9, hl - 0.22], glass);
-    for (const s of [-1, 1]) {
-      quad([s * (hw + 0.006), 1.2, 2.25], [s * (hw + 0.006), 1.2, 0.9], [s * (hw + 0.006), 1.86, 0.9], [s * (hw + 0.006), 1.86, 2.25], glass);
-      quad([s * (hw + 0.006), 1.3, 0.7], [s * (hw + 0.006), 1.3, -0.9], [s * (hw + 0.006), 1.8, -0.9], [s * (hw + 0.006), 1.8, 0.7], glass);
-    }
-    // Heckfenster
-    quad([hw - 0.2, 1.3, -hl - 0.006], [-hw + 0.2, 1.3, -hl - 0.006], [-hw + 0.2, 1.85, -hl - 0.006], [hw - 0.2, 1.85, -hl - 0.006], glass);
-    // Räder
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1.52, 1.6]) {
-        boxFaces(b, sx * (hw - 0.2), sx * (hw + 0.03), 0.14, 0.76, sz - 0.38, sz + 0.38, rubber);
-      }
-    }
-    // Lichter
-    for (const s of [-1, 1]) {
-      quad([s * 0.48, 0.78, hl + 0.005], [s * 0.82, 0.78, hl + 0.005], [s * 0.82, 0.94, hl + 0.005], [s * 0.48, 0.94, hl + 0.005], headlight);
-      quad([s * 0.82, 0.72, -hl - 0.005], [s * 0.48, 0.72, -hl - 0.005], [s * 0.48, 0.96, -hl - 0.005], [s * 0.82, 0.96, -hl - 0.005], taillight);
-    }
-  } else {
-    // Limousine / Kompakter: Karosserie + schräge Kabine.
-    const hw = 0.9;
-    const hl = 2.15;
-    const y0 = 0.28;
-    const y1 = 0.94;
-    boxFaces(b, -hw, hw, y0, y1, -hl, hl, paint);
-    // Kabine (Trapez)
-    const cw0 = hw - 0.1;
-    const cw1 = hw - 0.2;
-    const cy0 = y1;
-    const cy1 = y1 + 0.5;
-    const zb = 0.92;
-    const zt = 0.3;
-    const zrb = -1.35;
-    const zrt = -0.95;
-    quad([-cw1, cy1, zt], [cw1, cy1, zt], [cw1, cy1, zrt], [-cw1, cy1, zrt], paint);
-    quad([-cw0, cy0, zb], [cw0, cy0, zb], [cw1, cy1, zt], [-cw1, cy1, zt], glass); // Frontscheibe
-    quad([cw0, cy0, zrb], [-cw0, cy0, zrb], [-cw1, cy1, zrt], [cw1, cy1, zrt], glass); // Heckscheibe
-    quad([cw0, cy0, zrb], [cw0, cy0, zb], [cw1, cy1, zt], [cw1, cy1, zrt], glass); // rechts
-    quad([-cw0, cy0, zb], [-cw0, cy0, zrb], [-cw1, cy1, zrt], [-cw1, cy1, zt], glass); // links
-    // Räder
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1.32, 1.34]) {
-        boxFaces(b, sx * (hw - 0.2), sx * (hw + 0.03), 0.12, 0.64, sz - 0.34, sz + 0.34, rubber);
-      }
-    }
-    // Lichter
-    for (const s of [-1, 1]) {
-      quad([s * 0.42, 0.66, hl + 0.005], [s * 0.76, 0.66, hl + 0.005], [s * 0.76, 0.8, hl + 0.005], [s * 0.42, 0.8, hl + 0.005], headlight);
-      quad([s * 0.76, 0.62, -hl - 0.005], [s * 0.42, 0.62, -hl - 0.005], [s * 0.42, 0.8, -hl - 0.005], [s * 0.76, 0.8, -hl - 0.005], taillight);
-    }
-  }
-  return b.build();
-}
-
 interface SignalHead {
   junction: number;
   group: SignalGroup;
@@ -135,42 +47,133 @@ const LAMP_ON_RED: V3 = [1.0, 0.12, 0.06];
 const LAMP_ON_YELLOW: V3 = [1.0, 0.72, 0.08];
 const LAMP_ON_GREEN: V3 = [0.16, 1.0, 0.42];
 
-export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork, traffic: TrafficSystem): TrafficVisuals {
+export async function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork, traffic: TrafficSystem): Promise<TrafficVisuals> {
   const group = new THREE.Group();
   group.name = 'traffic';
   scene.add(group);
   const disposables: Array<{ dispose(): void }> = [];
 
-  // ---------- Bot-Autos (instanziert) ----------
-  const carMaterial = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.62,
-    metalness: 0.18,
-    envMapIntensity: 0.35,
-  });
-  disposables.push(carMaterial);
-  const carMeshes: Array<{ mesh: THREE.InstancedMesh; bots: number[] }> = [];
-  for (const variant of [0, 1] as BotVariant[]) {
-    const geo = buildBotCarGeometry(variant);
-    disposables.push(geo);
-    const botIndices = traffic.bots.filter((b) => b.variant === variant).map((b) => b.id);
-    const mesh = new THREE.InstancedMesh(geo, carMaterial, Math.max(1, botIndices.length));
-    mesh.name = `bot-cars-${variant}`;
-    mesh.count = botIndices.length;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = true;
-    mesh.receiveShadow = false;
-    mesh.frustumCulled = false;
-    const c = new THREE.Color();
-    botIndices.forEach((botId, i) => {
-      // Etwas dunkler als der reine Farbwert, damit weißer Lack in der Abendsonne nicht ausblüht.
-      c.setHex(traffic.bots[botId]!.color).multiplyScalar(0.68);
-      mesh.setColorAt(i, c);
-    });
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    group.add(mesh);
-    carMeshes.push({ mesh, bots: botIndices });
+  // ---------- Bot-Autos: echte LOD-Modelle (ca. 11.000-15.000 Dreiecke), zu 5 Materialgruppen verschmolzen ----------
+  // Jedes Modell wird beim Laden in Kategorien (Lack, Glas, Licht, Metall, Dunkel) getrennt.
+  // Dadurch braucht ein Auto nur 5 Draw-Calls statt 50+ Materialgruppen. Gezeichnet werden nur die
+  // naechsten Fahrzeuge (am Handy weniger), der Rest bleibt unsichtbar.
+  const TRAFFIC_MODELS = ['hot-hatchback', 'retro-city-car', 'luxury-suv'] as const;
+  const MUTED_PAINT = [0x8a8d88, 0xd8d6cf, 0x1c1f1e, 0x24384a, 0x2c3f33, 0x6e7072];
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  interface TrafficGeo {
+    buckets: Array<{ category: number; geo: THREE.BufferGeometry }>;
+    tris: number;
   }
+  const loadTrafficModel = async (url: string): Promise<TrafficGeo> => {
+    const gltf = await loader.loadAsync(url);
+    gltf.scene.updateMatrixWorld(true);
+    const acc = new Map<number, { p: number[]; n: number[] }>();
+    const v = new THREE.Vector3();
+    const nv = new THREE.Vector3();
+    const nm = new THREE.Matrix3();
+    let tris = 0;
+    gltf.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const geo = mesh.geometry as THREE.BufferGeometry;
+      const pos = geo.getAttribute('position');
+      const nor = geo.getAttribute('normal');
+      const col = geo.getAttribute('color');
+      if (!pos || !nor) return;
+      const idx = geo.index;
+      const count = idx ? idx.count : pos.count;
+      nm.getNormalMatrix(mesh.matrixWorld);
+      let bucket = acc.get(4);
+      for (let i = 0; i < count; i += 3) {
+        const order = [0, 1, 2].map((k) => (idx ? idx.getX(i + k) : i + k));
+        // Kategorie aus der gespeicherten COLOR_0-Kennung ableiten.
+        let cat = 4;
+        if (col) {
+          const vi = order[0]!;
+          const r = col.getX(vi);
+          const g = col.getY(vi);
+          const b = col.getZ(vi);
+          if (r > 0.9 && g > 0.9 && b > 0.9) cat = 0;
+          else if (r > 0.7 && g > 0.7) cat = 2;
+          else if (r > 0.35 && r < 0.6) cat = 3;
+          else if (r < 0.04) cat = 1;
+          else cat = 4;
+        }
+        bucket = acc.get(cat);
+        if (!bucket) {
+          bucket = { p: [], n: [] };
+          acc.set(cat, bucket);
+        }
+        for (const vi of order) {
+          v.fromBufferAttribute(pos, vi).applyMatrix4(mesh.matrixWorld);
+          nv.fromBufferAttribute(nor, vi).applyMatrix3(nm).normalize();
+          bucket.p.push(v.x, v.y, v.z);
+          bucket.n.push(nv.x, nv.y, nv.z);
+        }
+        tris += 1;
+      }
+    });
+    const buckets: TrafficGeo['buckets'] = [];
+    for (const [category, data] of acc) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(data.p, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3));
+      buckets.push({ category, geo });
+    }
+    // Szene und Quellgeometrien freigeben (wir behalten nur die verschmolzenen Gruppen).
+    gltf.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry.dispose();
+    });
+    return { buckets, tris };
+  };
+  const trafficModels = await Promise.all(
+    TRAFFIC_MODELS.map((name) => loadTrafficModel(`/vollgas/models/${name}-traffic.glb`)),
+  );
+  for (const m of trafficModels) for (const b of m.buckets) disposables.push(b.geo);
+  const sharedTrafficMats: Record<number, THREE.MeshStandardMaterial> = {
+    1: new THREE.MeshStandardMaterial({ color: 0x0e1418, roughness: 0.18, metalness: 0.55, envMapIntensity: 0.6 }),
+    2: new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.35, metalness: 0.05, envMapIntensity: 0.4 }),
+    3: new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.4, metalness: 0.65, envMapIntensity: 0.5 }),
+    4: new THREE.MeshStandardMaterial({ color: 0x1a1f1d, roughness: 0.85, metalness: 0.05, envMapIntensity: 0.2 }),
+  };
+  for (const m of Object.values(sharedTrafficMats)) disposables.push(m);
+  const coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const maxVisibleTraffic = coarsePointer ? 6 : 9;
+  const botsRoot = new THREE.Group();
+  botsRoot.name = 'bot-cars';
+  group.add(botsRoot);
+  interface BotVisual {
+    root: THREE.Group;
+    paint: THREE.MeshStandardMaterial;
+  }
+  const botVisuals: BotVisual[] = traffic.bots.map((bot) => {
+    // Variante 1 (gross) faehrt als SUV, die uebrigen wechseln zwischen Kompaktwagen und Kleinwagen.
+    const modelIdx = bot.variant === 1 ? 2 : bot.id % 2 === 0 ? 0 : 1;
+    const model = trafficModels[modelIdx]!;
+    const root = new THREE.Group();
+    root.name = `bot-${bot.id}`;
+    const paint = new THREE.MeshStandardMaterial({
+      color: MUTED_PAINT[bot.id % MUTED_PAINT.length]!,
+      roughness: 0.52,
+      metalness: 0.28,
+      envMapIntensity: 0.45,
+    });
+    disposables.push(paint);
+    for (const bucket of model.buckets) {
+      const mesh = new THREE.Mesh(bucket.geo, bucket.category === 0 ? paint : sharedTrafficMats[bucket.category]!);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+      root.add(mesh);
+    }
+    root.visible = false;
+    botsRoot.add(root);
+    return { root, paint };
+  });
+  const tmpDist: Array<{ id: number; d: number }> = [];
+  const visibleBots = new Set<number>();
 
   // ---------- Auto-Lichter bei Nacht/Regen: je Bot zwei helle Front- und zwei rote Rücklichter ----------
   const botLightGeo = new THREE.PlaneGeometry(0.26, 0.13);
@@ -323,24 +326,31 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
   let lastSignalKey = '';
 
   const update = (time: number, playerX: number, playerZ: number): void => {
-    // Autos
-    for (const { mesh, bots } of carMeshes) {
-      for (let i = 0; i < bots.length; i += 1) {
-        const bot = traffic.bots[bots[i]!]!;
-        const far = Math.hypot(bot.x - playerX, bot.z - playerZ) > 320;
-        tmpP.set(bot.x, 0.015, bot.z);
-        tmpQ.setFromAxisAngle(up, bot.yaw);
-        tmpS.copy(far ? zeroS : oneS);
-        tmpM.compose(tmpP, tmpQ, tmpS);
-        mesh.setMatrixAt(i, tmpM);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
+    // Autos: nur die naechsten Fahrzeuge zeigen (LOD-Modelle, begrenzte Anzahl).
+    tmpDist.length = 0;
+    for (const bot of traffic.bots) {
+      tmpDist.push({ id: bot.id, d: Math.hypot(bot.x - playerX, bot.z - playerZ) });
+    }
+    tmpDist.sort((a, b) => a.d - b.d);
+    visibleBots.clear();
+    for (let i = 0; i < tmpDist.length && i < maxVisibleTraffic; i += 1) {
+      const entry = tmpDist[i]!;
+      if (entry.d > 170) break;
+      visibleBots.add(entry.id);
+    }
+    for (const bot of traffic.bots) {
+      const vis = botVisuals[bot.id]!;
+      const show = visibleBots.has(bot.id);
+      vis.root.visible = show;
+      if (!show) continue;
+      vis.root.position.set(bot.x, 0.015, bot.z);
+      vis.root.rotation.y = bot.yaw;
     }
 
     // Auto-Lichter: an der Front warmweiß, hinten rot; nur nachts/bei Regen.
     for (let b = 0; b < traffic.bots.length; b += 1) {
       const bot = traffic.bots[b]!;
-      const far = Math.hypot(bot.x - playerX, bot.z - playerZ) > 260;
+      const far = !visibleBots.has(bot.id);
       const sin = Math.sin(bot.yaw);
       const cos = Math.cos(bot.yaw);
       for (let k = 0; k < 4; k += 1) {
@@ -368,7 +378,7 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
     for (let b = 0; b < traffic.bots.length; b += 1) {
       const bot = traffic.bots[b]!;
       const on = bot.blinker !== 0 && Math.floor(time * 2.7 + bot.id * 0.31) % 2 === 0;
-      const far = Math.hypot(bot.x - playerX, bot.z - playerZ) > 320;
+      const far = !visibleBots.has(bot.id);
       const sin = Math.sin(bot.yaw);
       const cos = Math.cos(bot.yaw);
       for (let k = 0; k < 2; k += 1) {
@@ -429,7 +439,7 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
       lampMesh.dispose();
       blinkerMesh.dispose();
       botLightMesh.dispose();
-      for (const { mesh } of carMeshes) mesh.dispose();
+      for (const v of botVisuals) v.root.removeFromParent();
     },
   };
 }

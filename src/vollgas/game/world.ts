@@ -690,12 +690,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   sun.castShadow = true;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   const shadowCam = sun.shadow.camera;
-  shadowCam.left = -44;
-  shadowCam.right = 44;
-  shadowCam.top = 44;
-  shadowCam.bottom = -44;
+  // Kleinere Schattenreichweite (v1.6): weniger Schattenzeichner, spuerbar weniger Dreiecke pro Bild.
+  shadowCam.left = -28;
+  shadowCam.right = 28;
+  shadowCam.top = 28;
+  shadowCam.bottom = -28;
   shadowCam.near = 36;
-  shadowCam.far = 250;
+  shadowCam.far = 175;
   shadowCam.updateProjectionMatrix();
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.045;

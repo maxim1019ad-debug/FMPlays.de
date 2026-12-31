@@ -1,6 +1,6 @@
 # Credits – FMPlays
 
-## Vollgas v1.5 – Fahrzeugmodelle
+## Vollgas v1.6 – Fahrzeugmodelle
 
 Alle Modelle wurden für das Spiel bearbeitet („edited“): Texturen auf höchstens 1024 Pixel
 verkleinert und als WebP gespeichert, Geometrie mit Meshopt komprimiert; für Gegner und
@@ -30,3 +30,7 @@ Quelle: https://vinish.dev/free-3d-models/ · Lizenz: CC BY 4.0
 - Ton: `public/vollgas/audio/credits.md`.
 - Schriften Barlow und Barlow Condensed: SIL Open Font License 1.1, über Google Fonts geladen.
 - Drei.js: MIT-Lizenz.
+
+## Verkehrsmodelle (v1.6)
+
+Die Verkehrsautos sind vereinfachte Fassungen derselben Modelle (Kompaktwagen, Kleinwagen, SUV), auf ca. 11.000–15.000 Dreiecke reduziert und ohne Texturen als Farbgruppen exportiert (`*-traffic.glb`).
