@@ -26,6 +26,7 @@ import {
   type TestDrive,
 } from '../sim/garage.ts';
 import { buildDealer, type DealerVisual } from './dealer.ts';
+import { emptyTuning, tuningFor, tunedSpecFor, type TuningStore } from '../sim/tuning.ts';
 import {
   STUNT_RAMP,
   MissionRun,
@@ -143,6 +144,8 @@ export interface VollgasEngineOptions {
   mood: MoodId;
   /** Dynamische Tageszeit beim Start (Tag -> Abend -> Nacht in ca. 6 min). */
   dynamic?: boolean;
+  /** Tuning-Stände aller Autos (Werkstatt). */
+  tuning?: TuningStore;
   cameraMode?: CameraMode;
   onSnapshot?: (snapshot: VollgasSnapshot) => void;
   onProgress?: (fraction: number) => void;
@@ -163,6 +166,8 @@ export interface VollgasEngine {
   setMood(mood: MoodId): void;
   /** Schaltet die dynamische Tageszeit an oder aus. */
   setDynamic(on: boolean): void;
+  /** Übernimmt neue Tuning-Stände und Lackfarben (Werkstatt). */
+  setTuning(store: TuningStore): void;
   setCameraMode(mode: CameraMode): void;
   cycleCamera(): CameraMode;
   resetVehicle(): void;
@@ -261,6 +266,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setVehicle: noop,
       setMood: noop,
       setDynamic: noop,
+      setTuning: noop,
       setCameraMode: noop,
       cycleCamera: () => 'chase',
       resetVehicle: noop,
@@ -308,7 +314,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let vehicleId: VehicleId = options.vehicleId;
   let mood: MoodId = options.mood;
   let cameraMode: CameraMode = options.cameraMode ?? 'chase';
-  let spec: VehicleSpec = getVehicle(vehicleId);
+  let tuningStore: TuningStore = options.tuning ? { ...options.tuning } : emptyTuning();
+  const specFor = (id: VehicleId): VehicleSpec => tunedSpecFor(tuningStore, id);
+  let spec: VehicleSpec = specFor(vehicleId);
   let assets: VollgasAssets | null = null;
   let world: VollgasWorld | null = null;
   let particles: ParticleSystem | null = null;
@@ -492,7 +500,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       old.setBrake(false);
     }
     vehicleId = id;
-    spec = getVehicle(id);
+    spec = specFor(id);
     if (cameraMode === 'cockpit' && spec.kind !== 'motorcycle') {
       // Autos haben keinen Innenraum: zurück auf die Verfolgerkamera.
       cameraMode = 'chase';
@@ -511,6 +519,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     nextVisual.tilt.rotation.set(0, 0, 0);
     scene.add(nextVisual.root);
     nextVisual.tilt.add(camMount, camLook);
+    nextVisual.setPaint(tuningFor(tuningStore, id).paint);
     nextVisual.setHeadlights(headlightsOn(mood));
     updateCameraMount();
     snapCamera = true;
@@ -1162,7 +1171,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       rainSys = createRain(scene, 1150);
       rainSys.setCount(rainDropCount(mood, coarse));
 
-      spec = getVehicle(vehicleId);
+      spec = specFor(vehicleId);
       resetVehicleState(state, startPose(), spec);
       // ?spawn=x,z,yaw setzt den Startpunkt (nur zur Kontrolle im Entwicklungsmodus).
       const spawnParam = params.get('spawn');
@@ -1259,6 +1268,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
 
       const activeVisual = visuals.get(vehicleId)!;
+      activeVisual.setPaint(tuningFor(tuningStore, vehicleId).paint);
       scene.add(activeVisual.root);
       activeVisual.tilt.add(camMount, camLook);
       updateCameraMount();
@@ -1306,6 +1316,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     setDynamic: (on: boolean) => {
       setDynamicInternal(on);
+    },
+    setTuning: (store: TuningStore) => {
+      tuningStore = { ...store };
+      spec = specFor(vehicleId);
+      visuals.get(vehicleId)?.setPaint(tuningFor(tuningStore, vehicleId).paint);
+      updateCameraMount();
+      pushSnapshot();
     },
     setCameraMode: (mode: CameraMode) => {
       cameraMode = mode;

@@ -22,7 +22,7 @@ describe('Fahrzeugauswahl', () => {
     expect(VEHICLES.length).toBeGreaterThanOrEqual(2);
     expect(VEHICLES.some((v) => v.kind === 'car')).toBe(true);
     expect(VEHICLES.some((v) => v.kind === 'motorcycle')).toBe(true);
-    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil']);
+    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil', 'keks', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz']);
     expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(VEHICLES.length);
     expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(VEHICLES.length);
   });
@@ -56,8 +56,8 @@ describe('Fahrzeugauswahl', () => {
   it('wechselt zyklisch vorwärts und rückwärts', () => {
     expect(cycleVehicle('rally', 1)).toBe('floh');
     expect(cycleVehicle('floh', 1)).toBe('motorcycle');
-    expect(cycleVehicle('pfeil', 1)).toBe('rally');
-    expect(cycleVehicle('rally', -1)).toBe('pfeil');
+    expect(cycleVehicle('pfeil', 1)).toBe('keks');
+    expect(cycleVehicle('rally', -1)).toBe('blitz');
     expect(cycleVehicle('coupe90', -1)).toBe('motorcycle');
   });
 

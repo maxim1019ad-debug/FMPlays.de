@@ -56,8 +56,8 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
     id: 'vollgas',
     name: 'Vollgas',
     tagline:
-      'Fahr Auto oder Motorrad durch eine lebendige Stadt: Tag, Abend, Nacht und Regen mit dynamischer Tageszeit, echten Scheinwerfern, leuchtenden Laternen und Fenstern, nasser Fahrbahn, Pfützen, Blitzen und Donner. Dazu Autohändler mit Probefahrten und Garage (6 Fahrzeuge), Aufträge, Geld und Bestzeiten. Am PC und am Handy.',
-    version: 'v0.8',
+      'Fahr Auto oder Motorrad durch eine lebendige Stadt mit Tag, Abend, Nacht und Regen. Jetzt mit Werkstatt: Motor, Reifen, Getriebe, Bremsen und Lack in Stufen tunen. 12 Fahrzeuge vom Kleinwagen bis zum Hypercar (12.000 bis 60.000 €), Autohändler, Probefahrten, Garage, Aufträge und Bestzeiten. Am PC und am Handy.',
+    version: 'v0.9',
     playPath: '/vollgas',
     genre: 'Fahrspiel · 3D',
     art: 'game',

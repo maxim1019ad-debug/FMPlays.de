@@ -2,7 +2,7 @@
  * Vollgas v0.7: Garage und Autohändler (reine Logik, ohne Three.js).
  * Kauf, Geldabzug, Garage-Persistenz und Probefahrt sind hier testbar.
  */
-import { getVehicle, parseVehicleId, type VehicleId } from './vehicles.ts';
+import { VEHICLES, getVehicle, parseVehicleId, type VehicleId } from './vehicles.ts';
 
 export const GARAGE_STORAGE_KEY = 'fmplays_vollgas_garage_v1';
 export const STARTER_VEHICLE: VehicleId = 'rally';
@@ -119,5 +119,5 @@ export function stepTestDrive(test: TestDrive, dt: number, atDealer: boolean): T
 
 /** Fahrzeuge, die im Händler zum Verkauf stehen (alle 6, auch das Startfahrzeug zur Übersicht). */
 export function dealerStock(): VehicleId[] {
-  return ['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil'];
+  return VEHICLES.map((v) => v.id);
 }

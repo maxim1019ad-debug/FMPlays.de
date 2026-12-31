@@ -1,4 +1,4 @@
-import { Bike, Car, Check, Clock, KeyRound, ShoppingCart, Store, Timer, X } from 'lucide-react';
+import { Bike, Car, Check, Clock, KeyRound, ShoppingCart, Store, Timer, Wrench, X } from 'lucide-react';
 import { formatMoney } from '../sim/missions.ts';
 import { TEST_DRIVE_SECONDS, dealerStock, ownsVehicle, type Garage } from '../sim/garage.ts';
 import { formatTopSpeed, getVehicle, type VehicleId } from '../sim/vehicles.ts';
@@ -13,6 +13,7 @@ interface VollgasDealerProps {
   onTestDrive: (id: VehicleId) => void;
   onEndTestDrive: () => void;
   onDrive: (id: VehicleId) => void;
+  onOpenWorkshop: () => void;
 }
 
 const CLASS_STYLE: Record<string, string> = {
@@ -20,10 +21,13 @@ const CLASS_STYLE: Record<string, string> = {
   Sportwagen: 'border-amber-300/50 bg-amber-400/15 text-amber-200',
   Muscle: 'border-rose-300/50 bg-rose-400/15 text-rose-200',
   Motorrad: 'border-sky-300/50 bg-sky-400/15 text-sky-200',
+  Pickup: 'border-lime-300/50 bg-lime-400/15 text-lime-200',
+  SUV: 'border-teal-300/50 bg-teal-400/15 text-teal-200',
+  Hypercar: 'border-fuchsia-300/50 bg-fuchsia-400/15 text-fuchsia-200',
 };
 
 /** Kauf-Menü am Autohändler „Kurvenwerk“: kaufen, Probefahrt, wechseln. */
-export function VollgasDealer({ money, garage, testDrive, notice, onClose, onBuy, onTestDrive, onEndTestDrive, onDrive }: VollgasDealerProps) {
+export function VollgasDealer({ money, garage, testDrive, notice, onClose, onBuy, onTestDrive, onEndTestDrive, onDrive, onOpenWorkshop }: VollgasDealerProps) {
   const stock = dealerStock();
   const testing = testDrive?.vehicleId ?? null;
 
@@ -51,15 +55,25 @@ export function VollgasDealer({ money, garage, testDrive, notice, onClose, onBuy
               Autos für jede Kurve
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Autohaus schließen"
-            data-testid="vollgas-dealer-close"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenWorkshop}
+              data-testid="vollgas-dealer-workshop"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-300/45 bg-amber-300/10 px-3 text-xs font-extrabold text-amber-100 hover:bg-amber-300/20"
+            >
+              <Wrench className="h-4 w-4" /> Werkstatt
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Autohaus schließen"
+              data-testid="vollgas-dealer-close"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -211,6 +225,7 @@ export function VollgasDealer({ money, garage, testDrive, notice, onClose, onBuy
         <p className="mt-3 text-[11px] leading-snug text-white/50">
           Geld kommt aus Aufträgen in der freien Fahrt. Eine Probefahrt ist kostenlos, dauert höchstens {TEST_DRIVE_SECONDS} Sekunden
           und endet auch, sobald du auf den Hof zurückfährst. Gekaufte Autos wählst du jederzeit über „Garage“ im Menü.
+          In der Werkstatt tunst du das aktive Auto in Stufen und wählst einen neuen Lack.
         </p>
       </section>
     </div>

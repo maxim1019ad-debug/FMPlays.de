@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.8) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.9) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -149,6 +149,13 @@ Keine neuen Dateien. Nacht und Regen nutzen die vorhandenen Abend-HDRIs nur als 
 der Himmel ist ein dunkles Farbfeld mit selbst erzeugten Sternen (Punktefeld). Regen ist ein
 `LineSegments`-System, Regenrauschen und Donner sind WebAudio-Rauschen, Fenster, Laternen,
 Ampeln und Scheinwerfer nutzen vorhandene Materialien und Lichter. Siehe `docs/vollgas-wetter.md`.
+
+## 3h. Werkstatt und neue Autos (v0.9)
+
+Keine neuen Dateien. Die sechs neuen Fahrzeuge nutzen die vorhandenen GLB-Modelle
+(`rally.glb`, `coupe90.glb`, `motorcycle.glb`) mit eigener Skalierung, Lackfarbe und zusätzlichen
+Karosserieteilen aus Three.js-Grundkörpern (Pritsche, Dachkorb, Lufthutze, Heckflügel,
+Frontverkleidung). Die Werkstatt ist reine Logik und HUD. Siehe `docs/vollgas-werkstatt.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

@@ -1,5 +1,7 @@
-import { Bike, Camera, Car, ClipboardList, CloudRain, Menu, Moon, Star, Store, Volume2, VolumeX, X } from 'lucide-react';
+import { useMemo } from 'react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Menu, Moon, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
+import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
@@ -28,7 +30,10 @@ interface VollgasHudProps {
   onAbortMission: () => void;
   /** Fahrzeuge im Besitz (Garage-Panel zeigt nur diese). */
   owned: VehicleId[];
+  /** Tuning-Stände aller Autos für die Anzeige in der Garage. */
+  tuning: TuningStore;
   onOpenDealer: () => void;
+  onOpenWorkshop: () => void;
   onToggleDealerTarget: () => void;
   onEndTestDrive: () => void;
 }
@@ -192,10 +197,29 @@ export function VollgasHud({
   onOpenMissions,
   onAbortMission,
   owned,
+  tuning,
   onOpenDealer,
+  onOpenWorkshop,
   onToggleDealerTarget,
   onEndTestDrive,
 }: VollgasHudProps) {
+  const ownedStats = useMemo(
+    () =>
+      owned.map((id) => {
+        const stats = statsFor(tuning, id);
+        const car = tuningFor(tuning, id);
+        return {
+          id,
+          vehicle: stats.base,
+          car,
+          tuned: stats.tuned,
+          zero: stats.zeroTuned,
+          zeroBase: stats.zeroBase,
+          tunedAny: car.engine + car.tires + car.gearbox + car.brakes > 0,
+        };
+      }),
+    [owned, tuning],
+  );
   const moodLabel = `${weatherMoodLabel(snapshot.mood)}${snapshot.dynamic ? ' · Dynamisch' : ''}`;
   const showStats = statsVisible();
   const rpm = Math.round(snapshot.rpmNorm * 100);
@@ -533,9 +557,10 @@ export function VollgasHud({
           </div>
 
           <div className="space-y-1.5">
-            {owned.map((id) => getVehicle(id)).map((vehicle) => {
+            {ownedStats.map(({ vehicle, tuned, zero, zeroBase, tunedAny, car }) => {
               const selected = vehicle.id === snapshot.vehicleId;
               const Icon = vehicle.kind === 'car' ? Car : Bike;
+              const paint = car.paint;
               return (
                 <button
                   key={vehicle.id}
@@ -551,10 +576,24 @@ export function VollgasHud({
                     <Icon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-extrabold">{vehicle.name}</span>
-                    <span className="block truncate text-[11px] text-white/55">
-                      {vehicle.kind === 'car' ? 'Auto' : 'Motorrad'} · {formatTopSpeed(vehicle)}
+                    <span className="block truncate text-sm font-extrabold">
+                      {vehicle.name}
+                      {paint !== null && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-1.5 inline-block h-2.5 w-2.5 rounded-full border border-white/30 align-middle"
+                          style={{ backgroundColor: `#${paint.toString(16).padStart(6, '0')}` }}
+                        />
+                      )}
                     </span>
+                    <span data-testid={`vollgas-garage-stats-${vehicle.id}`} className="block truncate text-[11px] text-white/60">
+                      {tuned.ps} PS · {zero.toFixed(1).replace('.', ',')} s · {formatTopSpeed(tuned)}
+                    </span>
+                    {tunedAny && (
+                      <span className="block truncate text-[10px] text-amber-200/70">
+                        Serie: {vehicle.ps} PS · {zeroBase.toFixed(1).replace('.', ',')} s · {formatTopSpeed(vehicle)}
+                      </span>
+                    )}
                   </span>
                   {selected && <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-200">Aktiv</span>}
                 </button>
@@ -562,6 +601,17 @@ export function VollgasHud({
             })}
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              onCloseGarage();
+              onOpenWorkshop();
+            }}
+            data-testid="vollgas-garage-workshop-btn"
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/45 bg-amber-300/10 px-3 py-2 text-[11px] font-extrabold text-amber-100 hover:bg-amber-300/20"
+          >
+            <Wrench className="h-3.5 w-3.5" /> Werkstatt: {ownedStats.find((o) => o.id === snapshot.vehicleId)?.vehicle.name ?? ''} tunen
+          </button>
           <button
             type="button"
             onClick={() => {
