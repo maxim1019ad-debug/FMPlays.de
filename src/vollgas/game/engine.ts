@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { KERB_HEIGHT, VOLLGAS_VERSION } from '../shared/constants.ts';
 import type { DriveInput } from '../controls/input.ts';
 import {
@@ -368,7 +369,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let raceOutcome: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null = null;
   const raceOpponents: Array<{ visual: VehicleVisual; model: VehicleId }> = [];
   const racePaints = [0xd9482f, 0x2f7fd9, 0xe8c33a];
-  const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'sturm'];
+  const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'rally'];
   let dealerVisual: DealerVisual | null = null;
   let dealerTarget = false;
   let testDrive: TestDrive | null = null;
@@ -1326,6 +1327,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (disposed) return;
 
       const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
       let loaded = 0;
       const gltfScenes = new Map<VehicleId, THREE.Group>();
       for (const vehicle of VEHICLES) {
@@ -1339,13 +1341,22 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         options.onProgress?.(0.62 + (0.28 * loaded) / VEHICLES.length);
       }
       if (disposed) return;
-      // Drei Gegner-Autos aus vorhandenen Modellen mit eigener Lackfarbe.
+      // Drei Gegner-Autos mit eigenem LOD-Modell (25.000-40.000 Dreiecke) und eigener Lackfarbe.
       for (let i = 0; i < raceModels.length; i += 1) {
         const modelId = raceModels[i]!;
-        const baseScene = gltfScenes.get(modelId);
-        if (!baseScene) continue;
         const baseSpec = getVehicle(modelId);
-        const clone = baseScene.clone(true);
+        let lodScene: THREE.Group;
+        try {
+          const gltf = await loader.loadAsync(vehicleModelUrl(baseSpec, true));
+          if (disposed) return;
+          gltfRoots.push(gltf.scene);
+          lodScene = gltf.scene;
+        } catch {
+          const fallback = gltfScenes.get(modelId);
+          if (!fallback) continue;
+          lodScene = fallback.clone(true);
+        }
+        const clone = lodScene.clone(true);
         const visual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, clone);
         // Gegner sparsam: keine eigenen Spotlichter und keine Schattenwerfer (Leistung am Handy).
         for (const light of visual.headlights) light.removeFromParent();

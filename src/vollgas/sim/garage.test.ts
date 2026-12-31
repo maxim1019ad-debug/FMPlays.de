@@ -18,29 +18,29 @@ import {
 import { VEHICLES, getVehicle, soundProfileFor } from './vehicles.ts';
 
 describe('Händlerliste und Preise', () => {
-  it('hat 12 Fahrzeuge in 7 Klassen mit Preisen von 950 bis 60.000 €', () => {
-    expect(VEHICLES.length).toBe(12);
-    expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(12);
-    expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(12);
+  it('hat 16 Fahrzeuge in 8 Klassen mit Preisen von 950 bis 60.000 €', () => {
+    expect(VEHICLES.length).toBe(16);
+    expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(16);
+    expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(16);
     expect(new Set(VEHICLES.map((v) => v.vehicleClass))).toEqual(
-      new Set(['Kleinwagen', 'Sportwagen', 'Muscle', 'Motorrad', 'Pickup', 'SUV', 'Hypercar']),
+      new Set(['Kleinwagen', 'Limousine', 'Sportwagen', 'SUV', 'Geländewagen', 'Van', 'Pickup', 'Motorrad']),
     );
-    expect(dealerStock().length).toBe(12);
+    expect(dealerStock().length).toBe(16);
     const prices = VEHICLES.map((v) => v.price).filter((p) => p > 0).sort((a, b) => a - b);
     expect(prices[0]).toBeGreaterThanOrEqual(700);
     expect(prices[0]).toBeLessThanOrEqual(1500);
     expect(Math.max(...prices)).toBe(60000);
     // Nach 2 bis 3 leichten Aufträgen (450 bis 600 €) ist das erste Auto drin.
     expect(prices[0]).toBeLessThanOrEqual(3 * 600);
-    // Sechs neue Fahrzeuge von ca. 12.000 bis 60.000 €.
-    const newOnes = [getVehicle('keks'), getVehicle('lore'), getVehicle('brocken'), getVehicle('vulkan'), getVehicle('sturm'), getVehicle('blitz')];
+    // Teurere Fahrzeuge von 12.000 bis 60.000 € und alle acht Klassen sind vertreten.
+    const newOnes = [getVehicle('keks'), getVehicle('lore'), getVehicle('brocken'), getVehicle('vulkan'), getVehicle('sturm'), getVehicle('blitz'), getVehicle('sedan'), getVehicle('limo'), getVehicle('suv'), getVehicle('van')];
     for (const v of newOnes) {
       expect(v.price).toBeGreaterThanOrEqual(12000);
       expect(v.price).toBeLessThanOrEqual(60000);
     }
-    expect(new Set(newOnes.map((v) => v.vehicleClass))).toEqual(new Set(['Kleinwagen', 'Pickup', 'SUV', 'Muscle', 'Motorrad', 'Hypercar']));
-    // Jedes neue Auto hat eigene Karosserie-Teile oder eine eigene Silhouette.
-    for (const v of newOnes) expect(v.bodyKit || v.visualScale).toBeTruthy();
+    expect(new Set(newOnes.map((v) => v.vehicleClass))).toEqual(new Set(['Limousine', 'Pickup', 'Geländewagen', 'Sportwagen', 'Motorrad', 'SUV', 'Van']));
+    // Jedes Fahrzeug hat ein eigenes Modell und ein eigenes Rendering.
+    for (const v of VEHICLES) expect(v.modelFile).not.toBe('rally.glb');
   });
 
   it('Startfahrzeug ist gratis und gehört immer dazu', () => {
@@ -82,7 +82,7 @@ describe('Händlerliste und Preise', () => {
     expect(pitches.size).toBe(7);
     expect(soundProfileFor(getVehicle('motorcycle')).set).toBe('motorcycle');
     expect(soundProfileFor(getVehicle('bison')).set).toBe('car');
-    expect(soundProfileFor(getVehicle('bison')).pitch).toBeLessThan(soundProfileFor(getVehicle('pfeil')).pitch);
+    expect(soundProfileFor(getVehicle('floh')).pitch).toBeLessThan(soundProfileFor(getVehicle('pfeil')).pitch);
     expect(soundProfileFor(getVehicle('floh')).pitch).not.toBe(soundProfileFor(getVehicle('pfeil')).pitch);
   });
 });

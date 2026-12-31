@@ -22,7 +22,9 @@ describe('Fahrzeugauswahl', () => {
     expect(VEHICLES.length).toBeGreaterThanOrEqual(2);
     expect(VEHICLES.some((v) => v.kind === 'car')).toBe(true);
     expect(VEHICLES.some((v) => v.kind === 'motorcycle')).toBe(true);
-    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil', 'keks', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz']);
+    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil', 'keks', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz', 'sedan', 'limo', 'suv', 'van']);
+    expect(VEHICLES.length).toBe(16);
+    expect(VEHICLES.filter((v) => v.kind === 'motorcycle').length).toBe(2);
     expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(VEHICLES.length);
     expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(VEHICLES.length);
   });
@@ -44,8 +46,8 @@ describe('Fahrzeugauswahl', () => {
 
   it('liefert jedes Fahrzeug und fällt bei Unsinn zurück', () => {
     expect(getVehicle('motorcycle').kind).toBe('motorcycle');
-    expect(getVehicle('rally').name).toBe('Gipfel RS');
-    expect(getVehicle('coupe90').name).toBe('Keil 90');
+    expect(getVehicle('rally').name).toBe('Gipfel GT');
+    expect(getVehicle('coupe90').name).toBe('Seitenwind RS');
     expect(parseVehicleId('coupe90')).toBe('coupe90');
     expect(parseVehicleId('motorcycle')).toBe('motorcycle');
     expect(parseVehicleId('gibtsnicht')).toBe(DEFAULT_VEHICLE_ID);
@@ -57,7 +59,7 @@ describe('Fahrzeugauswahl', () => {
     expect(cycleVehicle('rally', 1)).toBe('floh');
     expect(cycleVehicle('floh', 1)).toBe('motorcycle');
     expect(cycleVehicle('pfeil', 1)).toBe('keks');
-    expect(cycleVehicle('rally', -1)).toBe('blitz');
+    expect(cycleVehicle('rally', -1)).toBe('van');
     expect(cycleVehicle('coupe90', -1)).toBe('motorcycle');
   });
 
@@ -84,6 +86,11 @@ describe('Fahrzeugauswahl', () => {
       expect(vehicleModelUrl(vehicle)).toBe(`${VOLLGAS_ASSET_BASE}/models/${vehicle.modelFile}`);
       const file = path.join(PUBLIC_DIR, 'vollgas', 'models', vehicle.modelFile);
       expect(existsSync(file), `${file} fehlt`).toBe(true);
+      const lod = path.join(PUBLIC_DIR, 'vollgas', 'models', vehicle.lodFile);
+      expect(existsSync(lod), `${lod} fehlt`).toBe(true);
+      const render = path.join(PUBLIC_DIR, 'vollgas', 'renders', vehicle.renderFile);
+      expect(existsSync(render), `${render} fehlt`).toBe(true);
+      expect(vehicle.driveLabel).toMatch(/^(Front|Heck|Allrad)$/);
     }
   });
 });

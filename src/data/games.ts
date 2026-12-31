@@ -56,8 +56,8 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
     id: 'vollgas',
     name: 'Vollgas',
     tagline:
-      'Fahr Auto oder Motorrad durch eine lebendige Stadt mit Tag, Abend, Nacht und Regen. Jetzt mit zwei neuen Vierteln: Hafen mit Containerhof, Kranen und Wasser, Altstadt mit Kopfsteinpflaster, echten Fenstern, feiner Putzablösung, lesbarem Glas, Ziegeldächern und Brunnen. Jetzt mit drei echten Rennen gegen KI-Gegner: Altstadt, Hafen und Stadtstrecke mit Countdown, Platzierung, Preisgeld und Bestzeit. Dazu Werkstatt, 12 Fahrzeuge, Händler, Garage, 14 Aufträge und Bestzeiten. Am PC und am Handy.',
-    version: 'v1.4',
+      'Fahr 14 echte Pkw und zwei Motorräder durch eine lebendige Stadt mit Tag, Abend, Nacht und Regen. Hafen, Altstadt und Stadtstrecke, drei Rennen gegen KI-Gegner mit Countdown, Platzierung, Preisgeld und Bestzeit. Neuer Showroom mit Autohaus Kurvenwerk, Garage, Werkstatt, Einstellungen und 14 Aufträgen. Am PC und am Handy.',
+    version: 'v1.5',
     playPath: '/vollgas',
     genre: 'Fahrspiel · 3D',
     art: 'game',

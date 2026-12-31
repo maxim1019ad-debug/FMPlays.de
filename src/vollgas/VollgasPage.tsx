@@ -47,6 +47,7 @@ import {
   type Progress,
 } from './sim/missions.ts';
 import { TouchControls } from './hud/TouchControls.tsx';
+import './vollgas.css';
 import { SpeedLines } from './hud/SpeedLines.tsx';
 import type { CameraMode } from './sim/camera.ts';
 import {
@@ -63,22 +64,24 @@ interface StoredVollgasState {
   mood: MoodId;
   muted: boolean;
   dynamic: boolean;
+  reduced: boolean;
 }
 
 function readStoredState(): StoredVollgasState {
   // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, dynamic: false };
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, dynamic: false, reduced: false };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; dynamic?: boolean };
+    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; dynamic?: boolean; reduced?: boolean };
     const weather = parseWeatherFields(parsed, 'evening');
     return {
       vehicleId: parseVehicleId(parsed.vehicleId),
       mood: parseMoodId(parsed.mood, weather.mood),
       muted: parsed.muted === true,
       dynamic: weather.dynamic,
+      reduced: parsed.reduced === true,
     };
   } catch {
     return fallback;
@@ -238,6 +241,7 @@ export default function VollgasPage() {
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialGarageRef.current.active);
   const [mood, setMood] = useState<MoodId>(initial.mood);
   const [dynamic, setDynamic] = useState(initial.dynamic);
+  const [reduced, setReduced] = useState(initial.reduced);
   const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initialGarageRef.current!.active, initial.mood));
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(0);
@@ -299,11 +303,11 @@ export default function VollgasPage() {
   useEffect(() => {
     try {
       // Stimmung, Wetter (Regen) und Dynamisch-Schalter bleiben nach Neuladen erhalten.
-      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, ...weatherToStorage({ mood, dynamic }) }));
+      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, reduced, ...weatherToStorage({ mood, dynamic }) }));
     } catch {
       // Speichern ist optional.
     }
-  }, [vehicleId, mood, muted, dynamic]);
+  }, [vehicleId, mood, muted, dynamic, reduced]);
 
   // Geld und Bestzeiten in localStorage sichern.
   useEffect(() => {
@@ -608,10 +612,32 @@ export default function VollgasPage() {
     (id: VehicleId) => {
       handleSelectVehicle(id);
       closeDealer();
+      if (menuModeRef.current !== null) {
+        const engine = engineRef.current;
+        engine?.startAudio();
+        engine?.setPaused(false);
+      }
       setMenuMode(null);
     },
     [closeDealer, handleSelectVehicle],
   );
+
+  const handleToggleReduced = useCallback(() => {
+    setReduced((prev) => !prev);
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    setMuted(false);
+    engineRef.current?.setMuted(false);
+    setDynamic(false);
+    engineRef.current?.setDynamic(false);
+    setReduced(false);
+    if (input.tiltEnabled) {
+      input.tiltEnabled = false;
+      input.tiltRaw = 0;
+      setTiltOn(false);
+    }
+  }, [input]);
 
   const handleOpenWorkshop = useCallback(() => {
     const engine = engineRef.current;
@@ -877,7 +903,7 @@ export default function VollgasPage() {
 
       {showGameUi && (
         <>
-          <SpeedLines speedKmh={snapshot.speedKmh} />
+          {!reduced && <SpeedLines speedKmh={snapshot.speedKmh} />}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-[15]"
@@ -927,18 +953,31 @@ export default function VollgasPage() {
           tiltPossible={tiltPossible}
           fullscreen={fullscreen}
           fullscreenSupported={fullscreenSupported}
+          reduced={reduced}
+          muted={muted}
           onSelectVehicle={handleSelectVehicle}
           onSelectMood={handleSelectMood}
           onToggleDynamic={handleToggleDynamic}
+          onToggleReduced={handleToggleReduced}
+          onToggleMute={handleToggleMute}
           onToggleTilt={() => void handleToggleTilt()}
           onToggleFullscreen={toggleFullscreen}
           onStart={handleStart}
           onReset={handleResetFromMenu}
+          onResetSettings={handleResetSettings}
           money={save.money}
           stars={totalStars(save)}
           onOpenMissions={handleOpenMissions}
           owned={garage.owned}
+          garage={garage}
           tuning={tuning}
+          testDrive={snapshot.testDrive}
+          dealerNotice={dealerNotice}
+          onBuy={handleBuyVehicle}
+          onTestDrive={handleDealerTestDrive}
+          onEndTestDrive={handleEndTestDrive}
+          onDriveVehicle={handleDealerDrive}
+          onOpenWorkshop={handleOpenWorkshop}
         />
       )}
 
@@ -946,6 +985,7 @@ export default function VollgasPage() {
         <VollgasDealer
           money={save.money}
           garage={garage}
+          tuning={tuning}
           testDrive={snapshot.testDrive}
           notice={dealerNotice}
           onClose={closeDealer}

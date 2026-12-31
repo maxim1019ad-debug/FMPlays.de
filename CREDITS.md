@@ -1,0 +1,32 @@
+# Credits – FMPlays
+
+## Vollgas v1.5 – Fahrzeugmodelle
+
+Alle Modelle wurden für das Spiel bearbeitet („edited“): Texturen auf höchstens 1024 Pixel
+verkleinert und als WebP gespeichert, Geometrie mit Meshopt komprimiert; für Gegner und
+Verkehr gibt es je eine Sparstufe mit 512-Pixel-Texturen und rund 25.000 bis 40.000
+Dreiecken. Die Namen im Spiel sind erfunden. Die Modelle von vinish.dev sind logo-frei.
+
+### vinish.dev – CC BY 4.0
+
+Quelle: https://vinish.dev/free-3d-models/ · Lizenz: CC BY 4.0
+
+- Executive Sedan, Sport Sedan, Luxury Limousine, Boxy Off-Roader, Luxury SUV,
+  Rear-Engine Sports Coupe, Grand Tourer, Muscle Coupe, Hot Hatchback, Retro City Car,
+  Electric Fastback, Mid-Engine Supercar, Street Motorcycle, Sport Motorcycle
+  – by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0, edited.
+
+### Weitere Modelle – CC BY 4.0
+
+- Fiat Toro – by FreshCanidae1571, über pedrosoandre/carros
+  (https://github.com/pedrosoandre/carros), CC BY 4.0, edited.
+- Mercedes Vito – by solid3DDD, über Open3DWorld/voitures-france
+  (https://github.com/Open3DWorld/voitures-france), CC BY 4.0, edited.
+
+## Weitere Assets
+
+- Straßen-, Putz-, Ziegel-, Dach-, Kopfsteinpflaster- und Geländetexturen: Poly Haven, CC0.
+- Himmel (HDRI Tag/Abend): in vorherigen Versionen eingebunden, siehe `docs/vollgas-assets.md`.
+- Ton: `public/vollgas/audio/credits.md`.
+- Schriften Barlow und Barlow Condensed: SIL Open Font License 1.1, über Google Fonts geladen.
+- Drei.js: MIT-Lizenz.
