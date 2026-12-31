@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.5) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.6) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -128,6 +128,13 @@ Schnittpunkte und Schleifendrehzahlen stehen als Konstanten in
 Keine neuen Assets. Die Fahrwerte (Pacejka-lite, Radlasten, Federung, Lenkung, Getriebe, Kamera,
 Messwerte) stehen in `docs/vollgas-fahrwerk.md`. Die Kanaldeckel sind ein kleines prozedurales
 InstancedMesh in `world.ts` (dunkle Scheiben) an den Stellen aus `MANHOLES` in `track.ts`.
+
+## 3e. Aufträge (v0.6)
+
+Keine neuen Dateien. Schanze und Duell-Gegner sind einfache Three.js-Boxen und -Zylinder im Code
+(`engine.ts`), die Ringe sind Torus-Geometrien, der Pfeil ist ein Kegel. Checkpoint-, Erfolgs- und
+Fehlschlag-Ton entstehen per WebAudio in `audio.ts` (`blip`, `chime`), ohne Aufnahme.
+Werte, Belohnungen und Speicherformat stehen in `docs/vollgas-auftraege.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

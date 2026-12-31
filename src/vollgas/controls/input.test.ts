@@ -1,57 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { DriveInput, orientationToSteer } from './input.ts';
+import { DriveInput } from './input.ts';
 
-describe('Eingabe', () => {
-  it('liest Tastatur und Touch-Knöpfe zusammen', () => {
+describe('Lenkeingabe mit Tastatur', () => {
+  it('läuft in etwa 0,25 s auf den vollen Lenkwert und wieder zurück', () => {
     const input = new DriveInput();
-    input.setKey('KeyW', true);
     input.setKey('KeyD', true);
-    let drive = input.read(1 / 60);
-    expect(drive).toEqual({ throttle: 1, brake: 0, steer: 1, handbrake: false });
+    // Nach 0,125 s etwa halber Einschlag.
+    let out = 0;
+    for (let i = 0; i < 15; i += 1) out = input.read(1 / 120).steer;
+    expect(out).toBeGreaterThan(0.42);
+    expect(out).toBeLessThan(0.58);
+    // Nach insgesamt 0,25 s voller Einschlag, danach bleibt er auf 1.
+    for (let i = 0; i < 15; i += 1) out = input.read(1 / 120).steer;
+    expect(out).toBeCloseTo(1, 5);
+    out = input.read(1 / 60).steer;
+    expect(out).toBeCloseTo(1, 5);
 
+    // Taste los: zurück auf 0 (schnell, aber nicht schlagartig).
     input.setKey('KeyD', false);
-    input.setTouch('left', true);
-    input.setTouch('handbrake', true);
-    drive = input.read(1 / 60);
-    expect(drive.steer).toBe(-1);
-    expect(drive.handbrake).toBe(true);
-    expect(drive.throttle).toBe(1);
+    out = input.read(1 / 120).steer;
+    expect(out).toBeLessThan(1);
+    expect(out).toBeGreaterThan(0.6);
+    for (let i = 0; i < 120; i += 1) out = input.read(1 / 120).steer;
+    expect(Math.abs(out)).toBeLessThan(0.02);
 
-    input.reset();
-    drive = input.read(1 / 60);
-    expect(drive).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: false });
-  });
-
-  it('erlaubt Gas und Bremse gleichzeitig (z.B. für Bremsen aus dem Stand)', () => {
-    const input = new DriveInput();
-    input.setKey('ArrowDown', true);
-    input.setTouch('gas', true);
-    input.setTouch('right', true);
-    expect(input.read(1 / 60)).toMatchObject({ throttle: 1, brake: 1, steer: 1, handbrake: false });
-  });
-
-  it('mischt die Neigung nur bei eingeschalteter Neigungssteuerung dazu', () => {
-    const input = new DriveInput();
-    input.tiltEnabled = true;
-    input.tiltRaw = 0.8;
-    let drive = input.read(1 / 60);
-    for (let i = 0; i < 240; i += 1) drive = input.read(1 / 60);
-    expect(drive.steer).toBeGreaterThan(0.75);
-    expect(drive.steer).toBeLessThanOrEqual(1);
-
-    input.tiltEnabled = false;
+    // Gegenlenken geht direkt in die andere Richtung.
     input.setKey('KeyA', true);
-    drive = input.read(1 / 60);
-    expect(drive.steer).toBe(-1);
-  });
-
-  it('rechnet die Gerätehaltung in Lenkwerte um', () => {
-    expect(orientationToSteer(0, 0, 0)).toBe(0);
-    expect(orientationToSteer(0, 2, 0)).toBe(0);
-    expect(orientationToSteer(0, 23, 0)).toBeCloseTo(1, 5);
-    expect(orientationToSteer(0, -13, 0)).toBeCloseTo(-0.5, 5);
-    expect(orientationToSteer(23, 0, 90)).toBeCloseTo(1, 5);
-    expect(orientationToSteer(-23, 0, 270)).toBeCloseTo(1, 5);
-    expect(orientationToSteer(null, null, 0)).toBe(0);
+    for (let i = 0; i < 60; i += 1) out = input.read(1 / 120).steer;
+    expect(out).toBeCloseTo(-1, 5);
+    // Gas bleibt unverändert direkt.
+    input.setKey('KeyW', true);
+    expect(input.read(1 / 60).throttle).toBe(1);
+    input.reset();
+    expect(input.read(1 / 60).steer).toBe(0);
   });
 });

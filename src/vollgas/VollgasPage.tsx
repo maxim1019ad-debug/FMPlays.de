@@ -5,6 +5,19 @@ import { DriveInput, attachDriveKeyboard, attachTilt, requestTiltPermission, til
 import { createVollgasEngine, type VollgasEngine, type VollgasSnapshot } from './game/engine.ts';
 import { VollgasHud } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
+import { VollgasMissions } from './hud/VollgasMissions.tsx';
+import {
+  PROGRESS_STORAGE_KEY,
+  applyMissionResult,
+  dailyMissionFor,
+  dateKey,
+  getMission,
+  parseProgress,
+  serializeProgress,
+  totalStars,
+  type FinishPayload,
+  type Progress,
+} from './sim/missions.ts';
 import { TouchControls } from './hud/TouchControls.tsx';
 import { SpeedLines } from './hud/SpeedLines.tsx';
 import type { CameraMode } from './sim/camera.ts';
@@ -37,6 +50,23 @@ function readStoredState(): StoredVollgasState {
   }
 }
 
+function readProgress(): Progress {
+  if (typeof window === 'undefined') return { money: 0, best: {} };
+  try {
+    return parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY));
+  } catch {
+    return { money: 0, best: {} };
+  }
+}
+
+interface GameToast {
+  id: number;
+  kind: 'success' | 'fail' | 'info';
+  title: string;
+  text: string;
+  record?: boolean;
+}
+
 function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapshot {
   const vehicle = getVehicle(vehicleId);
   return {
@@ -62,6 +92,9 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     fps: 0,
     pixelRatio: 1,
     renderMs: 0,
+    mission: null,
+    missionTarget: null,
+    freeRideCombo: 0,
   };
 }
 
@@ -138,7 +171,13 @@ export default function VollgasPage() {
   const [mood, setMood] = useState<MoodId>(initial.mood);
   const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initial.vehicleId, initial.mood));
   const [loading, setLoading] = useState(true);
-  const [progress, setProgress] = useState(0);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const progressRef = useRef<Progress | null>(null);
+  if (!progressRef.current) progressRef.current = readProgress();
+  const [save, setSave] = useState<Progress>(progressRef.current);
+  const [missionsOpen, setMissionsOpen] = useState(false);
+  const [toast, setToast] = useState<GameToast | null>(null);
+  const dailyId = useMemo(() => dailyMissionFor(dateKey(new Date())).id, []);
   const [error, setError] = useState<string | null>(null);
   const [menuMode, setMenuMode] = useState<VollgasMenuMode | null>('start');
   const [garageOpen, setGarageOpen] = useState(false);
@@ -151,6 +190,12 @@ export default function VollgasPage() {
 
   const menuModeRef = useRef<VollgasMenuMode | null>(menuMode);
   menuModeRef.current = menuMode;
+  const missionsOpenRef = useRef(missionsOpen);
+  missionsOpenRef.current = missionsOpen;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const saveRef = useRef(save);
+  saveRef.current = save;
   const garageOpenRef = useRef(garageOpen);
   garageOpenRef.current = garageOpen;
   const mutedRef = useRef(muted);
@@ -169,6 +214,70 @@ export default function VollgasPage() {
       // Speichern ist optional.
     }
   }, [vehicleId, mood, muted]);
+
+  // Geld und Bestzeiten in localStorage sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, serializeProgress(save));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [save]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const commitSave = useCallback((next: Progress) => {
+    progressRef.current = next;
+    setSave(next);
+  }, []);
+
+  const showToast = useCallback((next: Omit<GameToast, 'id'>) => {
+    setToast({ ...next, id: Date.now() });
+  }, []);
+
+  const handleMissionFinished = useCallback(
+    (res: FinishPayload) => {
+      if (res.reason === 'Abgebrochen') return;
+      const def = getMission(res.missionId);
+      if (!def) return;
+      const daily = res.daily === true;
+      const applied = applyMissionResult(progressRef.current ?? { money: 0, best: {} }, def, res, daily);
+      if (res.success) {
+        commitSave(applied.progress);
+        const value =
+          def.type === 'drift'
+            ? `${res.points ?? 0} Punkte`
+            : def.type === 'stunt'
+              ? `${(res.distance ?? 0).toFixed(1).replace('.', ',')} m`
+              : `${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`;
+        showToast({
+          kind: 'success',
+          title: `Geschafft: ${def.name}`,
+          text: `+${applied.reward} € · ${res.stars} ★ · ${value}${applied.record ? ' · Neuer Rekord!' : ''}`,
+          record: applied.record,
+        });
+      } else {
+        showToast({ kind: 'fail', title: 'Nicht geschafft', text: `${def.name}: ${res.reason ?? 'Fehlschlag'} · kein Geld` });
+      }
+    },
+    [commitSave, showToast],
+  );
+
+  const handleFreeRideBank = useCallback(
+    (amount: number) => {
+      const current = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...current, money: current.money + amount });
+      showToast({ kind: 'info', title: 'Freie Fahrt eingelöst', text: `Combo in Geld umgewandelt: +${amount} €` });
+    },
+    [commitSave, showToast],
+  );
+
+  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank });
+  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -215,11 +324,67 @@ export default function VollgasPage() {
 
   const handleOpenPause = useCallback(() => {
     const engine = engineRef.current;
+    engine?.bankFreeRide();
     engine?.setPaused(true);
     input.reset();
     setGarageOpen(false);
     setMenuMode('pause');
   }, [input]);
+
+  const handleOpenMissions = useCallback(() => {
+    const engine = engineRef.current;
+    engine?.bankFreeRide();
+    engine?.setPaused(true);
+    input.reset();
+    setGarageOpen(false);
+    setMissionsOpen(true);
+  }, [input]);
+
+  const closeMissions = useCallback(() => {
+    setMissionsOpen(false);
+    if (menuModeRef.current === null) {
+      engineRef.current?.startAudio();
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
+  const handleMissionNavigate = useCallback(
+    (id: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setMissionTarget(id, id === dailyId);
+      setMissionsOpen(false);
+      engine.startAudio();
+      engine.setPaused(false);
+      setMenuMode(null);
+    },
+    [dailyId],
+  );
+
+  const handleMissionStartNow = useCallback(
+    (id: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.startMission(id, id === dailyId);
+      setMissionsOpen(false);
+      engine.startAudio();
+      engine.setPaused(false);
+      setMenuMode(null);
+    },
+    [dailyId],
+  );
+
+  const handleAbortMission = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const active = snapshotRef.current.mission;
+    if (active) {
+      engine.abortMission();
+      showToast({ kind: 'info', title: 'Auftrag abgebrochen', text: `${active.name}: kein Geld, kein Eintrag` });
+    } else {
+      engine.setMissionTarget(null);
+    }
+  }, [showToast]);
 
   const handleSelectVehicle = useCallback((id: VehicleId) => {
     setVehicleId(id);
@@ -277,6 +442,10 @@ export default function VollgasPage() {
 
   actionsRef.current = {
     toggleMenu: () => {
+      if (missionsOpenRef.current) {
+        closeMissions();
+        return;
+      }
       if (garageOpenRef.current) {
         setGarageOpen(false);
         return;
@@ -312,7 +481,7 @@ export default function VollgasPage() {
         input,
         vehicleId: initial.vehicleId,
         mood: initial.mood,
-        onProgress: (fraction) => setProgress(fraction),
+        onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
         onError: (message) => {
           setError(message);
@@ -321,6 +490,8 @@ export default function VollgasPage() {
         onSnapshot: (next) => setSnapshot(next),
         onVehicleChange: (id) => setVehicleId(id),
         onMoodChange: (nextMood) => setMood(nextMood),
+        onMissionFinished: (result) => engineCbRef.current.finished(result),
+        onFreeRideBank: (amount) => engineCbRef.current.freeBank(amount),
       });
     } catch (err) {
       console.error('[Vollgas] Start fehlgeschlagen:', err);
@@ -391,6 +562,10 @@ export default function VollgasPage() {
             onToggleTilt={() => void handleToggleTilt()}
             onSelectVehicle={handleSelectVehicle}
             onSelectMood={handleSelectMood}
+            money={save.money}
+            stars={totalStars(save)}
+            onOpenMissions={handleOpenMissions}
+            onAbortMission={handleAbortMission}
           />
           {touch && <TouchControls input={input} />}
         </>
@@ -412,10 +587,48 @@ export default function VollgasPage() {
           onToggleFullscreen={toggleFullscreen}
           onStart={handleStart}
           onReset={handleResetFromMenu}
+          money={save.money}
+          stars={totalStars(save)}
+          onOpenMissions={handleOpenMissions}
         />
       )}
 
-      {(loading || error) && <LoadingOverlay progress={progress} error={error} />}
+      {!loading && !error && missionsOpen && (
+        <VollgasMissions
+          progress={save}
+          dailyId={dailyId}
+          activeMissionId={snapshot.mission?.id ?? null}
+          previewMissionId={snapshot.missionTarget?.id ?? null}
+          onClose={closeMissions}
+          onNavigate={handleMissionNavigate}
+          onStartNow={handleMissionStartNow}
+          onAbort={handleAbortMission}
+        />
+      )}
+
+      {!loading && !error && toast && (
+        <div
+          key={toast.id}
+          data-testid="vollgas-toast"
+          data-toast-kind={toast.kind}
+          role="status"
+          className={`pointer-events-none absolute left-1/2 top-[13.5rem] z-[60] w-[min(23rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border px-4 py-3 text-center shadow-2xl backdrop-blur-md sm:top-[11.5rem] ${
+            toast.kind === 'success'
+              ? 'border-amber-300/60 bg-[#1a1408]/90 text-amber-100'
+              : toast.kind === 'fail'
+                ? 'border-rose-300/50 bg-[#1c0b0e]/90 text-rose-100'
+                : 'border-sky-300/50 bg-[#08151c]/90 text-sky-100'
+          }`}
+        >
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-75">
+            {toast.kind === 'success' ? 'Auftrag geschafft' : toast.kind === 'fail' ? 'Fehlschlag' : 'Info'}
+          </p>
+          <p className="mt-0.5 text-base font-extrabold leading-tight">{toast.title}</p>
+          <p className="mt-1 font-mono text-xs font-bold">{toast.text}</p>
+        </div>
+      )}
+
+      {(loading || error) && <LoadingOverlay progress={loadProgress} error={error} />}
     </div>
   );
 }

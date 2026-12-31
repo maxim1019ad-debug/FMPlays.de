@@ -1,5 +1,7 @@
-import { Bike, Camera, Car, Menu, Volume2, VolumeX, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, Menu, Star, Volume2, VolumeX, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
+import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
+import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VEHICLES, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
 
 interface VollgasHudProps {
@@ -16,6 +18,10 @@ interface VollgasHudProps {
   onToggleTilt: () => void;
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMood: (mood: MoodId) => void;
+  money: number;
+  stars: number;
+  onOpenMissions: () => void;
+  onAbortMission: () => void;
 }
 
 interface HudButtonProps {
@@ -46,6 +52,109 @@ function HudButton({ label, onClick, active, children, testId }: HudButtonProps)
   );
 }
 
+function formatHudTime(seconds: number): string {
+  const s = Math.max(0, seconds);
+  if (s >= 10) return s.toFixed(1).replace('.', ',');
+  return s.toFixed(2).replace('.', ',');
+}
+
+/** Kompasspfeil zum Ziel: 0 Grad = geradeaus, positiv = links. */
+function BearingArrow({ bearing }: { bearing: number }) {
+  const deg = (-bearing * 180) / Math.PI;
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8 shrink-0 text-emerald-300 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]" style={{ transform: `rotate(${deg.toFixed(1)}deg)` }}>
+      <path d="M12 2 L20.5 21 L12 16.8 L3.5 21 Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }) {
+  const isDrift = hud.type === 'drift';
+  const isDelivery = hud.type === 'delivery';
+  const urgent = hud.timeLeft <= 5 && !isDrift;
+  return (
+    <div
+      data-testid="vollgas-mission-hud"
+      className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/35 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-[10px] font-black uppercase tracking-[0.16em] text-amber-200/85">
+            {MISSION_TYPE_LABEL[hud.type]} · {hud.daily ? 'Tages-Auftrag ×2' : 'Auftrag'}
+          </p>
+          <p className="truncate text-sm font-extrabold leading-tight text-white">{hud.name}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onAbort}
+          aria-label="Auftrag abbrechen"
+          data-testid="vollgas-mission-abort"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/15"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <span data-testid="vollgas-mission-timer" className={`font-mono text-2xl font-black leading-none tabular-nums ${urgent ? 'text-rose-300' : 'text-white'}`}>
+          {formatHudTime(hud.timeLeft)}
+          <span className="ml-1 text-[10px] font-bold text-white/45">s</span>
+        </span>
+        {isDrift ? (
+          <span className="text-right font-mono text-xs leading-tight text-amber-200">
+            <span data-testid="vollgas-mission-points" className="block text-lg font-black text-amber-200">{hud.points.toLocaleString('de-DE')}</span>
+            Punkte · Combo ×{hud.combo.toFixed(1).replace('.', ',')}
+          </span>
+        ) : isDelivery ? (
+          <span className="text-right font-mono text-xs leading-tight text-white/80">
+            <span data-testid="vollgas-mission-cargo" className={`block text-lg font-black ${hud.cargo < 70 ? 'text-rose-300' : 'text-emerald-300'}`}>{Math.round(hud.cargo)} %</span>
+            Ladung
+          </span>
+        ) : (
+          <span className="text-right font-mono text-xs leading-tight text-white/80">
+            <span data-testid="vollgas-mission-cps" className="block text-lg font-black text-amber-200">
+              {Math.min(hud.checkpointIndex + 1, hud.checkpointCount)}/{hud.checkpointCount}
+            </span>
+            {hud.type === 'duel' ? 'Ringe · Gegner' : 'Ringe'}
+          </span>
+        )}
+      </div>
+
+      {isDrift && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width] duration-150" style={{ width: `${Math.min(100, (hud.points / 4200) * 100)}%` }} />
+        </div>
+      )}
+      {isDelivery && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div className={`h-full rounded-full transition-[width] duration-150 ${hud.cargo < 70 ? 'bg-rose-400' : hud.cargo < 100 ? 'bg-amber-300' : 'bg-emerald-400'}`} style={{ width: `${Math.min(100, hud.cargo)}%` }} />
+        </div>
+      )}
+      {hud.type === 'duel' && (
+        <div className="mt-2 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white/50">
+          <span className="text-emerald-300">Du</span>
+          <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-amber-300" style={{ width: `${Math.min(100, Math.max(0, (hud.checkpointIndex / Math.max(1, hud.checkpointCount)) * 100))}%` }} />
+          </div>
+          <span className="text-rose-300">Gegner {Math.round(hud.opponentProgress * 100)} %</span>
+        </div>
+      )}
+
+      {hud.targetKind !== 'none' && (
+        <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2 py-1.5">
+          <BearingArrow bearing={hud.bearing} />
+          <div className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white/50">
+            <span data-testid="vollgas-mission-distance" className="block font-mono text-base font-black leading-none text-white">
+              {Math.round(hud.distance)} m
+            </span>
+            {hud.targetKind === 'checkpoint' ? 'nächster Ring' : hud.targetKind === 'destination' ? 'Ziel' : 'Schanze'}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function statsVisible(): boolean {
   if (import.meta.env.DEV) return true;
   if (typeof window === 'undefined') return false;
@@ -67,10 +176,16 @@ export function VollgasHud({
   onToggleTilt,
   onSelectVehicle,
   onSelectMood,
+  money,
+  stars,
+  onOpenMissions,
+  onAbortMission,
 }: VollgasHudProps) {
   const moodLabel = snapshot.mood === 'evening' ? 'Abend' : 'Tag';
   const showStats = statsVisible();
   const rpm = Math.round(snapshot.rpmNorm * 100);
+  const combo = snapshot.freeRideCombo;
+  const comboPay = freeRoamPayout(combo);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none">
@@ -98,9 +213,26 @@ export function VollgasHud({
           <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55">
             {snapshot.vehicleName} · {moodLabel}
           </span>
+          <div className="flex items-center gap-1.5 pl-1">
+            <span
+              data-testid="vollgas-money"
+              className="rounded-full border border-amber-300/35 bg-black/40 px-2.5 py-1 font-mono text-[11px] font-black leading-none text-amber-200 backdrop-blur-md"
+            >
+              {formatMoney(money)}
+            </span>
+            <span
+              data-testid="vollgas-stars"
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 py-1 font-mono text-[11px] font-black leading-none text-white backdrop-blur-md"
+            >
+              <Star className="h-3 w-3 fill-amber-300 text-amber-300" /> {stars}
+            </span>
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          <HudButton label="Aufträge" onClick={onOpenMissions} testId="vollgas-missions-btn">
+            <ClipboardList className="h-4 w-4" />
+          </HudButton>
           <HudButton label="Garage" onClick={onToggleGarage} active={garageOpen} testId="vollgas-garage-btn">
             <Car className="h-4 w-4" />
           </HudButton>
@@ -115,6 +247,70 @@ export function VollgasHud({
           </HudButton>
         </div>
       </div>
+
+      {/* Laufender Auftrag */}
+      {snapshot.mission && <MissionPanel hud={snapshot.mission} onAbort={onAbortMission} />}
+
+      {/* Anvisierter Startpunkt: Pfeil und Entfernung zum Hinfahren */}
+      {!snapshot.mission && snapshot.missionTarget && (
+        <div
+          data-testid="vollgas-mission-target"
+          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-emerald-300/40 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-black uppercase tracking-[0.16em] text-emerald-200/90">
+                Start anvisiert · {MISSION_TYPE_LABEL[snapshot.missionTarget.type]}
+                {snapshot.missionTarget.daily ? ' · Tages-Auftrag ×2' : ''}
+              </p>
+              <p className="truncate text-sm font-extrabold leading-tight text-white">{snapshot.missionTarget.name}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              className="shrink-0 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white/80 hover:bg-white/15"
+            >
+              Liste
+            </button>
+          </div>
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2 py-1.5">
+            <BearingArrow bearing={snapshot.missionTarget.bearing} />
+            <div className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white/50">
+              <span data-testid="vollgas-mission-target-distance" className="block font-mono text-base font-black leading-none text-white">
+                {Math.round(snapshot.missionTarget.distance)} m
+              </span>
+              Fahr zum Pfeil, dann startet der Auftrag
+            </div>
+            <button
+              type="button"
+              onClick={onAbortMission}
+              aria-label="Startpunkt aufheben"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/15"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Freie Fahrt: Combo-Zähler */}
+      {!snapshot.mission && combo >= 5 && (
+        <div
+          data-testid="vollgas-combo"
+          className="absolute bottom-[13.5rem] right-4 z-20 flex w-[10.5rem] flex-col gap-1 rounded-2xl border border-white/10 bg-black/45 px-3 py-2 backdrop-blur-md sm:w-[15.5rem]"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[9px] font-black uppercase tracking-[0.18em] text-white/50">Freie Fahrt · Combo</span>
+            <span data-testid="vollgas-combo-value" className="font-mono text-lg font-black leading-none text-white">{Math.round(combo)}</span>
+          </div>
+          <div className="h-1 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-300" style={{ width: `${Math.min(100, (combo / 600) * 100)}%` }} />
+          </div>
+          <span className="text-[10px] font-semibold text-white/55">
+            {comboPay > 0 ? `Jetzt einzulösen: +${comboPay} €` : `Ab ${FREE_RIDE_MIN_COMBO} Combo gibt es Geld`}
+          </span>
+        </div>
+      )}
 
       {/* Tacho: am Handy oben links, am PC unten rechts */}
       <div className="absolute left-3 top-[4.35rem] sm:bottom-5 sm:left-auto sm:right-4 sm:top-auto">

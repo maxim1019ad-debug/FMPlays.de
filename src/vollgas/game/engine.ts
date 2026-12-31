@@ -19,6 +19,20 @@ import {
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import {
+  STUNT_RAMP,
+  MissionRun,
+  freeRideComboStep,
+  freeRoamPayout,
+  getMission,
+  missionStartPose,
+  poseAtS,
+  type FinishPayload,
+  type MissionDef,
+  type MissionHud,
+  type MissionLevel,
+  type MissionType,
+} from '../sim/missions.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
 import {
   VEHICLES,
@@ -62,6 +76,23 @@ export interface VollgasSnapshot {
   fps: number;
   pixelRatio: number;
   renderMs: number;
+  /** Laufender Auftrag (Timer, Ziel, Combo, Ladung). */
+  mission: MissionHud | null;
+  /** Anvisierter Startpunkt (vor dem Auftragsstart) für Pfeil und Entfernung. */
+  missionTarget: MissionTargetInfo | null;
+  /** Combo in freier Fahrt (0 bis 600). */
+  freeRideCombo: number;
+}
+
+export interface MissionTargetInfo {
+  id: string;
+  name: string;
+  type: MissionType;
+  level: MissionLevel;
+  daily: boolean;
+  distance: number;
+  /** Winkeldifferenz zum Startpunkt in Radiant (positiv = links). */
+  bearing: number;
 }
 
 export interface VollgasEngineOptions {
@@ -77,6 +108,8 @@ export interface VollgasEngineOptions {
   onVehicleChange?: (id: VehicleId) => void;
   onMoodChange?: (mood: MoodId) => void;
   onCameraChange?: (mode: CameraMode) => void;
+  onMissionFinished?: (result: FinishPayload) => void;
+  onFreeRideBank?: (amount: number) => void;
 }
 
 export interface VollgasEngine {
@@ -89,6 +122,14 @@ export interface VollgasEngine {
   resetVehicle(): void;
   startAudio(): void;
   setMuted(muted: boolean): void;
+  /** Startet einen Auftrag sofort am Startpunkt (Teleport). */
+  startMission(id: string, daily?: boolean): void;
+  /** Markiert den Startpunkt eines Auftrags, damit Max hinfahren kann. */
+  setMissionTarget(id: string | null, daily?: boolean): void;
+  /** Bricht den laufenden Auftrag ab (ohne Belohnung). */
+  abortMission(): void;
+  /** Bucht die Combo der freien Fahrt in Geld und setzt sie zurück. */
+  bankFreeRide(): number;
   dispose(): void;
 }
 
@@ -172,6 +213,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       resetVehicle: noop,
       startAudio: noop,
       setMuted: noop,
+      startMission: noop,
+      setMissionTarget: noop,
+      abortMission: noop,
+      bankFreeRide: () => 0,
       dispose: noop,
     };
   }
@@ -220,6 +265,24 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let simTime = 0;
   const visuals = new Map<VehicleId, VehicleVisual>();
   const gltfRoots: THREE.Object3D[] = [];
+
+  // Auftrags-Zustand: laufender Auftrag, anvisierter Startpunkt, Sprung, freie Fahrt.
+  const missionRun = new MissionRun();
+  let previewMissionId: string | null = null;
+  let previewDaily = false;
+  let freeCombo = 0;
+  let nearMissCooldown = 0;
+  const jump = { active: false, y: 0, vy: 0, takeoffX: 0, takeoffZ: 0, yaw: 0 };
+  const ringMatIdle = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.38, side: THREE.DoubleSide });
+  const ringMatActive = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+  const ringMatDest = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const missionRings: THREE.Mesh[] = [];
+  let missionRoot: THREE.Group | null = null;
+  let missionArrow: THREE.Mesh | null = null;
+  let rampMesh: THREE.Group | null = null;
+  let opponentGroup: THREE.Group | null = null;
+  const rampLowX = STUNT_RAMP.x - STUNT_RAMP.tx * (STUNT_RAMP.length / 2);
+  const rampLowZ = STUNT_RAMP.z - STUNT_RAMP.tz * (STUNT_RAMP.length / 2);
 
   const state = createVehicleState(startPose());
   let ySmooth = 0;
@@ -298,6 +361,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       fps: Math.round(fpsEma),
       pixelRatio: Math.round(pixelRatio * 100) / 100,
       renderMs: Math.round(renderMsEma * 10) / 10,
+      mission: missionRun.status === 'running' ? missionRun.hud() : null,
+      missionTarget: currentMissionTarget(),
+      freeRideCombo: Math.round(freeCombo),
     });
   };
 
@@ -350,6 +416,145 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     updateCameraMount();
     snapCamera = true;
     options.onVehicleChange?.(id);
+  };
+
+  const wrapBearing = (a: number): number => {
+    let x = a;
+    while (x > Math.PI) x -= Math.PI * 2;
+    while (x < -Math.PI) x += Math.PI * 2;
+    return x;
+  };
+
+  const currentMissionTarget = (): MissionTargetInfo | null => {
+    if (!previewMissionId || missionRun.status === 'running') return null;
+    const def = getMission(previewMissionId);
+    if (!def) return null;
+    const sp = missionStartPose(def);
+    const dx = sp.x - state.x;
+    const dz = sp.z - state.z;
+    return {
+      id: def.id,
+      name: def.name,
+      type: def.type,
+      level: def.level,
+      daily: previewDaily,
+      distance: Math.hypot(dx, dz),
+      bearing: wrapBearing(Math.atan2(dx, dz) - state.yaw),
+    };
+  };
+
+  const updateMissionMarkers = () => {
+    if (!missionRoot || !missionArrow) return;
+    for (const ring of missionRings) ring.visible = false;
+    const running = missionRun.status === 'running';
+    const def = running ? missionRun.def : previewMissionId ? getMission(previewMissionId) ?? null : null;
+    let idx = 0;
+    let arrowX: number | null = null;
+    let arrowZ = 0;
+    let arrowY = 4.6;
+    if (def) {
+      if (def.type === 'race' || def.type === 'duel') {
+        def.checkpointsS.forEach((s, i) => {
+          if (running && i < missionRun.cpIndex) return;
+          const ring = missionRings[idx];
+          if (!ring) return;
+          idx += 1;
+          const p = poseAtS(s, 0);
+          ring.visible = true;
+          ring.position.set(p.x, 2.35, p.z);
+          ring.rotation.y = p.yaw;
+          ring.material = running && i === missionRun.cpIndex ? ringMatActive : ringMatIdle;
+          if (running && i === missionRun.cpIndex) {
+            arrowX = p.x;
+            arrowZ = p.z;
+            arrowY = 6.4;
+          }
+        });
+      } else if (def.type === 'delivery' && def.destination) {
+        const ring = missionRings[idx];
+        if (ring) {
+          idx += 1;
+          ring.visible = true;
+          ring.position.set(def.destination.x, 2.35, def.destination.z);
+          ring.rotation.y = 0;
+          ring.material = ringMatDest;
+          arrowX = def.destination.x;
+          arrowZ = def.destination.z;
+          arrowY = 6.4;
+        }
+      } else if (def.type === 'stunt') {
+        arrowX = STUNT_RAMP.x;
+        arrowZ = STUNT_RAMP.z;
+        arrowY = 4.4;
+      }
+      if (!running) {
+        const sp = missionStartPose(def);
+        arrowX = sp.x;
+        arrowZ = sp.z;
+        arrowY = 3.6;
+        const ring = missionRings[idx];
+        if (ring && def.type !== 'stunt') {
+          ring.visible = true;
+          ring.position.set(sp.x, 2.35, sp.z);
+          ring.rotation.y = sp.yaw;
+          ring.material = ringMatDest;
+        }
+      }
+    }
+    if (arrowX !== null) {
+      missionArrow.visible = true;
+      missionArrow.position.set(arrowX, arrowY + Math.sin(simTime * 3) * 0.25, arrowZ);
+    } else {
+      missionArrow.visible = false;
+    }
+    if (opponentGroup) {
+      const opp = running && def?.type === 'duel' ? missionRun.opponentPose() : null;
+      if (opp) {
+        opponentGroup.visible = true;
+        opponentGroup.position.set(opp.x, 0, opp.z);
+        opponentGroup.rotation.y = opp.yaw;
+      } else {
+        opponentGroup.visible = false;
+      }
+    }
+  };
+
+  const teleportTo = (pose: { x: number; z: number; yaw: number }) => {
+    resetVehicleState(state, pose, spec);
+    if (world && world.isBlocked(state.x, state.z)) resetVehicleState(state, respawnPose(state.x, state.z), spec);
+    emitAccum = 0;
+    trauma = 0;
+    prevWheelie = 0;
+    accelSmooth = 0;
+    snapCamera = true;
+    ySmooth = 0;
+    jump.active = false;
+    jump.y = 0;
+    jump.vy = 0;
+    const visual = visuals.get(vehicleId);
+    if (visual) {
+      visual.root.position.set(state.x, 0, state.z);
+      visual.root.rotation.set(0, state.yaw, 0);
+      visual.tilt.rotation.set(0, 0, 0);
+    }
+  };
+
+  const beginMission = (def: MissionDef, daily: boolean) => {
+    teleportTo(missionStartPose(def));
+    missionRun.start(def, daily);
+    previewMissionId = null;
+    previewDaily = false;
+    freeCombo = 0;
+    nearMissCooldown = 0;
+    updateMissionMarkers();
+  };
+
+  const bankFreeRideInternal = (): number => {
+    if (missionRun.status === 'running') return 0;
+    const amount = freeRoamPayout(freeCombo);
+    freeCombo = 0;
+    if (amount > 0) options.onFreeRideBank?.(amount);
+    return amount;
   };
 
   const resetVehicleInternal = () => {
@@ -419,10 +624,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     // Ruck von Bordstein, Zebrastreifen oder Kanaldeckel: kurzer Hüpfer und Nicker, klingt schnell ab.
     const bump = state.bump;
     const bumpPhase = (1 - bump) * 28;
-    visual.root.position.set(state.x, ySmooth + bump * 0.045 * Math.sin(bumpPhase), state.z);
+    const airPitch = jump.active ? Math.max(-0.3, Math.min(0.24, jump.vy * 0.05)) : 0;
+    visual.root.position.set(state.x, ySmooth + jump.y + bump * 0.045 * Math.sin(bumpPhase), state.z);
     visual.root.rotation.set(0, state.yaw, 0);
     visual.tilt.rotation.set(
-      -state.pitch + bump * 0.03 * Math.sin(bumpPhase * 1.4),
+      -state.pitch - airPitch + bump * 0.03 * Math.sin(bumpPhase * 1.4),
       0,
       state.roll + bump * 0.016 * Math.sin(bumpPhase * 1.6),
     );
@@ -487,6 +693,87 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         particles.emit(px, ySmooth + 0.12 + Math.random() * 0.2, pz, vx, 0.45 + Math.random() * 0.7, vz, 1.1 + Math.random() * 1.1, 0.75 + Math.random() * 0.6, [t, t * 0.84, t * 0.62], 0.3);
       }
     }
+  };
+
+  /** Ringe, Pfeil, Schanze und Duell-Gegner einmalig in die Szene setzen. */
+  const buildMissionVisuals = () => {
+    missionRoot = new THREE.Group();
+    missionRoot.name = 'mission-visuals';
+    const ringGeo = new THREE.TorusGeometry(3.1, 0.2, 10, 28);
+    for (let i = 0; i < 12; i += 1) {
+      const ring = new THREE.Mesh(ringGeo, ringMatIdle);
+      ring.visible = false;
+      ring.frustumCulled = false;
+      missionRoot.add(ring);
+      missionRings.push(ring);
+    }
+    missionArrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 4), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    missionArrow.rotation.x = Math.PI;
+    missionArrow.visible = false;
+    missionRoot.add(missionArrow);
+
+    // Schanze am Stadtrand: sichtbare Rampe, von der Straße aus anfahrbar.
+    const ramp = new THREE.Group();
+    const len = STUNT_RAMP.length;
+    const h = STUNT_RAMP.height;
+    const w = STUNT_RAMP.width;
+    const angle = Math.atan2(h, len);
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(w, 0.16, Math.hypot(len, h)),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55, metalness: 0.25 }),
+    );
+    deck.position.set(0, h / 2 + 0.02, (Math.cos(angle) * len) / 2);
+    deck.rotation.x = -angle;
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    ramp.add(deck);
+    const supportMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.85 });
+    for (const sx of [-w / 2 + 0.12, w / 2 - 0.12]) {
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.18, h, 0.22), supportMat);
+      back.position.set(sx, h / 2, len * 0.82);
+      ramp.add(back);
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, Math.hypot(len, h)), supportMat);
+      side.position.set(sx, h / 2, (Math.cos(angle) * len) / 2);
+      side.rotation.x = -angle;
+      ramp.add(side);
+    }
+    ramp.position.set(rampLowX, 0, rampLowZ);
+    ramp.rotation.y = Math.atan2(STUNT_RAMP.tx, STUNT_RAMP.tz);
+    missionRoot.add(ramp);
+    rampMesh = ramp;
+
+    // Einfacher Gegner-Wagen für das Duell.
+    const opp = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(1.85, 0.62, 4.3),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.3 }),
+    );
+    body.position.y = 0.62;
+    body.castShadow = true;
+    opp.add(body);
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.52, 2.1),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25, metalness: 0.6 }),
+    );
+    cabin.position.set(0, 1.18, -0.15);
+    opp.add(cabin);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.1), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    bar.position.set(0, 1.5, -0.1);
+    opp.add(bar);
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
+    for (const wx of [-0.92, 0.92]) {
+      for (const wz of [-1.35, 1.35]) {
+        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 0.34, wz);
+        opp.add(wheel);
+      }
+    }
+    opp.visible = false;
+    missionRoot.add(opp);
+    opponentGroup = opp;
+    scene.add(missionRoot);
   };
 
   const frame = (now: number) => {
@@ -570,6 +857,85 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     trafficVisual?.update(simTime, state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
+    // Harter Crash in diesem Bild (für Aufträge und freie Fahrt).
+    const crashedNow = !paused && state.collision && Math.abs(speedBefore) > 2.2;
+
+    // Schanze: Auffahrt startet den Sprung, Landung wird für den Stunt-Auftrag gewertet.
+    if (!paused) {
+      if (!jump.active) {
+        const mdx = state.x - rampLowX;
+        const mdz = state.z - rampLowZ;
+        const along = mdx * STUNT_RAMP.tx + mdz * STUNT_RAMP.tz;
+        const lat = mdx * STUNT_RAMP.nx + mdz * STUNT_RAMP.nz;
+        const movingForward = state.speed > 9 && Math.cos(state.yaw - Math.atan2(STUNT_RAMP.tx, STUNT_RAMP.tz)) > 0.6;
+        if (movingForward && Math.abs(lat) <= STUNT_RAMP.width * 0.58 && along > STUNT_RAMP.length * 0.45 && along < STUNT_RAMP.length + 1.0) {
+          jump.active = true;
+          jump.y = STUNT_RAMP.height * 0.9;
+          jump.vy = state.speed * (STUNT_RAMP.height / STUNT_RAMP.length) + 0.5;
+          jump.takeoffX = state.x;
+          jump.takeoffZ = state.z;
+          jump.yaw = state.yaw;
+        }
+      } else {
+        jump.vy -= 9.81 * dt;
+        jump.y += jump.vy * dt;
+        if (jump.y <= 0 && jump.vy < 0) {
+          jump.y = 0;
+          jump.active = false;
+          const distance = Math.hypot(state.x - jump.takeoffX, state.z - jump.takeoffZ);
+          if (missionRun.status === 'running' && missionRun.def?.type === 'stunt') {
+            missionRun.reportJump({ distance, yawError: wrapBearing(state.yaw - jump.yaw), roll: state.roll });
+          }
+          trauma = Math.min(1, trauma + 0.12);
+          audio.bump(0.5);
+        }
+      }
+    }
+
+    // Aufträge und freie Fahrt.
+    if (!paused) {
+      if (missionRun.status === 'running' && missionRun.def) {
+        const passed = missionRun.update(
+          { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed, lateralSpeed: state.lateralSpeed, skid: state.skid, crashed: crashedNow },
+          dt,
+        );
+        if (passed) audio.blip();
+        const res = missionRun.takeResult();
+        if (res) {
+          res.daily = missionRun.daily;
+          audio.chime(res.success);
+          updateMissionMarkers();
+          options.onMissionFinished?.(res);
+        }
+      } else if (previewMissionId) {
+        const def = getMission(previewMissionId);
+        if (def) {
+          const sp = missionStartPose(def);
+          if (Math.hypot(state.x - sp.x, state.z - sp.z) < 7.5) beginMission(def, previewDaily);
+        }
+      }
+      if (missionRun.status !== 'running') {
+        nearMissCooldown = Math.max(0, nearMissCooldown - dt);
+        let nearMiss = false;
+        if (traffic && speedNow > 9 && nearMissCooldown <= 0) {
+          for (const bot of traffic.bots) {
+            const d = Math.hypot(bot.x - state.x, bot.z - state.z);
+            if (d > 2.2 && d < 4.4 && bot.v > 3) {
+              nearMiss = true;
+              nearMissCooldown = 3;
+              break;
+            }
+          }
+        }
+        freeCombo = freeRideComboStep(
+          freeCombo,
+          { kmh: speedKmhNow, skid: state.skid, drifting: state.skid > 0.32 && speedKmhNow > 25, nearMiss, crashed: crashedNow },
+          dt,
+        );
+      }
+    }
+
+    updateMissionMarkers();
     applyVisual(dt, lastSurface);
     world.update(dt, state.x, state.z);
     emitParticles(dt);
@@ -624,6 +990,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (disposed) return;
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
+      buildMissionVisuals();
       particles = createParticles(200);
       scene.add(particles.points);
       sparks = createParticles(64, { additive: true });
@@ -666,7 +1033,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         const w = window as unknown as Record<string, unknown>;
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
-          player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10 },
+          player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
+          missionHud: missionRun.status === 'running' ? missionRun.hud() : null,
           traffic: traffic!.debug(simTime),
           signals: network!.junctions.map((j) => {
             const c = signalAt(network!, j.index, simTime);
@@ -695,6 +1063,19 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           },
           camera: { fov: Math.round(camera.fov * 10) / 10, x: camPos.x, y: camPos.y, z: camPos.z, trauma: Math.round(trauma * 100) / 100, pullBack: Math.round(Math.max(0, Math.min(1, accelSmooth / 8)) * 100) / 100 },
           manholes: MANHOLES.length,
+          mission: {
+            running: missionRun.status === 'running' ? missionRun.def?.id ?? null : null,
+            status: missionRun.status,
+            timeLeft: Math.round(missionRun.timeLeft * 100) / 100,
+            cpIndex: missionRun.cpIndex,
+            points: Math.round(missionRun.points),
+            combo: Math.round(missionRun.combo * 100) / 100,
+            cargo: missionRun.cargo,
+            jump: { active: jump.active, y: Math.round(jump.y * 100) / 100, vy: Math.round(jump.vy * 100) / 100 },
+            preview: previewMissionId,
+            freeCombo: Math.round(freeCombo * 10) / 10,
+            target: currentMissionTarget(),
+          },
         });
       }
 
@@ -767,6 +1148,35 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     startAudio: () => audio.start(),
     setMuted: (muted: boolean) => audio.setMuted(muted),
+    startMission: (id: string, daily = false) => {
+      const def = getMission(id);
+      if (!def || missionRun.status === 'running') return;
+      bankFreeRideInternal();
+      beginMission(def, daily);
+      pushSnapshot();
+    },
+    setMissionTarget: (id: string | null, daily = false) => {
+      if (missionRun.status === 'running') return;
+      if (id !== null && !getMission(id)) return;
+      previewMissionId = id;
+      previewDaily = daily;
+      updateMissionMarkers();
+      pushSnapshot();
+    },
+    abortMission: () => {
+      if (missionRun.status !== 'running') return;
+      missionRun.abort();
+      missionRun.takeResult();
+      previewMissionId = null;
+      previewDaily = false;
+      updateMissionMarkers();
+      pushSnapshot();
+    },
+    bankFreeRide: () => {
+      const amount = bankFreeRideInternal();
+      pushSnapshot();
+      return amount;
+    },
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -777,6 +1187,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       sparks?.dispose();
       trafficVisual?.dispose();
       pedVisual?.dispose();
+      for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
+      if (missionRoot) disposeObject(missionRoot);
       for (const visual of visuals.values()) visual.dispose();
       for (const root of gltfRoots) disposeObject(root);
       visuals.clear();

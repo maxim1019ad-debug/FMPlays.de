@@ -460,6 +460,53 @@ export class VollgasAudio {
     }
   }
 
+  /** Kurzer Ton für einen erreichten Checkpoint (WebAudio, keine Datei). */
+  blip(): void {
+    this.tone(880, 'sine', 0.09, 0.09, 0.09);
+  }
+
+  /** Erfolgs- oder Fehlschlag-Ton am Auftragsende, mit WebAudio erzeugt. */
+  chime(success: boolean): void {
+    if (success) {
+      this.tone(523.25, 'triangle', 0.14, 0, 0.3);
+      this.tone(659.25, 'triangle', 0.14, 0.09, 0.3);
+      this.tone(783.99, 'triangle', 0.16, 0.18, 0.36);
+    } else {
+      this.tone(392, 'sawtooth', 0.09, 0, 0.24);
+      this.tone(311.13, 'sawtooth', 0.09, 0.11, 0.24);
+      this.tone(233.08, 'sawtooth', 0.09, 0.22, 0.3);
+    }
+  }
+
+  private tone(freq: number, type: OscillatorType, level: number, delay: number, length: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.started || this.disposed || this.muted || !this.mix) return;
+    try {
+      const t0 = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(level, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + length);
+      osc.connect(g);
+      g.connect(this.mix);
+      osc.start(t0);
+      osc.stop(t0 + length + 0.02);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // schon getrennt.
+        }
+      };
+    } catch {
+      // Ton konnte nicht starten.
+    }
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     const ctx = this.ctx;

@@ -1,5 +1,6 @@
-import { ArrowLeft, Bike, Car, Maximize, Minimize, Play, RotateCcw, Sunset, Sun } from 'lucide-react';
+import { ArrowLeft, Bike, Car, ClipboardList, Maximize, Minimize, Play, RotateCcw, Star, Sunset, Sun } from 'lucide-react';
 import { VOLLGAS_TITLE, VOLLGAS_VERSION } from '../shared/constants.ts';
+import { formatMoney } from '../sim/missions.ts';
 import { VEHICLES, formatTopSpeed, getVehicle, type MoodId, type VehicleId } from '../sim/vehicles.ts';
 
 export type VollgasMenuMode = 'start' | 'pause';
@@ -19,6 +20,9 @@ interface VollgasMenuProps {
   onToggleFullscreen: () => void;
   onStart: () => void;
   onReset: () => void;
+  money: number;
+  stars: number;
+  onOpenMissions: () => void;
 }
 
 const ACTION_BUTTON =
@@ -39,6 +43,9 @@ export function VollgasMenu({
   onToggleFullscreen,
   onStart,
   onReset,
+  money,
+  stars,
+  onOpenMissions,
 }: VollgasMenuProps) {
   const isPause = mode === 'pause';
   const activeVehicle = getVehicle(vehicleId);
@@ -68,6 +75,13 @@ export function VollgasMenu({
             className="rounded-md border border-amber-300/50 bg-amber-300/15 px-2 py-1 font-mono text-[10px] font-black text-amber-200"
           >
             {VOLLGAS_VERSION}
+          </span>
+          <span
+            data-testid="vollgas-menu-money"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-emerald-300/40 bg-emerald-300/10 px-2 py-1 font-mono text-[10px] font-black text-emerald-200"
+          >
+            {formatMoney(money)} <span className="text-amber-200">·</span>
+            <Star className="h-3 w-3 fill-amber-300 text-amber-300" /> {stars}
           </span>
         </div>
 
@@ -204,6 +218,15 @@ export function VollgasMenu({
         </p>
 
         <div className="mt-4 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onOpenMissions}
+            data-testid="vollgas-menu-missions-btn"
+            className={`${ACTION_BUTTON} border border-amber-300/50 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25`}
+          >
+            <ClipboardList className="h-4 w-4" />
+            Aufträge · Geld, Bestzeiten, Tages-Auftrag
+          </button>
           <button
             type="button"
             onClick={onStart}

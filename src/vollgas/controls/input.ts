@@ -34,6 +34,9 @@ export class DriveInput {
   tiltEnabled = false;
   tiltRaw = 0;
   private tiltSmoothed = 0;
+  private steerSmoothed = 0;
+  /** Zeit für einen vollen Lenkeinschlag von Anschlag zu Anschlag in Sekunden (Tastatur). */
+  static readonly STEER_TIME = 0.25;
 
   setKey(code: string, down: boolean): void {
     if (down) this.keys.add(code);
@@ -46,6 +49,8 @@ export class DriveInput {
 
   reset(): void {
     this.keys.clear();
+    this.steerSmoothed = 0;
+    this.tiltSmoothed = 0;
     this.touch.gas = false;
     this.touch.brake = false;
     this.touch.left = false;
@@ -62,6 +67,14 @@ export class DriveInput {
     const left = k.has('KeyA') || k.has('ArrowLeft') || this.touch.left ? 1 : 0;
     const right = k.has('KeyD') || k.has('ArrowRight') || this.touch.right ? 1 : 0;
     let steer = right - left;
+    // Lenkwinkel läuft in etwa 0,25 s auf den Zielwert: gehaltene Taste lenkt sauber statt schlagartig.
+    if (!this.tiltEnabled) {
+      const target = Math.max(-1, Math.min(1, steer));
+      const maxDelta = (dt / DriveInput.STEER_TIME) * (target === 0 ? 1.6 : 1);
+      this.steerSmoothed += Math.max(-maxDelta, Math.min(maxDelta, target - this.steerSmoothed));
+      if (Math.abs(this.steerSmoothed) < 0.01 && target === 0) this.steerSmoothed = 0;
+      steer = this.steerSmoothed;
+    }
     if (this.tiltEnabled) {
       const target = this.tiltRaw;
       const rate = Math.min(1, dt * 6);

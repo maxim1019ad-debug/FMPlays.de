@@ -1,0 +1,756 @@
+/**
+ * Vollgas v0.6: Aufträge, Geld, Bestzeiten und Fortschritt.
+ * Reine Logik ohne Three.js, damit Belohnungen, Sterne, Drift-Punkte, Combo und
+ * Speichern/Laden testbar sind. Die Engine zeichnet nur Ringe, Pfeile und die Schanze.
+ */
+import { pointAtDistance, nearestOnTrack } from './track.ts';
+
+export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt';
+export type MissionLevel = 'leicht' | 'mittel' | 'hart';
+export type Medal = 'bronze' | 'silber' | 'gold';
+
+export interface MissionDef {
+  id: string;
+  name: string;
+  type: MissionType;
+  level: MissionLevel;
+  /** Belohnung in Geld (ohne Tages-Bonus). */
+  reward: number;
+  /** So viele Sterne müssen gesammelt sein, damit der Auftrag sichtbar ist. */
+  requiredStars: number;
+  brief: string;
+  /** Start auf der Runde (Bogenlänge in Metern). */
+  startS: number;
+  /** Checkpoints für Zeitrennen und Duell (Bogenlänge). */
+  checkpointsS: number[];
+  /** Zeitlimit in Sekunden (Zeitrennen, Duell, Lieferung, Stunt, Drift). */
+  timeLimit: number;
+  /** Schwellen: bei Zeitaufträgen Sekunden (kleiner ist besser), sonst Punkte oder Meter. */
+  gold: number;
+  silver: number;
+  bronze: number;
+  /** Nur Drift: Zielpunktzahl (mindestens Bronze). */
+  targetPoints?: number;
+  /** Nur Lieferung: Ziel und Mindest-Ladung in Prozent. */
+  destination?: { x: number; z: number; name: string };
+  minCargo?: number;
+  /** Nur Duell: Grundtempo des Gegners in m/s. */
+  opponentBase?: number;
+  /** Nur Stunt: Ort der Schanze (Bogenlänge) und Start davor. */
+  rampS?: number;
+}
+
+/** Schanze am östlichen Stadtrand (auf der Geraden zwischen Nord- und Ostkurve). */
+export const STUNT_RAMP_S = 215;
+export const STUNT_RAMP = (() => {
+  const p = pointAtDistance(STUNT_RAMP_S);
+  return { x: p.x, z: p.z, yaw: Math.atan2(p.tx, p.tz), tx: p.tx, tz: p.tz, nx: p.nx, nz: p.nz, height: 1.05, width: 3.8, length: 5.2 };
+})();
+
+/** Startplatz auf der Runde: auf der rechten Fahrspur, Blick in Fahrtrichtung. */
+export function poseAtS(s: number, lane = 2.6, yawOffset = 0): { x: number; z: number; yaw: number } {
+  const p = pointAtDistance(s);
+  return { x: p.x + p.nx * lane, z: p.z + p.nz * lane, yaw: Math.atan2(p.tx, p.tz) + yawOffset };
+}
+
+export const MISSIONS: readonly MissionDef[] = [
+  {
+    id: 'rundkurs',
+    name: 'Rundkurs am Stadtrand',
+    type: 'race',
+    level: 'leicht',
+    reward: 450,
+    requiredStars: 0,
+    brief: 'Sieben Ringe auf der Nordrunde. Bleib am Gas, die Uhr läuft.',
+    startS: 20,
+    checkpointsS: [80, 140, 200, 260, 320, 380, 440],
+    timeLimit: 26,
+    gold: 18.5,
+    silver: 21.5,
+    bronze: 26,
+  },
+  {
+    id: 'duell-nord',
+    name: 'Duell auf der Nordgeraden',
+    type: 'duel',
+    level: 'leicht',
+    reward: 600,
+    requiredStars: 0,
+    brief: 'Ein Gegner fährt die gleiche Strecke. Komm vor ihm ins Ziel.',
+    startS: 60,
+    checkpointsS: [120, 180, 240, 300, 360],
+    timeLimit: 24,
+    gold: 17,
+    silver: 19.5,
+    bronze: 24,
+    opponentBase: 22.2,
+  },
+  {
+    id: 'lieferung-allee',
+    name: 'Lieferung an die Allee',
+    type: 'delivery',
+    level: 'leicht',
+    reward: 500,
+    requiredStars: 0,
+    brief: 'Heiße Fracht bis ans Ende der Allee. Jeder harte Crash kostet Zeit und Ladung.',
+    startS: 40,
+    checkpointsS: [],
+    timeLimit: 24,
+    gold: 14.5,
+    silver: 17.5,
+    bronze: 24,
+    destination: { x: -58, z: 48.5, name: 'Allee-Süd' },
+    minCargo: 70,
+  },
+  {
+    id: 'drift-platz',
+    name: 'Drift auf dem Platz',
+    type: 'drift',
+    level: 'mittel',
+    reward: 900,
+    requiredStars: 2,
+    brief: '60 Sekunden Querschlupf auf dem Platz. Combo steigt, solange du keinen Crash baust.',
+    startS: 0,
+    checkpointsS: [],
+    timeLimit: 60,
+    gold: 4200,
+    silver: 3000,
+    bronze: 2000,
+    targetPoints: 2000,
+  },
+  {
+    id: 'stunt-schanze',
+    name: 'Sprung an der Schanze',
+    type: 'stunt',
+    level: 'mittel',
+    reward: 1200,
+    requiredStars: 2,
+    brief: 'Mit Tempo über die Schanze am Stadtrand. Weit und sauber landen, sonst zählt es nicht.',
+    startS: 186,
+    checkpointsS: [],
+    timeLimit: 45,
+    gold: 34,
+    silver: 24,
+    bronze: 14,
+    rampS: STUNT_RAMP_S,
+  },
+  {
+    id: 'stadt-sprint',
+    name: 'Stadt-Sprint',
+    type: 'race',
+    level: 'hart',
+    reward: 1500,
+    requiredStars: 5,
+    brief: 'Neun Ringe durch die Südkurve. Kein Fehler, keine Zeit zu verlieren.',
+    startS: 470,
+    checkpointsS: [520, 580, 640, 700, 760, 820, 880, 940, 1000],
+    timeLimit: 30,
+    gold: 22,
+    silver: 25,
+    bronze: 30,
+  },
+  {
+    id: 'duell-sued',
+    name: 'Duell in der Südkurve',
+    type: 'duel',
+    level: 'hart',
+    reward: 1800,
+    requiredStars: 5,
+    brief: 'Der Gegner kennt die Kurven. Halte dagegen und komm zuerst an.',
+    startS: 690,
+    checkpointsS: [740, 780, 820, 860, 900, 940, 980],
+    timeLimit: 29,
+    gold: 21,
+    silver: 24,
+    bronze: 29,
+    opponentBase: 21.5,
+  },
+  {
+    id: 'lieferung-ost',
+    name: 'Nachtlieferung ans Ostende',
+    type: 'delivery',
+    level: 'hart',
+    reward: 2500,
+    requiredStars: 5,
+    brief: 'Weit weg und zerbrechlich. Zwei harte Crashes und die Ladung ist hin.',
+    startS: 300,
+    checkpointsS: [],
+    timeLimit: 30,
+    gold: 20,
+    silver: 24,
+    bronze: 30,
+    destination: { x: 88, z: 10.6, name: 'Ostende' },
+    minCargo: 70,
+  },
+];
+
+export function getMission(id: string): MissionDef | undefined {
+  return MISSIONS.find((m) => m.id === id);
+}
+
+export function totalStars(progress: Progress): number {
+  let sum = 0;
+  for (const m of MISSIONS) sum += progress.best[m.id]?.stars ?? 0;
+  return sum;
+}
+
+/** Aufträge, die bei diesem Sternestand sichtbar sind. */
+export function visibleMissions(stars: number): MissionDef[] {
+  return MISSIONS.filter((m) => stars >= m.requiredStars);
+}
+
+/** Nächste Stufe: wie viele Sterne fehlen bis zum nächsten versteckten Auftrag. */
+export function nextUnlock(stars: number): { requiredStars: number; missing: number } | null {
+  let next: number | null = null;
+  for (const m of MISSIONS) {
+    if (m.requiredStars > stars && (next === null || m.requiredStars < next)) next = m.requiredStars;
+  }
+  return next === null ? null : { requiredStars: next, missing: next - stars };
+}
+
+// ---------- Sterne, Medaillen, Belohnung ----------
+
+export function starsForTime(time: number, gold: number, silver: number, limit: number): number {
+  if (!Number.isFinite(time) || time > limit) return 0;
+  if (time <= gold) return 3;
+  if (time <= silver) return 2;
+  return 1;
+}
+
+export function starsForScore(score: number, bronze: number, silver: number, gold: number): number {
+  if (!Number.isFinite(score) || score < bronze) return 0;
+  if (score >= gold) return 3;
+  if (score >= silver) return 2;
+  return 1;
+}
+
+export function medalForStars(stars: number): Medal | null {
+  if (stars >= 3) return 'gold';
+  if (stars === 2) return 'silber';
+  if (stars === 1) return 'bronze';
+  return null;
+}
+
+/** Belohnung: nur bei Erfolg, Tagesauftrag zahlt doppelt. */
+export function moneyForResult(mission: MissionDef, success: boolean, daily = false): number {
+  if (!success) return 0;
+  return Math.round(mission.reward * (daily ? 2 : 1));
+}
+
+// ---------- Fortschritt: Geld und Bestzeiten (localStorage) ----------
+
+export const PROGRESS_STORAGE_KEY = 'fmplays_vollgas_progress_v1';
+
+export interface BestEntry {
+  stars: number;
+  /** Beste Zeit in Sekunden (Zeitrennen, Duell, Lieferung). */
+  time?: number;
+  /** Beste Punktzahl (Drift). */
+  points?: number;
+  /** Beste Weite in Metern (Stunt). */
+  distance?: number;
+  medal?: Medal;
+  runs: number;
+}
+
+export interface Progress {
+  money: number;
+  best: Record<string, BestEntry>;
+}
+
+export function emptyProgress(): Progress {
+  return { money: 0, best: {} };
+}
+
+export function parseProgress(raw: string | null): Progress {
+  if (!raw) return emptyProgress();
+  try {
+    const data = JSON.parse(raw) as { money?: unknown; best?: unknown };
+    const money = typeof data.money === 'number' && Number.isFinite(data.money) ? Math.max(0, Math.floor(data.money)) : 0;
+    const best: Record<string, BestEntry> = {};
+    if (data.best && typeof data.best === 'object') {
+      for (const [id, value] of Object.entries(data.best as Record<string, unknown>)) {
+        if (!getMission(id) || !value || typeof value !== 'object') continue;
+        const v = value as Record<string, unknown>;
+        const entry: BestEntry = {
+          stars: clampInt(v.stars, 0, 3),
+          runs: clampInt(v.runs, 0, 100000),
+        };
+        if (typeof v.time === 'number' && Number.isFinite(v.time) && v.time > 0) entry.time = v.time;
+        if (typeof v.points === 'number' && Number.isFinite(v.points) && v.points > 0) entry.points = v.points;
+        if (typeof v.distance === 'number' && Number.isFinite(v.distance) && v.distance > 0) entry.distance = v.distance;
+        const medal = medalForStars(entry.stars);
+        if (medal) entry.medal = medal;
+        best[id] = entry;
+      }
+    }
+    return { money, best };
+  } catch {
+    return emptyProgress();
+  }
+}
+
+export function serializeProgress(progress: Progress): string {
+  return JSON.stringify({ v: 1, money: progress.money, best: progress.best });
+}
+
+function clampInt(value: unknown, lo: number, hi: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : 0;
+  return Math.min(hi, Math.max(lo, n));
+}
+
+export interface FinishPayload {
+  missionId: string;
+  success: boolean;
+  stars: number;
+  timeUsed?: number;
+  points?: number;
+  distance?: number;
+  cargo?: number;
+  reason?: string;
+  /** Auftrag war der Tages-Auftrag (zahlt doppelt). */
+  daily?: boolean;
+}
+
+export interface AppliedResult {
+  progress: Progress;
+  reward: number;
+  stars: number;
+  record: boolean;
+  medal: Medal | null;
+}
+
+/** Geld hübsch mit deutschem Tausenderpunkt, z. B. "1.250 €". */
+export function formatMoney(value: number): string {
+  const n = Math.max(0, Math.round(value));
+  return `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €`;
+}
+
+/** Schreibt Erfolg in den Fortschritt: Geld gutschreiben, Bestzeit/Punkte/Weite nur verbessern. */
+export function applyMissionResult(progress: Progress, mission: MissionDef, result: FinishPayload, daily = false): AppliedResult {
+  if (!result.success || result.stars <= 0) {
+    return { progress, reward: 0, stars: 0, record: false, medal: null };
+  }
+  const reward = moneyForResult(mission, true, daily);
+  const prev = progress.best[mission.id];
+  const stars = clampInt(result.stars, 1, 3);
+  const entry: BestEntry = prev ? { ...prev } : { stars, runs: 0 };
+  let record = false;
+  if (!prev) record = true;
+  if (stars > entry.stars) {
+    entry.stars = stars;
+    record = true;
+  }
+  if (mission.type === 'drift') {
+    const points = result.points ?? 0;
+    if (entry.points === undefined || points > entry.points) {
+      if (entry.points !== undefined) record = true;
+      entry.points = points;
+    }
+  } else if (mission.type === 'stunt') {
+    const distance = result.distance ?? 0;
+    if (entry.distance === undefined || distance > entry.distance) {
+      if (entry.distance !== undefined) record = true;
+      entry.distance = distance;
+    }
+  } else {
+    const time = result.timeUsed ?? 0;
+    if (entry.time === undefined || (time > 0 && time < entry.time)) {
+      if (entry.time !== undefined) record = true;
+      entry.time = time;
+    }
+  }
+  entry.runs += 1;
+  entry.medal = medalForStars(entry.stars) ?? undefined;
+  const best = { ...progress.best, [mission.id]: entry };
+  return {
+    progress: { money: progress.money + reward, best },
+    reward,
+    stars,
+    record,
+    medal: medalForStars(stars),
+  };
+}
+
+/** Bucht freie Fahrt: Combo in kleines Geld umwandeln (gedeckelt, keine Inflation). */
+export function bankFreeRide(progress: Progress, combo: number): { progress: Progress; amount: number } {
+  const amount = freeRoamPayout(combo);
+  if (amount <= 0) return { progress, amount: 0 };
+  return { progress: { ...progress, money: progress.money + amount }, amount };
+}
+
+// ---------- Tages-Auftrag ----------
+
+/** Lokales Kalenderdatum als JJJJ-MM-TT. */
+export function dateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Gleiches Datum, gleicher Auftrag: deterministisch aus den frühen Aufträgen gewählt. */
+export function dailyMissionFor(key: string, missions: readonly MissionDef[] = MISSIONS): MissionDef {
+  const pool = missions.filter((m) => m.requiredStars <= 2);
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return pool[hash % pool.length]!;
+}
+
+// ---------- Drift-Punkte und Combo ----------
+
+export function slipAngleDeg(lateralSpeed: number, speed: number): number {
+  return (Math.atan2(Math.abs(lateralSpeed), Math.max(Math.abs(speed), 0.5)) * 180) / Math.PI;
+}
+
+/** Punkte pro Sekunde: Querschlupf über 12 Grad mal Tempo mal Combo (Deckung 2,2). */
+export function driftPointsPerSecond(slipDeg: number, kmh: number, combo: number): number {
+  if (slipDeg <= 12 || kmh <= 20) return 0;
+  const angle = Math.min(2.2, (slipDeg - 12) / 13);
+  return angle * (kmh / 3.6) * 2.2 * Math.max(1, combo);
+}
+
+/** Combo: steigt beim Driften bis 4, fällt sonst langsam auf 1, Crash setzt auf 1 zurück. */
+export function driftComboStep(combo: number, drifting: boolean, crashed: boolean, dt: number): number {
+  if (crashed) return 1;
+  if (drifting) return Math.min(4, combo + 0.35 * dt);
+  return Math.max(1, combo - 0.8 * dt);
+}
+
+// ---------- Freie Fahrt: Combo und Auszahlung ----------
+
+export interface FreeRideSample {
+  kmh: number;
+  skid: number;
+  drifting: boolean;
+  nearMiss: boolean;
+  crashed: boolean;
+}
+
+export const FREE_RIDE_MIN_COMBO = 150;
+
+/** Combo in freier Fahrt: Speed über 100 km/h, Drift und Beinahe-Crashes; Unfall setzt auf 0. */
+export function freeRideComboStep(combo: number, sample: FreeRideSample, dt: number): number {
+  if (sample.crashed) return 0;
+  let next = combo;
+  if (sample.kmh > 100) next += ((sample.kmh - 100) / 100) * 6 * dt;
+  if (sample.drifting) next += sample.skid * sample.kmh * 0.12 * dt;
+  if (sample.nearMiss) next += 25;
+  return Math.min(600, next);
+}
+
+/** Am Ende der Fahrt: Combo in Geld, klein und gedeckelt. */
+export function freeRoamPayout(combo: number): number {
+  if (!Number.isFinite(combo) || combo < FREE_RIDE_MIN_COMBO) return 0;
+  return Math.min(20, Math.floor(combo / 80));
+}
+
+// ---------- Laufender Auftrag (Laufzeit-Logik) ----------
+
+export type MissionStatus = 'idle' | 'running' | 'success' | 'failed';
+export type TargetKind = 'checkpoint' | 'destination' | 'ramp' | 'none';
+
+export interface RunSample {
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  lateralSpeed: number;
+  skid: number;
+  /** Harter Crash in diesem Bild (Wand, Haus, Weltgrenze). */
+  crashed: boolean;
+}
+
+export interface MissionHud {
+  id: string;
+  name: string;
+  type: MissionType;
+  daily: boolean;
+  status: MissionStatus;
+  timeLeft: number;
+  elapsed: number;
+  checkpointIndex: number;
+  checkpointCount: number;
+  targetKind: TargetKind;
+  targetX: number;
+  targetZ: number;
+  distance: number;
+  /** Winkeldifferenz zum Ziel in Radiant: 0 = geradeaus, positiv = links, negativ = rechts. */
+  bearing: number;
+  points: number;
+  combo: number;
+  cargo: number;
+  opponentX: number | null;
+  opponentZ: number | null;
+  opponentProgress: number;
+}
+
+export interface JumpResult {
+  distance: number;
+  yawError: number;
+  roll: number;
+}
+
+const wrapAngle = (a: number): number => {
+  let x = a;
+  while (x > Math.PI) x -= Math.PI * 2;
+  while (x < -Math.PI) x += Math.PI * 2;
+  return x;
+};
+
+export class MissionRun {
+  def: MissionDef | null = null;
+  daily = false;
+  status: MissionStatus = 'idle';
+  elapsed = 0;
+  timeLeft = 0;
+  cpIndex = 0;
+  points = 0;
+  combo = 1;
+  cargo = 100;
+  oppS = 0;
+  opponentBase = 0;
+  private lastCrashAt = -10;
+  private lastTargetX = 0;
+  private lastTargetZ = 0;
+  private lastTargetKind: TargetKind = 'none';
+  private lastDistance = 0;
+  private lastBearing = 0;
+  private result: FinishPayload | null = null;
+
+  start(def: MissionDef, daily: boolean): void {
+    this.def = def;
+    this.daily = daily;
+    this.status = 'running';
+    this.elapsed = 0;
+    this.timeLeft = def.timeLimit;
+    this.cpIndex = 0;
+    this.points = 0;
+    this.combo = 1;
+    this.cargo = 100;
+    this.oppS = def.startS + 6;
+    this.opponentBase = def.opponentBase ?? 22;
+    this.lastCrashAt = -10;
+    this.result = null;
+  }
+
+  abort(): FinishPayload | null {
+    if (this.status !== 'running' || !this.def) return null;
+    this.status = 'failed';
+    this.result = { missionId: this.def.id, success: false, stars: 0, reason: 'Abgebrochen' };
+    return this.result;
+  }
+
+  /** Ergebnis abholen (einmal) und Auftrag beenden. Ohne Ergebnis bleibt der Auftrag stehen. */
+  takeResult(): FinishPayload | null {
+    if (!this.result) return null;
+    const r = this.result;
+    this.result = null;
+    this.def = null;
+    this.status = 'idle';
+    return r;
+  }
+
+  private finish(success: boolean, reason?: string, extra: Partial<FinishPayload> = {}): void {
+    if (!this.def || this.status !== 'running') return;
+    this.status = success ? 'success' : 'failed';
+    this.result = {
+      missionId: this.def.id,
+      success,
+      stars: extra.stars ?? 0,
+      timeUsed: extra.timeUsed ?? this.elapsed,
+      points: extra.points,
+      distance: extra.distance,
+      cargo: extra.cargo ?? this.cargo,
+      reason,
+    };
+  }
+
+  private isHardCrash(sample: RunSample): boolean {
+    if (!sample.crashed) return false;
+    if (this.elapsed - this.lastCrashAt < 0.6) return false;
+    this.lastCrashAt = this.elapsed;
+    return true;
+  }
+
+  /** Ein Bild weiterrechnen. Gibt true zurück, wenn gerade ein Checkpoint erreicht wurde. */
+  update(sample: RunSample, dt: number): boolean {
+    const def = this.def;
+    if (!def || this.status !== 'running') return false;
+    let passedCheckpoint = false;
+    this.elapsed += dt;
+    this.timeLeft = Math.max(0, def.timeLimit - this.elapsed);
+
+    if (def.type === 'drift') {
+      const slip = slipAngleDeg(sample.lateralSpeed, sample.speed);
+      const kmh = Math.abs(sample.speed) * 3.6;
+      const drifting = slip > 12 && kmh > 20 && !sample.crashed;
+      const crashed = sample.crashed && this.isHardCrash(sample);
+      this.combo = driftComboStep(this.combo, drifting, crashed, dt);
+      if (drifting) this.points += driftPointsPerSecond(slip, kmh, this.combo) * dt;
+      this.lastTargetKind = 'none';
+      this.lastDistance = 0;
+      this.lastBearing = 0;
+      if (this.elapsed >= def.timeLimit) {
+        const stars = starsForScore(this.points, def.bronze, def.silver, def.gold);
+        if (stars > 0) this.finish(true, undefined, { stars, points: Math.round(this.points) });
+        else this.finish(false, 'Zielpunktzahl nicht erreicht', { points: Math.round(this.points) });
+      }
+      return false;
+    }
+
+    // Zeitaufträge: Zeit abgelaufen -> Fehlschlag.
+    if (this.timeLeft <= 0) {
+      this.finish(false, 'Zeit abgelaufen');
+      return false;
+    }
+
+    if (def.type === 'race' || def.type === 'duel') {
+      const cp = def.checkpointsS[this.cpIndex] ?? def.checkpointsS[def.checkpointsS.length - 1]!;
+      const target = poseAtS(cp, 0);
+      this.setTarget('checkpoint', target.x, target.z, sample);
+      const hitRadius = 6.5;
+      if (Math.hypot(sample.x - target.x, sample.z - target.z) <= hitRadius) {
+        this.cpIndex += 1;
+        passedCheckpoint = true;
+        if (this.cpIndex >= def.checkpointsS.length) {
+          const stars = starsForTime(this.elapsed, def.gold, def.silver, def.timeLimit);
+          this.finish(true, undefined, { stars: Math.max(1, stars), timeUsed: this.elapsed });
+          return passedCheckpoint;
+        }
+      }
+      if (def.type === 'duel') {
+        // Gummiband: liegt der Gegner vorn, wird er etwas langsamer, liegt er hinten, zieht er an.
+        const playerS = nearestOnTrack(sample.x, sample.z).s;
+        const lead = this.oppS - playerS;
+        const band = Math.max(-1, Math.min(1, lead / 60));
+        const v = this.opponentBase * (1 - 0.12 * band);
+        this.oppS += v * dt;
+        const endS = def.checkpointsS[def.checkpointsS.length - 1]!;
+        if (this.oppS >= endS && this.status === 'running') {
+          this.finish(false, 'Gegner war zuerst da');
+        }
+      }
+      return passedCheckpoint;
+    }
+
+    if (def.type === 'delivery' && def.destination) {
+      this.setTarget('destination', def.destination.x, def.destination.z, sample);
+      if (this.isHardCrash(sample)) {
+        this.cargo = Math.max(0, this.cargo - 30);
+        this.elapsed += 3;
+        this.timeLeft = Math.max(0, def.timeLimit - this.elapsed);
+        if (this.cargo < (def.minCargo ?? 70)) {
+          this.finish(false, 'Ladung gebrochen');
+          return false;
+        }
+      }
+      if (Math.hypot(sample.x - def.destination.x, sample.z - def.destination.z) <= 7.5) {
+        const stars = starsForTime(this.elapsed, def.gold, def.silver, def.timeLimit);
+        if (stars > 0) this.finish(true, undefined, { stars, timeUsed: this.elapsed, cargo: this.cargo });
+        else this.finish(false, 'Zeit abgelaufen', { cargo: this.cargo });
+      }
+      return false;
+    }
+
+    if (def.type === 'stunt') {
+      const ramp = poseAtS(def.rampS ?? STUNT_RAMP_S, 0);
+      this.setTarget('ramp', ramp.x, ramp.z, sample);
+      return false;
+    }
+
+    this.lastTargetKind = 'none';
+    return false;
+  }
+
+  /** Landung der Schanze melden. */
+  reportJump(j: JumpResult): void {
+    const def = this.def;
+    if (!def || this.status !== 'running' || def.type !== 'stunt') return;
+    if (Math.abs(j.yawError) > 0.35 || Math.abs(j.roll) > 0.25) {
+      this.finish(false, 'Schief gelandet', { distance: Math.round(j.distance * 10) / 10 });
+      return;
+    }
+    const stars = starsForScore(j.distance, def.bronze, def.silver, def.gold);
+    if (stars <= 0) {
+      this.finish(false, 'Zu kurz gesprungen', { distance: Math.round(j.distance * 10) / 10 });
+      return;
+    }
+    this.finish(true, undefined, { stars, distance: Math.round(j.distance * 10) / 10 });
+  }
+
+  private setTarget(kind: TargetKind, x: number, z: number, sample: RunSample): void {
+    this.lastTargetKind = kind;
+    this.lastTargetX = x;
+    this.lastTargetZ = z;
+    const dx = x - sample.x;
+    const dz = z - sample.z;
+    this.lastDistance = Math.hypot(dx, dz);
+    this.lastBearing = wrapAngle(Math.atan2(dx, dz) - sample.yaw);
+  }
+
+  /** Position des Duell-Gegners (gleiche Runde, rechte Fahrspur). */
+  opponentPose(): { x: number; z: number; yaw: number } | null {
+    const def = this.def;
+    if (!def || def.type !== 'duel') return null;
+    const p = poseAtS(this.oppS, 2.6);
+    return p;
+  }
+
+  /** Kompass zum Startpunkt (vor dem Start) oder zum aktuellen Ziel. */
+  hud(startPose?: { x: number; z: number } | null, player?: { x: number; z: number; yaw: number } | null): MissionHud | null {
+    const def = this.def;
+    if (!def) return null;
+    let targetKind = this.lastTargetKind;
+    let targetX = this.lastTargetX;
+    let targetZ = this.lastTargetZ;
+    let distance = this.lastDistance;
+    let bearing = this.lastBearing;
+    if (this.status === 'idle' && startPose && player) {
+      targetKind = def.type === 'drift' ? 'none' : 'checkpoint';
+      targetX = startPose.x;
+      targetZ = startPose.z;
+      const dx = targetX - player.x;
+      const dz = targetZ - player.z;
+      distance = Math.hypot(dx, dz);
+      bearing = wrapAngle(Math.atan2(dx, dz) - player.yaw);
+    }
+    if (def.type === 'drift') targetKind = 'none';
+    const opp = this.opponentPose();
+    const endS = def.checkpointsS[def.checkpointsS.length - 1] ?? def.startS;
+    const oppProgress = def.type === 'duel' ? Math.max(0, Math.min(1, (this.oppS - def.startS) / Math.max(1, endS - def.startS))) : 0;
+    return {
+      id: def.id,
+      name: def.name,
+      type: def.type,
+      daily: this.daily,
+      status: this.status,
+      timeLeft: this.timeLeft,
+      elapsed: this.elapsed,
+      checkpointIndex: this.cpIndex,
+      checkpointCount: def.checkpointsS.length,
+      targetKind,
+      targetX,
+      targetZ,
+      distance,
+      bearing,
+      points: Math.round(this.points),
+      combo: this.combo,
+      cargo: this.cargo,
+      opponentX: opp ? opp.x : null,
+      opponentZ: opp ? opp.z : null,
+      opponentProgress: oppProgress,
+    };
+  }
+}
+
+/** Startplatz eines Auftrags (für Teleport und Marker). */
+export function missionStartPose(def: MissionDef): { x: number; z: number; yaw: number } {
+  // Drift startet auf dem offenen Platz südlich des Brunnens (nicht im Brunnen).
+  if (def.type === 'drift') return { x: -58, z: 33, yaw: 0 };
+  if (def.type === 'stunt') return poseAtS(def.startS, 0);
+  return poseAtS(def.startS, 2.6);
+}
