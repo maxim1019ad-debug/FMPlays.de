@@ -1,5 +1,18 @@
 # Credits – FMPlays
 
+## Vollgas v1.16 – Fahrgefühl, Lenkhilfe und Strecken
+
+Eigene Umsetzung ohne fremde Marken: Der Lenkwinkel sinkt mit steigendem Tempo sanft (bei 130 km/h
+ist der rechnerische Wendekreis 539 m statt 358 m; bei 30 km/h bleibt er bei 18,6 m, real jetzt
+statt rund 34–38 m), und die Reifen greifen schon bei niedrigem Tempo voll. Eine abschaltbare
+Lenkhilfe bremst früh vor engen Kurven, lenkt leicht von Wänden weg und hält den Wagen auf der
+Rennstrecke; sie greift bei Tastatur, Gamepad und Touch gleich. Altstadt-Rennen: echte 90-Grad-Kurven
+mit Radius 10 m statt 4,2 m. Autobahn: Standstreifen 3,8 m statt 2,4 m (auf Spur 0 5,55 m statt
+4,15 m bis zur Außenkante), breitere Rampen und Zubringer. Gegner auf leicht sind etwas langsamer
+und fahren sauberer. Der Drift-Platz ist von 26 m auf 31 m Radius gewachsen und hat einen weichen
+Rand ohne Festkleben; die Drift-Mission mit Bronze 2000 ist mit Tastatur schaffbar (geprüft:
+4.431 Punkte, Gold). Keine fremden Marken, keine neuen Features.
+
 ## Vollgas v1.15 – Alte Mucken aus v1.7/v1.8 ausgebügelt
 
 Eigene Umsetzung ohne fremde Marken: Im Hafen prüft die Kollision jetzt die ganze Fahrzeuglänge,

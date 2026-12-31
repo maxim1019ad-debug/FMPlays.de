@@ -170,8 +170,8 @@ export interface SideRoad {
   s: number;
 }
 
-/** Zentraler Platz, an dem Allee und Diagonalstraße enden. */
-export const PLAZA = { x: -58, z: 20, radius: 26 } as const;
+/** Zentraler Platz, an dem Allee und Diagonalstraße enden (v1.16: größer für den Drift-Platz). */
+export const PLAZA = { x: -58, z: 20, radius: 31 } as const;
 
 /**
  * Autohändler "Kurvenwerk" an der Nordgeraden (südlich der Straße, außerhalb der Runde).
@@ -207,9 +207,9 @@ function sideRoad(
 }
 
 export const SIDE_ROADS: readonly SideRoad[] = [
-  sideRoad('allee', 'Allee', -58, 171.1, 0, -1, 125.5, 4.6, 2.4),
+  sideRoad('allee', 'Allee', -58, 171.1, 0, -1, 120.0, 4.6, 2.4),
   sideRoad('ost', 'Oststraße', 234.3, 29.6, -0.992, -0.125, 152, 4.2, 2.2),
-  sideRoad('diagonal', 'Diagonalstraße', -203.1, -112.1, 0.7395, 0.6732, 170, 4.2, 2.2),
+  sideRoad('diagonal', 'Diagonalstraße', -203.1, -112.1, 0.7395, 0.6732, 164.5, 4.2, 2.2),
 ];
 
 /** Zufahrt zu einem neuen Viertel (Hafen oder Altstadt), beginnt auf der Runde. */

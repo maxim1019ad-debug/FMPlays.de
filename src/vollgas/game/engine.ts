@@ -20,7 +20,8 @@ import {
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { isNpcNight, NpcSystem, type NpcDialogView, type NpcNearest, type NpcReward } from '../sim/npcs.ts';
-import { DEALER, MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import { DEALER, MANHOLES, PLAZA, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import { applySteeringAssist } from '../sim/assist.ts';
 import {
   DEALER_RETURN_RADIUS,
   startTestDrive as createTestDrive,
@@ -259,6 +260,8 @@ export interface VollgasEngineOptions {
   mood: MoodId;
   /** Dynamische Tageszeit beim Start (Tag -> Abend -> Nacht in ca. 6 min). */
   dynamic?: boolean;
+  /** Milde Lenkhilfe (v1.16), Standard an; in den Einstellungen abschaltbar. */
+  steeringAssist?: boolean;
   /** Tuning-Stände aller Autos (Werkstatt). */
   tuning?: TuningStore;
   cameraMode?: CameraMode;
@@ -287,6 +290,8 @@ export interface VollgasEngine {
   setMood(mood: MoodId): void;
   /** Schaltet die dynamische Tageszeit an oder aus. */
   setDynamic(on: boolean): void;
+  /** Schaltet die milde Lenkhilfe an oder aus (v1.16). */
+  setSteeringAssist(on: boolean): void;
   /** Übernimmt neue Tuning-Stände und Lackfarben (Werkstatt). */
   setTuning(store: TuningStore): void;
   setCameraMode(mode: CameraMode): void;
@@ -406,6 +411,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setVehicle: noop,
       setMood: noop,
       setDynamic: noop,
+      setSteeringAssist: noop,
       setTuning: noop,
       setCameraMode: noop,
       cycleCamera: () => 'chase',
@@ -608,6 +614,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let rainSys: RainSystem | null = null;
   // Stimmung, dynamische Tageszeit und Blitz.
   let dynamic = options.dynamic === true;
+  let steeringAssist = options.steeringAssist !== false;
   let phase = phaseForMood(options.mood);
   let rain = isWetMood(options.mood);
   let lightningFlash = 0;
@@ -1384,6 +1391,23 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         spikeTimer = Math.max(0, spikeTimer - dt);
         lastDrive.throttle *= 0.5;
       }
+      // v1.16: Milde Lenkhilfe (abschaltbar) – gilt für Tastatur, Gamepad und Touch gleich.
+      const driftRunning = missionRun.status === 'running' && missionRun.def?.type === 'drift';
+      if (steeringAssist && !devAutopilot && world) {
+        const blockedPoint = (cx: number, cz: number): boolean =>
+          world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
+        lastDrive = applySteeringAssist(
+          lastDrive,
+          state,
+          spec,
+          {
+            isBlocked: blockedPoint,
+            route: raceSession?.route ?? null,
+            arena: driftRunning ? { x: PLAZA.x, z: PLAZA.z, radius: PLAZA.radius + 0.8 } : null,
+          },
+          dt,
+        );
+      }
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
         wet: isWetMood(mood),
@@ -1404,6 +1428,32 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           return false;
         },
       }));
+      // v1.16: Weicher Drift-Rand statt harter Wand – sanft zurückziehen, Tempo quer erhalten.
+      if (driftRunning) {
+        const limit = PLAZA.radius + 0.8;
+        const dx = state.x - PLAZA.x;
+        const dz = state.z - PLAZA.z;
+        const r = Math.hypot(dx, dz);
+        const softStart = limit - 2.2;
+        if (r > softStart && r > 0.01) {
+          const nx = dx / r;
+          const nz = dz / r;
+          const over = r - softStart;
+          const outward = state.vx * nx + state.vz * nz;
+          if (outward > 0) {
+            const damp = Math.min(1, dt * (1.2 + over * 1.8));
+            state.vx -= nx * outward * damp;
+            state.vz -= nz * outward * damp;
+          }
+          const pull = Math.min(over, (0.8 + over * 3.0) * dt);
+          state.x -= nx * pull;
+          state.z -= nz * pull;
+          const fx2 = Math.sin(state.yaw);
+          const fz2 = Math.cos(state.yaw);
+          state.speed = state.vx * fx2 + state.vz * fz2;
+          state.lateralSpeed = state.vx * -fz2 + state.vz * fx2;
+        }
+      }
       if (spikeTimer > 0) {
         // Platter Reifen (v1.14): 4,5 s deutlich weniger Vortrieb und zusätzlicher Rollwiderstand.
         const v = Math.hypot(state.vx, state.vz);
@@ -1701,7 +1751,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!paused && raceSession && raceDef) {
       const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed }, (bx, bz) => world!.isBlocked(bx, bz));
       if (ev === 'start') audio.blip();
-      if (raceSession.resolveCollisions(state)) {
+      if (raceSession.resolveCollisions(state, (bx, bz) => world!.isBlocked(bx, bz))) {
         const visualNow = visuals.get(vehicleId);
         if (visualNow) visualNow.root.position.set(state.x, 0, state.z);
       }
@@ -2028,6 +2078,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           camera: { fov: Math.round(camera.fov * 10) / 10, x: camPos.x, y: camPos.y, z: camPos.z, trauma: Math.round(trauma * 100) / 100, pullBack: Math.round(Math.max(0, Math.min(1, accelSmooth / 8)) * 100) / 100 },
           manholes: MANHOLES.length,
           district: districtAt(state.x, state.z),
+          assist: steeringAssist,
           districts: {
             hafenBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtHafen').length : 0,
             altstadtBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtAltstadt').length : 0,
@@ -2118,6 +2169,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     setDynamic: (on: boolean) => {
       setDynamicInternal(on);
+    },
+    setSteeringAssist: (on: boolean) => {
+      steeringAssist = on;
+      pushSnapshot();
     },
     setTuning: (store: TuningStore) => {
       tuningStore = { ...store };

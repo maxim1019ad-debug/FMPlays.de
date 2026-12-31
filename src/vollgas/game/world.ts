@@ -2398,11 +2398,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     for (let deg = 0; deg < 360; deg += 24) {
       const a = (deg * Math.PI) / 180;
       if (nearEntrance(a)) continue;
-      const x = PLAZA.x + Math.cos(a) * 29.2;
-      const z = PLAZA.z + Math.sin(a) * 29.2;
+      const x = PLAZA.x + Math.cos(a) * (PLAZA.radius + 3.2);
+      const z = PLAZA.z + Math.sin(a) * (PLAZA.radius + 3.2);
       if (propFree(x, z, 1.2) || Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.radius + 1.6) addTree(x, z, 1.0 + rng() * 0.3);
-      const bx = PLAZA.x + Math.cos(a + 0.21) * 27.9;
-      const bz = PLAZA.z + Math.sin(a + 0.21) * 27.9;
+      const bx = PLAZA.x + Math.cos(a + 0.21) * (PLAZA.radius + 1.9);
+      const bz = PLAZA.z + Math.sin(a + 0.21) * (PLAZA.radius + 1.9);
       addBush(bx, bz, 0.85 + rng() * 0.3);
     }
   }
@@ -2465,13 +2465,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   // Bänke und Büsche am Platz
   for (const deg of [8, 50, 126, 166, 250, 292]) {
     const a = (deg * Math.PI) / 180;
-    const bx = PLAZA.x + Math.cos(a) * 22.2;
-    const bz = PLAZA.z + Math.sin(a) * 22.2;
+    const bx = PLAZA.x + Math.cos(a) * (PLAZA.radius - 3.8);
+    const bz = PLAZA.z + Math.sin(a) * (PLAZA.radius - 3.8);
     addBench(bx, bz, Math.atan2(PLAZA.x - bx, PLAZA.z - bz));
   }
   for (const deg of [0, 24, 48, 120, 144, 168, 192, 240, 264, 288, 312, 336]) {
     const a = (deg * Math.PI) / 180;
-    addBush(PLAZA.x + Math.cos(a) * 25.1, PLAZA.z + Math.sin(a) * 25.1, 0.72 + rng() * 0.24);
+    addBush(PLAZA.x + Math.cos(a) * (PLAZA.radius - 0.9), PLAZA.z + Math.sin(a) * (PLAZA.radius - 0.9), 0.72 + rng() * 0.24);
   }
   // Bänke an der Allee
   for (const along of [46, 84]) {
@@ -2489,7 +2489,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   };
   for (const deg of [28, 108, 206, 334]) {
     const a = (deg * Math.PI) / 180;
-    addBin(PLAZA.x + Math.cos(a) * 23.2, PLAZA.z + Math.sin(a) * 23.2);
+    addBin(PLAZA.x + Math.cos(a) * (PLAZA.radius - 2.8), PLAZA.z + Math.sin(a) * (PLAZA.radius - 2.8));
   }
   for (const deg of [0, 120, 240]) {
     const a = (deg * Math.PI) / 180;
@@ -2557,8 +2557,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   {
     for (const deg of [30, 150, 250, 320]) {
       const a = (deg * Math.PI) / 180;
-      const lx = PLAZA.x + Math.cos(a) * 24.3;
-      const lz = PLAZA.z + Math.sin(a) * 24.3;
+      const lx = PLAZA.x + Math.cos(a) * (PLAZA.radius - 1.7);
+      const lz = PLAZA.z + Math.sin(a) * (PLAZA.radius - 1.7);
       addLamp(lx, lz, PLAZA.x, PLAZA.z);
     }
     for (const [ox, oz] of [[-16, 4], [14, -6]]) addLamp(PARK.x + ox, PARK.z + oz, PARK.x, PARK.z);

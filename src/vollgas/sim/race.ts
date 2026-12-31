@@ -3,7 +3,7 @@
  * Reine Logik ohne Three.js: Strecken, Startaufstellung, Gegner-Fahrphysik
  * (Gas, Bremse, Lenkung, Überholen), Runden, Platzierung und Preisgeld.
  */
-import { ALTSTADT_TRAFFIC_LOOP, HAFEN_TRAFFIC_LOOP } from './districts.ts';
+import { ALTSTADT_RACE_LOOP, HAFEN_TRAFFIC_LOOP } from './districts.ts';
 import { TRACK_PATH, pointAtDistance } from './track.ts';
 
 export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt';
@@ -91,7 +91,7 @@ function districtLoop(src: ReadonlyArray<readonly [number, number]>): Array<[num
 }
 
 export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
-  altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_TRAFFIC_LOOP), 1.35),
+  altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_RACE_LOOP), 1.45),
   hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_TRAFFIC_LOOP), 1.75),
   stadt: buildRoute('stadt', 'Stadtstrecke', trackLoop(), 2.9),
 };
@@ -234,10 +234,12 @@ interface AiStyle {
 const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
   // v1.7: gedrosselte Gegner. Leicht ist mit dem Startwagen schlagbar,
   // mittel und hart verlangen saubere Linien und Tempo.
+  // v1.16: leicht etwas langsamer und mit sauberer Linie (rund 10 % weniger Tempo),
+  // damit ein guter Lauf mit Tastatur gewinnbar ist, ohne langweilig zu werden.
   leicht: [
-    { vmax: 7.6, accel: 3.8, brake: 7.5, grip: 0.92, lane: 0.55, steerGain: 1.5 },
-    { vmax: 7.2, accel: 3.6, brake: 7.2, grip: 0.86, lane: -0.55, steerGain: 1.45 },
-    { vmax: 6.8, accel: 3.4, brake: 6.8, grip: 0.8, lane: 0.1, steerGain: 1.4 },
+    { vmax: 7.0, accel: 3.4, brake: 7.5, grip: 0.88, lane: 0.42, steerGain: 1.25 },
+    { vmax: 6.6, accel: 3.2, brake: 7.2, grip: 0.84, lane: -0.42, steerGain: 1.2 },
+    { vmax: 6.2, accel: 3.0, brake: 6.8, grip: 0.8, lane: 0.08, steerGain: 1.15 },
   ],
   mittel: [
     { vmax: 10.0, accel: 5.0, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
@@ -531,7 +533,7 @@ export class RaceSession {
   }
 
   /** Kollision Spieler/Gegner: schiebt beide auseinander und bremst den Gegner leicht. */
-  resolveCollisions(player: { x: number; z: number }): boolean {
+  resolveCollisions(player: { x: number; z: number }, isBlocked?: (x: number, z: number) => boolean): boolean {
     if (!this.route || this.phase === 'idle' as RacePhase) return false;
     let touched = false;
     for (const r of this.racers) {
@@ -543,10 +545,19 @@ export class RaceSession {
         const push = (minD - d) * 0.5;
         const nx = dx / d;
         const nz = dz / d;
-        player.x += nx * push;
-        player.z += nz * push;
-        r.x -= nx * push;
-        r.z -= nz * push;
+        // v1.16: Spieler nie in eine Wand schieben (sonst klebt er dort fest).
+        const px = player.x + nx * push;
+        const pz = player.z + nz * push;
+        if (!isBlocked || !isBlocked(px, pz)) {
+          player.x = px;
+          player.z = pz;
+        }
+        const rx = r.x - nx * push;
+        const rz = r.z - nz * push;
+        if (!isBlocked || !isBlocked(rx, rz)) {
+          r.x = rx;
+          r.z = rz;
+        }
         r.speed *= 0.94;
         touched = true;
       }

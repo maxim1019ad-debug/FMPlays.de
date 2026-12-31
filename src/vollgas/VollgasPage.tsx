@@ -69,16 +69,17 @@ interface StoredVollgasState {
   volume: number;
   dynamic: boolean;
   reduced: boolean;
+  assist: boolean;
 }
 
 function readStoredState(): StoredVollgasState {
   // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, volume: 0.8, dynamic: false, reduced: false };
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, volume: 0.8, dynamic: false, reduced: false, assist: true };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; volume?: number; dynamic?: boolean; reduced?: boolean };
+    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; volume?: number; dynamic?: boolean; reduced?: boolean; assist?: boolean };
     const weather = parseWeatherFields(parsed, 'evening');
     return {
       vehicleId: parseVehicleId(parsed.vehicleId),
@@ -87,6 +88,7 @@ function readStoredState(): StoredVollgasState {
       volume: typeof parsed.volume === 'number' && Number.isFinite(parsed.volume) ? Math.min(1, Math.max(0, parsed.volume)) : 0.8,
       dynamic: weather.dynamic,
       reduced: parsed.reduced === true,
+      assist: parsed.assist !== false,
     };
   } catch {
     return fallback;
@@ -253,6 +255,7 @@ export default function VollgasPage() {
   const [mood, setMood] = useState<MoodId>(initial.mood);
   const [dynamic, setDynamic] = useState(initial.dynamic);
   const [reduced, setReduced] = useState(initial.reduced);
+  const [assist, setAssist] = useState(initial.assist);
   const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initialGarageRef.current!.active, initial.mood));
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(0);
@@ -323,11 +326,11 @@ export default function VollgasPage() {
   useEffect(() => {
     try {
       // Stimmung, Wetter (Regen) und Dynamisch-Schalter bleiben nach Neuladen erhalten.
-      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, volume, reduced, ...weatherToStorage({ mood, dynamic }) }));
+      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, volume, reduced, assist, ...weatherToStorage({ mood, dynamic }) }));
     } catch {
       // Speichern ist optional.
     }
-  }, [vehicleId, mood, muted, volume, dynamic, reduced]);
+  }, [vehicleId, mood, muted, volume, dynamic, reduced, assist]);
 
   // Geld und Bestzeiten in localStorage sichern.
   useEffect(() => {
@@ -726,12 +729,22 @@ export default function VollgasPage() {
     setReduced((prev) => !prev);
   }, []);
 
+  const handleToggleAssist = useCallback(() => {
+    setAssist((prev) => {
+      const next = !prev;
+      engineRef.current?.setSteeringAssist(next);
+      return next;
+    });
+  }, []);
+
   const handleResetSettings = useCallback(() => {
     setMuted(false);
     engineRef.current?.setMuted(false);
     setDynamic(false);
     engineRef.current?.setDynamic(false);
     setReduced(false);
+    setAssist(true);
+    engineRef.current?.setSteeringAssist(true);
     if (input.tiltEnabled) {
       input.tiltEnabled = false;
       input.tiltRaw = 0;
@@ -965,6 +978,7 @@ export default function VollgasPage() {
         vehicleId: initialGarageRef.current!.active,
         mood: initial.mood,
         dynamic: initial.dynamic,
+        steeringAssist: initial.assist,
         tuning: initialTuningRef.current!,
         onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
@@ -1107,6 +1121,7 @@ export default function VollgasPage() {
           fullscreen={fullscreen}
           fullscreenSupported={fullscreenSupported}
           reduced={reduced}
+          assist={assist}
           muted={muted}
           volume={volume}
           bindings={bindings}
@@ -1115,6 +1130,7 @@ export default function VollgasPage() {
           onSelectVehicle={handleSelectVehicle}
           onSelectMood={handleSelectMood}
           onToggleDynamic={handleToggleDynamic}
+          onToggleAssist={handleToggleAssist}
           onToggleReduced={handleToggleReduced}
           onToggleMute={handleToggleMute}
           onToggleTilt={() => void handleToggleTilt()}

@@ -8,6 +8,8 @@ interface VollgasSettingsProps {
   muted: boolean;
   dynamic: boolean;
   reduced: boolean;
+  /** Milde Lenkhilfe (v1.16), Standard an. */
+  assist: boolean;
   tiltOn: boolean;
   tiltPossible: boolean;
   fullscreen: boolean;
@@ -18,6 +20,7 @@ interface VollgasSettingsProps {
   bindings: ControlBindings;
   onBindingsChange: (bindings: ControlBindings) => void;
   onToggleDynamic: () => void;
+  onToggleAssist: () => void;
   onToggleReduced: () => void;
   onToggleTilt: () => void;
   onToggleFullscreen: () => void;
@@ -71,6 +74,7 @@ export function VollgasSettings({
   muted,
   dynamic,
   reduced,
+  assist,
   tiltOn,
   tiltPossible,
   fullscreen,
@@ -81,6 +85,7 @@ export function VollgasSettings({
   bindings,
   onBindingsChange,
   onToggleDynamic,
+  onToggleAssist,
   onToggleReduced,
   onToggleTilt,
   onToggleFullscreen,
@@ -111,6 +116,13 @@ export function VollgasSettings({
               hint="Die Tageszeit läuft langsam weiter und wechselt zwischen Tag, Abend und Nacht. Aus heißt: feste Stimmung."
               checked={dynamic}
               onChange={onToggleDynamic}
+            />
+            <SwitchRow
+              testId="vollgas-setting-assist"
+              label="Lenkhilfe"
+              hint="Milde Hilfe: lenkt an Wänden und am Drift-Rand leicht mit und bremst vor engen Kurven frühzeitig. Standard an; gilt für Tastatur, Gamepad und Touch."
+              checked={assist}
+              onChange={onToggleAssist}
             />
             <p className="mt-3 max-w-[60ch] text-[13px]" style={{ color: '#a8ada3' }}>
               Stimmung und Wetter wechselst du im Reiter Fahren über die vier Felder Tag, Abend, Nacht und Regen. Eine feste Auswahl schaltet die dynamische Tageszeit aus.

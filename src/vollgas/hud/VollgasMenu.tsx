@@ -32,6 +32,7 @@ interface VollgasMenuProps {
   fullscreen: boolean;
   fullscreenSupported: boolean;
   reduced: boolean;
+  assist: boolean;
   muted: boolean;
   volume: number;
   bindings: ControlBindings;
@@ -40,6 +41,7 @@ interface VollgasMenuProps {
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMood: (mood: MoodId) => void;
   onToggleDynamic: () => void;
+  onToggleAssist: () => void;
   onToggleReduced: () => void;
   onToggleMute: () => void;
   onToggleTilt: () => void;
@@ -82,6 +84,7 @@ export function VollgasMenu({
   fullscreen,
   fullscreenSupported,
   reduced,
+  assist,
   muted,
   volume,
   bindings,
@@ -90,6 +93,7 @@ export function VollgasMenu({
   onSelectVehicle,
   onSelectMood,
   onToggleDynamic,
+  onToggleAssist,
   onToggleReduced,
   onToggleMute,
   onToggleTilt,
@@ -332,12 +336,14 @@ export function VollgasMenu({
               onBindingsChange={onBindingsChange}
               dynamic={dynamic}
               reduced={reduced}
+              assist={assist}
               tiltOn={tiltOn}
               tiltPossible={tiltPossible}
               fullscreen={fullscreen}
               fullscreenSupported={fullscreenSupported}
               onToggleMute={onToggleMute}
               onToggleDynamic={onToggleDynamic}
+              onToggleAssist={onToggleAssist}
               onToggleReduced={onToggleReduced}
               onToggleTilt={onToggleTilt}
               onToggleFullscreen={onToggleFullscreen}

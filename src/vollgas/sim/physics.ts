@@ -204,9 +204,12 @@ export function steerLimit(spec: VehicleSpec, speedMs: number): number {
   const ratio = clamp(v / spec.maxSpeed, 0, 1);
   const speedSteer = 1 - (1 - spec.steerHighSpeedFactor) * Math.pow(ratio, 0.7);
   const base = Math.min(spec.steerMax, MAX_STEER);
-  // Kinematische Grenze: volle Lenkung fordert bei Tempo nur etwa 0,55 * Haftgrenze an Querbeschleunigung,
-  // damit auch voller Lenkeinschlag in schnellen Kurven stabil bleibt.
-  const latDesign = spec.tire.mu * GRAVITY * 0.55;
+  // Kinematische Grenze: langsam darf voll gelenkt werden (enge 90-Grad-Kurven),
+  // mit steigendem Tempo wird die Querbeschleunigung sanft auf 66 % zurückgenommen
+  // (v1.16: voller Lenkeinschlag bei 130 km/h schießt nicht mehr über).
+  const highSpeedT = clamp((v - 10) / 28, 0, 1);
+  const highSpeedEase = highSpeedT * highSpeedT * (3 - 2 * highSpeedT);
+  const latDesign = spec.tire.mu * GRAVITY * 0.55 * (1 - 0.34 * highSpeedEase);
   const kinLimit = (spec.wheelBase * latDesign) / Math.max(v * v, 1.2);
   return Math.min(base * speedSteer, base, kinLimit);
 }
@@ -316,7 +319,9 @@ export function stepVehicle(
   const Df = mu * load.front * frontGrip;
   // ABS-artig: hinten bleibt beim Bremsen mindestens 30 % Last fuer stabile Seitenfuehrung.
   const rearSafe = Math.max(load.rear, load.total * 0.3);
-  const Dr = mu * rearSafe * (handbrake ? 0.5 : 1);
+  // v1.16: Handbremse nimmt dem Heck Grip (0.45 statt 0.5), damit der Wagen
+  // auch mit Tastatur quer kommt und nicht nur geradeaus bremst.
+  const Dr = mu * rearSafe * (handbrake ? 0.45 : 1);
   const aDist = spec.wheelBase * (1 - spec.frontWeight);
   const bDist = spec.wheelBase * spec.frontWeight;
   const Iz = Math.max(1, mass * aDist * bDist);
@@ -348,15 +353,16 @@ export function stepVehicle(
     brakeFront = Math.min(demand * spec.brakeBias, Df * Math.min(0.995, 0.9 * boost));
     brakeRear = Math.min(demand * (1 - spec.brakeBias), Dr * Math.min(0.95, 0.84 * boost));
   }
-  if (handbrake) brakeRear = Math.max(brakeRear, brakeMax * 1.2);
+  // v1.16: Handbremse bremst nicht mehr künstlich (vorher brakeMax * 1.2), damit das Tempo fuer Driftpunkte bleibt.
 
   const frontDemand = driveForce * spec.driveBias - dirVf * brakeFront;
   const rearDemand = driveForce * (1 - spec.driveBias) - dirVf * brakeRear;
 
   // ---------- Querkräfte über Schräglaufwinkel (Pacejka-lite) ----------
   const vfSafe = Math.max(absVf, 0.8);
-  // Unter 10 m/s abgeschwächt: hält die Rechnung ruhig und lässt die Reifen erst mit Tempo greifen.
-  const lowBlend = clamp((absVf * absVf) / 100, 0, 1);
+  // v1.16: Reifen greifen schon ab Schrittgeschwindigkeit voll (vorher erst ab 10 m/s);
+  // sonst war der Wendekreis bei 20-35 km/h real rund 35 m statt der berechneten 10-19 m.
+  const lowBlend = clamp(absVf / 3, 0, 1);
   const vLatF = vlat - aDist * state.yawRate;
   const vLatR = vlat + bDist * state.yawRate;
   const vLongW = vf * cosD + vLatF * sinD;
@@ -396,6 +402,20 @@ export function stepVehicle(
   state.yawRate += (yawTorque / Iz) * step;
   vf += (F_long / mass - vlat * state.yawRate) * step;
   vlat += (F_lat / mass + vf * state.yawRate) * step;
+  // v1.16: Handbremse laesst das Heck bis ca. 33 Grad Querwinkel driften; danach
+  // bleibt der Winkel stehen und das Tempo erhalten – so ist Driften mit Tastatur beherrschbar.
+  if (handbrake) {
+    const total = Math.hypot(vf, vlat);
+    if (total > 4 && Math.abs(vf) > 0.1) {
+      const slipNow = Math.atan2(vlat, Math.abs(vf));
+      const maxSlip = 0.58;
+      if (Math.abs(slipNow) > maxSlip) {
+        const fwdSign = Math.sign(vf);
+        vf = fwdSign * total * Math.cos(maxSlip);
+        vlat = Math.sign(slipNow) * total * Math.sin(maxSlip);
+      }
+    }
+  }
   // Stabilitaetsregelung: Bremen geradeaus darf nicht auskeilen, Heck bleibt pro Klasse ruhiger.
   if (!handbrake && absVf > 1) {
     const brakeStab = brake * (1 - Math.min(0.85, Math.abs(steerIn) * 0.8));
@@ -405,6 +425,9 @@ export function stepVehicle(
       state.yawRate *= Math.exp(-stability * 3.2 * brakeStab * step);
       vlat *= Math.exp(-(stability > 1.4 ? 2.6 : 1.6) * brakeStab * step);
     }
+  } else if (handbrake && absVf > 1) {
+    // v1.16: Handbremse laesst das Heck driften, ohne dass der Wagen sofort ausbricht.
+    state.yawRate *= Math.exp(-1.5 * step);
   }
 
   // Bei Schrittgeschwindigkeit kinematisch lenken (Parken, Rangieren) und Gieren beruhigen.

@@ -248,6 +248,63 @@ export const ALTSTADT_TRAFFIC_LOOP: readonly LoopPoint[] = roundedLoop(
   4.2,
 );
 
+/**
+ * Rennrunde Altstadt (v1.16): echte Viertelkreise mit Radius 10 m statt enger
+ * Quadrat-Beziers (vorher effektiver Radius nur ca. 3 m). Die Bogen liegen im
+ * freien Kreuzungsbereich der Gassen und lassen sich mit dem Scherzwagen fahren.
+ */
+export const ALTSTADT_RACE_LOOP: readonly LoopPoint[] = (() => {
+  const corners: ReadonlyArray<LoopPoint> = [
+    [-294, -48],
+    [-294, 66],
+    [-370, 66],
+    [-370, -48],
+  ];
+  const radius = 10;
+  const out: LoopPoint[] = [];
+  const n = corners.length;
+  for (let i = 0; i < n; i += 1) {
+    const prev = corners[(i - 1 + n) % n]!;
+    const cur = corners[i]!;
+    const next = corners[(i + 1) % n]!;
+    const ix = cur[0] - prev[0];
+    const iz = cur[1] - prev[1];
+    const il = Math.hypot(ix, iz) || 1;
+    const ox = next[0] - cur[0];
+    const oz = next[1] - cur[1];
+    const ol = Math.hypot(ox, oz) || 1;
+    const r = Math.min(radius, il / 2.2, ol / 2.2);
+    const a: LoopPoint = [cur[0] - (ix / il) * r, cur[1] - (iz / il) * r];
+    const b: LoopPoint = [cur[0] + (ox / ol) * r, cur[1] + (oz / ol) * r];
+    // Gerade vom vorigen Bogenende bis zum Bogenanfang.
+    const last = out[out.length - 1];
+    if (last) {
+      const dx = a[0] - last[0];
+      const dz = a[1] - last[1];
+      const len = Math.hypot(dx, dz);
+      const parts = Math.max(1, Math.ceil(len / 2.5));
+      for (let k = 1; k <= parts; k += 1) out.push([last[0] + (dx * k) / parts, last[1] + (dz * k) / parts]);
+    } else {
+      out.push(a);
+    }
+    // Kreisbogen um den Mittelpunkt (Mitte zwischen a und b liegt auf der Winkelhalbierenden).
+    const cx = a[0] + (b[0] - cur[0]);
+    const cz = a[1] + (b[1] - cur[1]);
+    const a0 = Math.atan2(a[1] - cz, a[0] - cx);
+    const a1 = Math.atan2(b[1] - cz, b[0] - cx);
+    let da = a1 - a0;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    const parts = Math.max(5, Math.ceil((Math.abs(da) * r) / 2.2));
+    for (let k = 1; k <= parts; k += 1) {
+      const ang = a0 + (da * k) / parts;
+      out.push([cx + Math.cos(ang) * r, cz + Math.sin(ang) * r]);
+    }
+  }
+  out.push(out[0]!);
+  return out;
+})();
+
 /** Fußgänger-Runde am Kai (Gehweg am Wasser). */
 export const HAFEN_PED_LOOP: readonly LoopPoint[] = [
   [330.6, 84],

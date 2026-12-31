@@ -6,9 +6,9 @@
 export const HW_RADIUS = 760;
 export const HW_LANE_W = 3.5;
 export const HW_LANES = 3;
-export const HW_SHOULDER = 2.4;
+export const HW_SHOULDER = 3.8; // v1.16: mehr Platz zwischen Spur 0 und Außenrand
 /** Breite einer Richtungsfahrbahn (3 Spuren + Standstreifen). */
-export const HW_HALF = HW_LANES * HW_LANE_W + HW_SHOULDER; // 12.9 m
+export const HW_HALF = HW_LANES * HW_LANE_W + HW_SHOULDER; // v1.16: 14.3 m
 /** Abstand der beiden Fahrbahninnenkanten von der Ringmitte (Mittelstreifen dazwischen). */
 export const HW_MEDIAN_HALF = 1.6;
 export const HW_MEDIAN_GAP = HW_MEDIAN_HALF * 2;
@@ -155,14 +155,14 @@ function buildRoads(): HwRoadPath[] {
   const roads: HwRoadPath[] = [];
   for (const ic of INTERCHANGES) {
     const conn = ic.connector.map(([x, z]) => ({ x, z }));
-    roads.push(makePath(`${ic.name}-zubringer`, 'connector', ic.name, 7.0, conn));
+    roads.push(makePath(`${ic.name}-zubringer`, 'connector', ic.name, 8.6, conn));
     const fork = conn[conn.length - 1]!;
     // Je Richtung: Auffahrt etwas hinter, Abfahrt etwas vor der Gabelung.
     for (const dir of HW_DIRS) {
       const sign = dir === 'outer' ? 1 : -1;
       for (const slip of ['entry', 'exit'] as const) {
         // Auffahrt mündet in Fahrtrichtung (spitzer Winkel), Abfahrt zweigt in Fahrtrichtung ab.
-        const thetaM = ic.theta + sign * (slip === 'entry' ? 0.085 : -0.085);
+        const thetaM = ic.theta + sign * (slip === 'entry' ? 0.11 : -0.11); // v1.16: längerer, breiterer Ein-/Ausfaden
         const rad = dir === 'outer' ? laneRadius('outer', 0) : laneRadius('inner', 0);
         // Bogenlänge passend zur Ringrichtung.
         let sM = thetaM * HW_RADIUS;
@@ -176,7 +176,7 @@ function buildRoads(): HwRoadPath[] {
         const c1: [number, number] = [fork.x + ux * d * 0.38, fork.z + uz * d * 0.38];
         const c2: [number, number] = [M[0] - T[0] * Math.min(130, d * 0.5), M[1] - T[1] * Math.min(130, d * 0.5)];
         const pts = bezier([fork.x, fork.z], c1, c2, M, 24);
-        roads.push(makePath(`${ic.name}-${dir}-${slip}`, 'ramp', ic.name, 5.6, pts, dir, slip));
+        roads.push(makePath(`${ic.name}-${dir}-${slip}`, 'ramp', ic.name, 7.6, pts, dir, slip));
       }
     }
   }

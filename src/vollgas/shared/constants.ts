@@ -1,6 +1,6 @@
 /** Sichtbarer Name und Version des Spiels Vollgas. */
 export const VOLLGAS_TITLE = 'Vollgas';
-export const VOLLGAS_VERSION = 'v1.15';
+export const VOLLGAS_VERSION = 'v1.16';
 
 /** Basis-Pfad für alle Assets unter public/vollgas. */
 export const VOLLGAS_ASSET_BASE = '/vollgas';
