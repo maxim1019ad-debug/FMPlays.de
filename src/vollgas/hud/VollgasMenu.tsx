@@ -2,6 +2,7 @@ import { ArrowLeft, Bike, Car, ClipboardList, CloudRain, Maximize, Minimize, Moo
 import { VOLLGAS_TITLE, VOLLGAS_VERSION } from '../shared/constants.ts';
 import { formatMoney } from '../sim/missions.ts';
 import { VEHICLES, formatTopSpeed, getVehicle, type MoodId, type VehicleId } from '../sim/vehicles.ts';
+import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
 
 export type VollgasMenuMode = 'start' | 'pause';
 
@@ -27,6 +28,8 @@ interface VollgasMenuProps {
   onOpenMissions: () => void;
   /** Fahrzeuge im Besitz (Startfahrzeug plus gekaufte). */
   owned: VehicleId[];
+  /** Tuning-Stände aller Autos. */
+  tuning: TuningStore;
 }
 
 const ACTION_BUTTON =
@@ -53,6 +56,7 @@ export function VollgasMenu({
   stars,
   onOpenMissions,
   owned,
+  tuning,
 }: VollgasMenuProps) {
   const isPause = mode === 'pause';
   const activeVehicle = getVehicle(vehicleId);
@@ -115,6 +119,9 @@ export function VollgasMenu({
           {owned.map((id) => getVehicle(id)).map((vehicle) => {
             const selected = vehicle.id === vehicleId;
             const Icon = vehicle.kind === 'car' ? Car : Bike;
+            const carTuning = tuningFor(tuning, vehicle.id);
+            const tuned = statsFor(tuning, vehicle.id).tuned;
+            const changed = carTuning.engine + carTuning.tires + carTuning.gearbox + carTuning.brakes > 0;
             return (
               <button
                 key={vehicle.id}
@@ -138,7 +145,10 @@ export function VollgasMenu({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-extrabold leading-tight">{vehicle.name}</span>
                   <span className="block truncate text-[10px] font-semibold text-white/55">
-                    {vehicle.kind === 'car' ? 'Auto' : 'Motorrad'} · {formatTopSpeed(vehicle)}
+                    {vehicle.vehicleClass} · {tuned.ps} PS · {formatTopSpeed(tuned)}
+                  </span>
+                  <span className="block truncate text-[10px] font-semibold text-white/40">
+                    0-100: {statsFor(tuning, vehicle.id).zeroTuned.toFixed(1).replace('.', ',')} s{changed ? ' · Getunt' : ''}
                   </span>
                 </span>
               </button>

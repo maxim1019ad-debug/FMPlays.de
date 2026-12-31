@@ -304,7 +304,7 @@ export function stepVehicle(
   let driveForce = 0;
   let brakeFront = 0;
   let brakeRear = 0;
-  const brakeMax = mu * load.total;
+  const brakeMax = mu * load.total * (spec.brakeBoost ?? 1);
   if (state.gear < 0) {
     // Rückwärts fährt mit der Bremstaste, Gas bremst die Rückwärtsfahrt ab.
     if (brake > 0.01 && state.shiftTimer <= 0 && vf > -spec.reverseSpeed * 0.98) driveForce = -brake * engineForce;

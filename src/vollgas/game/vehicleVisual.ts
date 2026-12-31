@@ -16,6 +16,8 @@ export interface VehicleVisual {
   setHeadlights(on: boolean): void;
   /** Bremslichter heller, wenn gebremst wird. */
   setBrake(on: boolean): void;
+  /** Lackfarbe aus der Werkstatt setzen (null = Serienfarbe). */
+  setPaint(color: number | null): void;
   dispose(): void;
 }
 
@@ -232,6 +234,8 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
   const upgraded = new Map<THREE.Material, THREE.Material>();
   const ownMaterials: THREE.Material[] = [];
   const ownGeometries: THREE.BufferGeometry[] = [];
+  // Lack-Materialien für die Werkstatt-Farbwahl (Grundfarbe bleibt erhalten).
+  const paintMats: Array<{ mat: THREE.MeshPhysicalMaterial; base: THREE.Color }> = [];
   const windowsNode = model.getObjectByName(`${spec.nodePrefix}_windows`);
 
   model.traverse((obj) => {
@@ -250,6 +254,10 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
         replacement = upgradeStandard(mat as THREE.MeshStandardMaterial, kind, spec.paint);
         upgraded.set(mat, replacement);
         ownMaterials.push(replacement);
+        if (kind === 'paint' && (replacement as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+          const pm = replacement as THREE.MeshPhysicalMaterial;
+          paintMats.push({ mat: pm, base: pm.color.clone() });
+        }
       }
       return replacement;
     });
@@ -288,6 +296,78 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
     root.add(shadow);
     ownGeometries.push(geo);
     ownMaterials.push(mat);
+  }
+
+  // ---------- Karosserie-Baukasten: zusätzliche Aufbauten je Fahrzeug ----------
+  if (spec.bodyKit) {
+    const kitColor = spec.paint ?? 0x8a8f96;
+    const kitMat = new THREE.MeshPhysicalMaterial({
+      color: kitColor,
+      roughness: 0.34,
+      metalness: 0.58,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.35,
+    });
+    ownMaterials.push(kitMat);
+    paintMats.push({ mat: kitMat, base: kitMat.color.clone() });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.45, metalness: 0.35 });
+    ownMaterials.push(trim);
+    const glassKit = new THREE.MeshStandardMaterial({ color: 0x0e151d, roughness: 0.12, metalness: 0.6 });
+    ownMaterials.push(glassKit);
+    const len = box.max.z - box.min.z;
+    const cx = (box.min.x + box.max.x) / 2;
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      ownGeometries.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      tilt.add(mesh);
+    };
+    if (spec.bodyKit === 'pickup' && isCar) {
+      // Pritsche hinten: Boden, Seitenwände, Heckklappe und Überrollbügel.
+      const rear = box.min.z + len * 0.2;
+      add(boxW * 0.94, 0.1, len * 0.4, cx, boxH * 0.6, rear, trim);
+      add(0.1, 0.36, len * 0.4, cx - boxW * 0.44, boxH * 0.74, rear, kitMat);
+      add(0.1, 0.36, len * 0.4, cx + boxW * 0.44, boxH * 0.74, rear, kitMat);
+      add(boxW * 0.94, 0.36, 0.09, cx, boxH * 0.74, box.min.z + 0.06, kitMat);
+      add(0.08, boxH * 0.42, 0.08, cx - boxW * 0.38, boxH * 0.98, box.min.z + len * 0.42, trim);
+      add(0.08, boxH * 0.42, 0.08, cx + boxW * 0.38, boxH * 0.98, box.min.z + len * 0.42, trim);
+      add(boxW * 0.84, 0.08, 0.08, cx, boxH + boxH * 0.16, box.min.z + len * 0.42, trim);
+    } else if (spec.bodyKit === 'suv' && isCar) {
+      // Dachreling, Dachkorb mit Gepäckbox und Frontschutzbügel.
+      const roofY = boxH + 0.06;
+      add(0.07, 0.08, len * 0.52, cx - boxW * 0.36, roofY, cx * 0 + (box.min.z + box.max.z) / 2, trim);
+      add(0.07, 0.08, len * 0.52, cx + boxW * 0.36, roofY, (box.min.z + box.max.z) / 2, trim);
+      add(boxW * 0.78, 0.07, 0.07, cx, roofY, box.min.z + len * 0.3, trim);
+      add(boxW * 0.78, 0.07, 0.07, cx, roofY, box.max.z - len * 0.3, trim);
+      add(boxW * 0.62, 0.28, len * 0.36, cx, boxH + 0.26, (box.min.z + box.max.z) / 2, kitMat);
+      add(boxW * 0.7, 0.28, 0.1, cx, boxH * 0.34, box.max.z + 0.09, trim);
+    } else if (spec.bodyKit === 'muscle' && isCar) {
+      // Lufthutze auf der Haube und breiter Ducktail-Heckflügel.
+      add(boxW * 0.3, 0.16, len * 0.24, cx, boxH * 0.92, box.max.z - len * 0.3, kitMat);
+      add(boxW * 0.22, 0.06, 0.1, cx, boxH * 0.99, box.max.z - len * 0.19, trim);
+      add(0.08, 0.24, 0.12, cx - boxW * 0.32, boxH + 0.12, box.min.z + len * 0.06, trim);
+      add(0.08, 0.24, 0.12, cx + boxW * 0.32, boxH + 0.12, box.min.z + len * 0.06, trim);
+      add(boxW * 0.98, 0.07, len * 0.18, cx, boxH + 0.27, box.min.z + len * 0.03, kitMat);
+    } else if (spec.bodyKit === 'hyper' && isCar) {
+      // Riesiger Heckflügel, Dachhutze, Frontsplitter und Seitenschweller.
+      add(0.08, 0.4, 0.16, cx - boxW * 0.34, boxH + 0.16, box.min.z + len * 0.05, trim);
+      add(0.08, 0.4, 0.16, cx + boxW * 0.34, boxH + 0.16, box.min.z + len * 0.05, trim);
+      add(boxW * 1.12, 0.07, len * 0.24, cx, boxH + 0.42, box.min.z + len * 0.03, kitMat);
+      add(boxW * 0.24, 0.14, len * 0.22, cx, boxH + 0.05, (box.min.z + box.max.z) / 2, glassKit);
+      add(boxW * 1.06, 0.06, len * 0.16, cx, 0.14, box.max.z - len * 0.03, trim);
+      add(0.08, 0.14, len * 0.4, cx - boxW * 0.5, 0.2, (box.min.z + box.max.z) / 2, kitMat);
+      add(0.08, 0.14, len * 0.4, cx + boxW * 0.5, 0.2, (box.min.z + box.max.z) / 2, kitMat);
+    } else if (spec.bodyKit === 'bike2' && !isCar) {
+      // Große Frontverkleidung, Scheibe und zwei Seitenkoffer.
+      add(0.5, 0.44, 0.36, 0, boxH * 0.56, box.max.z - len * 0.16, kitMat);
+      add(0.34, 0.24, 0.06, 0, boxH * 0.8, box.max.z - len * 0.07, glassKit);
+      add(0.2, 0.3, len * 0.32, -boxW * 0.72, boxH * 0.44, box.min.z + len * 0.32, kitMat);
+      add(0.2, 0.3, len * 0.32, boxW * 0.72, boxH * 0.44, box.min.z + len * 0.32, kitMat);
+    }
   }
 
   const wheels: THREE.Object3D[] = [];
@@ -404,6 +484,12 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
   const setBrake = (on: boolean) => {
     brakeMat.emissiveIntensity = on ? 3.4 : 0.4;
   };
+  const setPaint = (color: number | null) => {
+    for (const entry of paintMats) {
+      if (color === null) entry.mat.color.copy(entry.base);
+      else entry.mat.color.set(color);
+    }
+  };
 
   return {
     id: spec.id,
@@ -417,6 +503,7 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
     headlights,
     setHeadlights,
     setBrake,
+    setPaint,
     dispose: () => {
       for (const geo of ownGeometries) geo.dispose();
       for (const mat of ownMaterials) mat.dispose();

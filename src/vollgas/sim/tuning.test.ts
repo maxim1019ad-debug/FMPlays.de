@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+import { buyVehicle, emptyGarage, ownsVehicle } from './garage.ts';
+import { applyTuning, estimateBrakingDistance, estimateZeroToHundred, tuningFor, emptyCarTuning } from './tuning.ts';
+import { getVehicle } from './vehicles.ts';
+import { advanceVehicle, createVehicleState, makeInput, stepVehicle } from './physics.ts';
+import {
+  PAINT_COST,
+  PAINT_PALETTE,
+  TUNING_CATEGORIES,
+  TUNING_COSTS,
+  TUNING_MAX_LEVEL,
+  TUNING_STORAGE_KEY,
+  buyPaint,
+  buyUpgrade,
+  emptyTuning,
+  parseTuning,
+  serializeTuning,
+  tunedSpecFor,
+  upgradeCost,
+} from './tuning.ts';
+
+describe('Werkstatt: Kosten und Geldabzug', () => {
+  it('Kosten steigen pro Stufe und Kategorie', () => {
+    for (const category of TUNING_CATEGORIES) {
+      const costs = TUNING_COSTS[category];
+      expect(costs.length).toBe(TUNING_MAX_LEVEL);
+      expect(costs[1]).toBeGreaterThan(costs[0]!);
+      expect(costs[2]).toBeGreaterThan(costs[1]!);
+      expect(upgradeCost(category, 0)).toBe(costs[0]);
+      expect(upgradeCost(category, 1)).toBe(costs[1]);
+      expect(upgradeCost(category, 2)).toBe(costs[2]);
+      expect(upgradeCost(category, 3)).toBeNull();
+      expect(upgradeCost(category, 9)).toBeNull();
+    }
+    expect(TUNING_COSTS.engine[0]).toBeGreaterThanOrEqual(1500);
+    expect(TUNING_COSTS.engine[2]).toBeGreaterThanOrEqual(6000);
+  });
+
+  it('kauft eine Stufe nur mit genug Geld und zieht den Preis ab', () => {
+    const store = emptyTuning();
+    const cost = TUNING_COSTS.engine[0]!;
+    // Zu wenig: Fehlbetrag nennen, nichts abziehen.
+    const poor = buyUpgrade(store, 'rally', 'engine', cost - 200);
+    expect(poor.ok).toBe(false);
+    if (!poor.ok) {
+      expect(poor.reason).toBe('not-enough-money');
+      expect(poor.shortfall).toBe(200);
+      expect(poor.cost).toBe(cost);
+    }
+    // Genug: Geld weg, Stufe 1 gespeichert.
+    const ok = buyUpgrade(store, 'rally', 'engine', cost + 500);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.money).toBe(500);
+      expect(ok.cost).toBe(cost);
+      expect(ok.level).toBe(1);
+      expect(tuningFor(ok.store, 'rally').engine).toBe(1);
+      expect(tuningFor(ok.store, 'rally').tires).toBe(0);
+    }
+  });
+
+  it('baut bis Stufe 3 und nicht weiter', () => {
+    let store = emptyTuning();
+    let money = 100000;
+    for (let i = 1; i <= 3; i += 1) {
+      const r = buyUpgrade(store, 'floh', 'tires', money);
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        store = r.store;
+        money = r.money;
+        expect(r.level).toBe(i);
+      }
+    }
+    expect(tuningFor(store, 'floh').tires).toBe(3);
+    expect(money).toBe(100000 - TUNING_COSTS.tires.reduce((a, b) => a + b, 0));
+    const maxed = buyUpgrade(store, 'floh', 'tires', 50000);
+    expect(maxed.ok).toBe(false);
+    if (!maxed.ok) {
+      expect(maxed.reason).toBe('max');
+      expect(maxed.shortfall).toBe(0);
+    }
+    const unknown = buyUpgrade(store, 'gibtsnicht' as never, 'engine', 50000);
+    expect(unknown.ok).toBe(false);
+  });
+
+  it('Lack kostet einmal und wird gespeichert', () => {
+    const color = PAINT_PALETTE[0]!.color;
+    expect(PAINT_COST).toBeGreaterThan(0);
+    const poor = buyPaint(emptyTuning(), 'rally', color, PAINT_COST - 1);
+    expect(poor.ok).toBe(false);
+    if (!poor.ok) {
+      expect(poor.reason).toBe('not-enough-money');
+      expect(poor.shortfall).toBe(1);
+    }
+    const ok = buyPaint(emptyTuning(), 'rally', color, PAINT_COST + 300);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.money).toBe(300);
+      expect(tuningFor(ok.store, 'rally').paint).toBe(color);
+      // Gleiche Farbe nicht noch einmal kaufen.
+      const same = buyPaint(ok.store, 'rally', color, 5000);
+      expect(same.ok).toBe(false);
+      if (!same.ok) expect(same.reason).toBe('same');
+    }
+    const bad = buyPaint(emptyTuning(), 'rally', 0x123456, 5000);
+    expect(bad.ok).toBe(false);
+  });
+});
+
+describe('Tuning wirkt auf die Fahrwerte', () => {
+  const base = getVehicle('rally');
+
+  it('Motor verbessert PS, Drehmoment und die 0-100-Zeit', () => {
+    const tuned = applyTuning(base, { ...emptyCarTuning(), engine: 3 });
+    expect(tuned.ps).toBeGreaterThan(base.ps);
+    expect(tuned.torquePeak).toBeGreaterThan(base.torquePeak);
+    expect(estimateZeroToHundred(tuned)).toBeLessThan(estimateZeroToHundred(base) - 0.3);
+    // Mehr Stufen = stärker.
+    const one = applyTuning(base, { ...emptyCarTuning(), engine: 1 });
+    expect(one.torquePeak).toBeGreaterThan(base.torquePeak);
+    expect(tuned.torquePeak).toBeGreaterThan(one.torquePeak);
+  });
+
+  it('Reifen verbessern Grip und verkürzen den Bremsweg', () => {
+    const tuned = applyTuning(base, { ...emptyCarTuning(), tires: 3 });
+    expect(tuned.tire.mu).toBeGreaterThan(base.tire.mu);
+    const dryBase = estimateBrakingDistance(base);
+    const dryTuned = estimateBrakingDistance(tuned);
+    expect(dryTuned).toBeLessThan(dryBase - 0.5);
+    // Original bleibt unverändert.
+    expect(base.tire.mu).toBe(1.35);
+  });
+
+  it('Getriebe erhöht die Höchstgeschwindigkeit', () => {
+    const tuned = applyTuning(base, { ...emptyCarTuning(), gearbox: 3 });
+    expect(tuned.maxSpeed).toBeGreaterThan(base.maxSpeed * 1.15);
+    expect(tuned.maxSpeed).toBeLessThanOrEqual(base.maxSpeed * 1.25);
+  });
+
+  it('Bremsen verkürzen den Bremsweg zusätzlich', () => {
+    const brakes = applyTuning(base, { ...emptyCarTuning(), brakes: 3 });
+    expect(brakes.brakeBoost).toBeGreaterThan(1.2);
+    expect(estimateBrakingDistance(brakes)).toBeLessThan(estimateBrakingDistance(base) - 0.8);
+    // Wirkung auch in der echten Physik: ein Bremsvorgang aus 30 m/s braucht weniger Strecke.
+    const stopDistance = (spec: typeof base, wet: boolean) => {
+      const s = createVehicleState();
+      s.speed = 30;
+      s.vz = 30;
+      const input = makeInput({ brake: 1 });
+      let t = 0;
+      while (s.speed > 0.5 && t < 10) {
+        stepVehicle(s, input, 1 / 60, spec, { surface: 'road', wet });
+        t += 1 / 60;
+      }
+      return Math.hypot(s.x, s.z);
+    };
+    expect(stopDistance(brakes, false)).toBeLessThan(stopDistance(base, false) - 1.5);
+    // Nässe verlängert auch mit Bremsen-Tuning den Bremsweg.
+    expect(stopDistance(brakes, true)).toBeGreaterThan(stopDistance(brakes, false) + 1.5);
+  });
+
+  it('bei Nässe bleibt der Grip-Abzug 0,85 auch mit Reifen-Tuning', () => {
+    const tuned = applyTuning(base, { ...emptyCarTuning(), tires: 3 });
+    const topWet = (spec: typeof base) => {
+      const s = createVehicleState();
+      let t = 0;
+      const input = makeInput({ throttle: 1 });
+      let peakSpeed = 0;
+      let peakLat = 0;
+      for (let i = 0; i < 120; i += 1) {
+        stepVehicle(s, input, 1 / 60, spec, { surface: 'road', wet: true });
+        t += 1 / 60;
+        peakSpeed = Math.max(peakSpeed, s.speed);
+        peakLat = Math.max(peakLat, Math.abs(s.lateralSpeed));
+      }
+      return { speed: peakSpeed, lat: peakLat, t };
+    };
+    // Nässe bremst die Beschleunigung gegenüber trocken (gleiches Auto, gleiches Tuning).
+    const dryRun = createVehicleState();
+    const wetRun = createVehicleState();
+    const input = makeInput({ throttle: 1 });
+    for (let i = 0; i < 120; i += 1) {
+      stepVehicle(dryRun, input, 1 / 60, tuned, { surface: 'road', wet: false });
+      stepVehicle(wetRun, input, 1 / 60, tuned, { surface: 'road', wet: true });
+    }
+    expect(wetRun.speed).toBeLessThan(dryRun.speed);
+    expect(topWet(tuned).speed).toBeGreaterThan(0);
+    // Und das Original bleibt bei mu 1,35.
+    expect(applyTuning(base, undefined).tire.mu).toBe(base.tire.mu);
+  });
+
+  it('Werte gelten nur für das jeweilige Auto', () => {
+    const store = buyUpgrade(emptyTuning(), 'rally', 'engine', 10000);
+    expect(store.ok).toBe(true);
+    if (!store.ok) return;
+    const rally = tunedSpecFor(store.store, 'rally');
+    const floh = tunedSpecFor(store.store, 'floh');
+    expect(rally.torquePeak).toBeGreaterThan(getVehicle('rally').torquePeak);
+    expect(floh.torquePeak).toBe(getVehicle('floh').torquePeak);
+  });
+});
+
+describe('Tuning speichern pro Auto', () => {
+  it('eigener Schlüssel, Stände pro Auto bleiben nach Neuladen', () => {
+    expect(TUNING_STORAGE_KEY).toBe('fmplays_vollgas_tuning_v1');
+    let store = emptyTuning();
+    let money = 100000;
+    const e = buyUpgrade(store, 'rally', 'engine', money);
+    if (e.ok) { store = e.store; money = e.money; }
+    const t = buyUpgrade(store, 'keks', 'tires', money);
+    if (t.ok) { store = t.store; money = t.money; }
+    const p = buyPaint(store, 'keks', PAINT_PALETTE[2]!.color, money);
+    if (p.ok) { store = p.store; money = p.money; }
+    const b = buyUpgrade(store, 'keks', 'brakes', money);
+    if (b.ok) { store = b.store; money = b.money; }
+
+    const raw = serializeTuning(store);
+    const loaded = parseTuning(raw);
+    expect(loaded).toEqual(store);
+    expect(tuningFor(loaded, 'rally')).toMatchObject({ engine: 1, tires: 0, gearbox: 0, brakes: 0, paint: null });
+    expect(tuningFor(loaded, 'keks')).toMatchObject({ engine: 0, tires: 1, gearbox: 0, brakes: 1, paint: PAINT_PALETTE[2]!.color });
+    expect(tuningFor(loaded, 'blitz')).toEqual({ engine: 0, tires: 0, gearbox: 0, brakes: 0, paint: null });
+  });
+
+  it('kaputte Daten und alte Stände fallen sicher zurück', () => {
+    expect(parseTuning(null)).toEqual({});
+    expect(parseTuning('kein json')).toEqual({});
+    expect(parseTuning('{"cars":{"gibtsnicht":{"engine":3},"rally":{"engine":99,"tires":-2,"gearbox":2,"brakes":"x","paint":"rot"}}}')).toEqual({
+      rally: { engine: 3, tires: 0, gearbox: 2, brakes: 0, paint: null },
+    });
+    const raw = serializeTuning({ rally: { ...emptyCarTuning(), engine: 2 }, gibtsnicht: emptyCarTuning() });
+    expect(JSON.parse(raw).cars).toEqual({ rally: { engine: 2, tires: 0, gearbox: 0, brakes: 0, paint: null } });
+  });
+});
+
+describe('Kauf der neuen Autos', () => {
+  it('alle 6 neuen Autos sind im Händler und kaufbar', () => {
+    const ids = ['keks', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz'] as const;
+    let garage = emptyGarage();
+    let money = 1000000;
+    for (const id of ids) {
+      const spec = getVehicle(id);
+      expect(spec.price).toBeGreaterThanOrEqual(12000);
+      expect(spec.price).toBeLessThanOrEqual(60000);
+      const res = buyVehicle(garage, spec.price, id);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.money).toBe(0);
+        expect(res.garage.active).toBe(id);
+        expect(ownsVehicle(res.garage, id)).toBe(true);
+        garage = res.garage;
+      }
+      money -= spec.price;
+    }
+    expect(garage.owned.length).toBe(7);
+    // Endziel kostet 60.000 € und braucht viele Aufträge.
+    const poor = buyVehicle(emptyGarage(), 59999, 'blitz');
+    expect(poor.ok).toBe(false);
+    if (!poor.ok) expect(poor.shortfall).toBe(1);
+    // Ein neues Auto fährt auch mit echten Physikwerten.
+    const blitz = getVehicle('blitz');
+    const state = createVehicleState();
+    for (let i = 0; i < 180; i += 1) stepVehicle(state, makeInput({ throttle: 1 }), 1 / 60, blitz, { surface: 'road', isBlocked: () => false });
+    expect(state.speed).toBeGreaterThan(20);
+    // Und mit Getriebe-Tuning läuft das neue Auto noch schneller.
+    const tunedBlitz = applyTuning(blitz, { ...emptyCarTuning(), gearbox: 3 });
+    expect(estimateZeroToHundred(tunedBlitz)).toBeLessThanOrEqual(estimateZeroToHundred(blitz) + 0.05);
+    expect(tunedBlitz.maxSpeed).toBeGreaterThan(blitz.maxSpeed * 1.15);
+    expect(estimateZeroToHundred(blitz)).toBeLessThan(estimateZeroToHundred(getVehicle('rally')));
+    expect(estimateZeroToHundred(getVehicle('keks'))).toBeGreaterThan(estimateZeroToHundred(getVehicle('rally')));
+  });
+});

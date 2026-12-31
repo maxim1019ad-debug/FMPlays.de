@@ -7,6 +7,7 @@ import { VollgasHud } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
 import { VollgasDealer } from './hud/VollgasDealer.tsx';
+import { VollgasWerkstatt } from './hud/VollgasWerkstatt.tsx';
 import {
   GARAGE_STORAGE_KEY,
   buyVehicle,
@@ -19,6 +20,19 @@ import {
 } from './sim/garage.ts';
 import { formatTopSpeed } from './sim/vehicles.ts';
 import { isWetMood, parseWeatherFields, weatherToStorage } from './sim/weather.ts';
+import {
+  TUNING_LABEL,
+  TUNING_STORAGE_KEY,
+  buyPaint,
+  buyUpgrade,
+  emptyTuning,
+  paintOption,
+  parseTuning,
+  serializeTuning,
+  tuningFor,
+  type TuningCategory,
+  type TuningStore,
+} from './sim/tuning.ts';
 import {
   PROGRESS_STORAGE_KEY,
   applyMissionResult,
@@ -94,6 +108,15 @@ function readGarage(): Garage {
     return parseGarage(window.localStorage.getItem(GARAGE_STORAGE_KEY));
   } catch {
     return emptyGarage();
+  }
+}
+
+function readTuning(): TuningStore {
+  if (typeof window === 'undefined') return emptyTuning();
+  try {
+    return parseTuning(window.localStorage.getItem(TUNING_STORAGE_KEY));
+  } catch {
+    return emptyTuning();
   }
 }
 
@@ -202,6 +225,8 @@ export default function VollgasPage() {
   const initial = initialRef.current;
   const initialGarageRef = useRef<Garage | null>(null);
   if (!initialGarageRef.current) initialGarageRef.current = readGarage();
+  const initialTuningRef = useRef<TuningStore | null>(null);
+  if (!initialTuningRef.current) initialTuningRef.current = readTuning();
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -221,6 +246,10 @@ export default function VollgasPage() {
   const [garage, setGarage] = useState<Garage>(initialGarageRef.current);
   const [dealerOpen, setDealerOpen] = useState(false);
   const [dealerNotice, setDealerNotice] = useState<string | null>(null);
+  const tuningRef = useRef<TuningStore>(initialTuningRef.current);
+  const [tuning, setTuning] = useState<TuningStore>(initialTuningRef.current);
+  const [workshopOpen, setWorkshopOpen] = useState(false);
+  const [workshopNotice, setWorkshopNotice] = useState<string | null>(null);
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [toast, setToast] = useState<GameToast | null>(null);
   const dailyId = useMemo(() => dailyMissionFor(dateKey(new Date())).id, []);
@@ -240,9 +269,15 @@ export default function VollgasPage() {
   missionsOpenRef.current = missionsOpen;
   const dealerOpenRef = useRef(dealerOpen);
   dealerOpenRef.current = dealerOpen;
+  const workshopOpenRef = useRef(workshopOpen);
+  workshopOpenRef.current = workshopOpen;
   const saveGarage = useCallback((next: Garage) => {
     garageRef.current = next;
     setGarage(next);
+  }, []);
+  const saveTuning = useCallback((next: TuningStore) => {
+    tuningRef.current = next;
+    setTuning(next);
   }, []);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -285,6 +320,15 @@ export default function VollgasPage() {
       // Speichern ist optional.
     }
   }, [garage]);
+
+  // Tuning-Stände (pro Auto) in eigenem Schlüssel sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TUNING_STORAGE_KEY, serializeTuning(tuning));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [tuning]);
 
   useEffect(() => {
     if (!toast) return;
@@ -557,6 +601,84 @@ export default function VollgasPage() {
     [closeDealer, handleSelectVehicle],
   );
 
+  const handleOpenWorkshop = useCallback(() => {
+    const engine = engineRef.current;
+    engine?.bankFreeRide();
+    engine?.setPaused(true);
+    engine?.setDealerTarget(false);
+    input.reset();
+    setGarageOpen(false);
+    setDealerOpen(false);
+    setDealerNotice(null);
+    setWorkshopNotice(null);
+    setWorkshopOpen(true);
+  }, [input]);
+
+  const closeWorkshop = useCallback(() => {
+    setWorkshopOpen(false);
+    setWorkshopNotice(null);
+    if (menuModeRef.current === null) {
+      engineRef.current?.startAudio();
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
+  const handleBuyUpgrade = useCallback(
+    (category: TuningCategory) => {
+      const currentGarage = garageRef.current ?? emptyGarage();
+      const currentStore = tuningRef.current;
+      const currentMoney = (progressRef.current ?? { money: 0, best: {} }).money;
+      const result = buyUpgrade(currentStore, currentGarage.active, category, currentMoney);
+      if (!result.ok) {
+        if (result.reason === 'not-enough-money') {
+          setWorkshopNotice(`Nicht genug Geld. Es fehlen ${formatMoney(result.shortfall)} für ${TUNING_LABEL[category]} Stufe ${tuningFor(currentStore, currentGarage.active)[category] + 1}.`);
+        } else if (result.reason === 'max') {
+          setWorkshopNotice(`${TUNING_LABEL[category]} ist schon auf der höchsten Stufe.`);
+        }
+        return;
+      }
+      const current = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...current, money: result.money });
+      saveTuning(result.store);
+      engineRef.current?.setTuning(result.store);
+      setWorkshopNotice(null);
+      showToast({
+        kind: 'info',
+        title: `${TUNING_LABEL[category]} Stufe ${result.level}`,
+        text: `-${formatMoney(result.cost)} · wirkt sofort auf dein Auto`,
+      });
+    },
+    [commitSave, saveTuning, showToast],
+  );
+
+  const handleBuyPaint = useCallback(
+    (color: number) => {
+      const currentGarage = garageRef.current ?? emptyGarage();
+      const currentStore = tuningRef.current;
+      const currentMoney = (progressRef.current ?? { money: 0, best: {} }).money;
+      const result = buyPaint(currentStore, currentGarage.active, color, currentMoney);
+      if (!result.ok) {
+        if (result.reason === 'not-enough-money') {
+          setWorkshopNotice(`Nicht genug Geld. Es fehlen ${formatMoney(result.shortfall)} für den neuen Lack.`);
+        } else if (result.reason === 'same') {
+          setWorkshopNotice('Diese Farbe ist schon drauf.');
+        }
+        return;
+      }
+      const current = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...current, money: result.money });
+      saveTuning(result.store);
+      engineRef.current?.setTuning(result.store);
+      setWorkshopNotice(null);
+      showToast({
+        kind: 'info',
+        title: `Lack: ${paintOption(result.paint)?.name ?? 'Neue Farbe'}`,
+        text: `-${formatMoney(result.cost)} · lackiert und gespeichert`,
+      });
+    },
+    [commitSave, saveTuning, showToast],
+  );
+
   const handleSelectMood = useCallback((next: MoodId) => {
     // Eine feste Stimmung schaltet die dynamische Tageszeit aus.
     setDynamic(false);
@@ -619,6 +741,10 @@ export default function VollgasPage() {
 
   actionsRef.current = {
     toggleMenu: () => {
+      if (workshopOpenRef.current) {
+        closeWorkshop();
+        return;
+      }
       if (dealerOpenRef.current) {
         closeDealer();
         return;
@@ -643,6 +769,10 @@ export default function VollgasPage() {
     },
     garage: () => handleToggleGarage(),
     interact: () => {
+      if (workshopOpenRef.current) {
+        closeWorkshop();
+        return;
+      }
       if (dealerOpenRef.current) {
         closeDealer();
         return;
@@ -671,6 +801,7 @@ export default function VollgasPage() {
         vehicleId: initialGarageRef.current!.active,
         mood: initial.mood,
         dynamic: initial.dynamic,
+        tuning: initialTuningRef.current!,
         onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
         onError: (message) => {
@@ -761,7 +892,9 @@ export default function VollgasPage() {
             onOpenMissions={handleOpenMissions}
             onAbortMission={handleAbortMission}
             owned={garage.owned}
+            tuning={tuning}
             onOpenDealer={handleOpenDealer}
+            onOpenWorkshop={handleOpenWorkshop}
             onToggleDealerTarget={handleToggleDealerTarget}
             onEndTestDrive={handleEndTestDrive}
           />
@@ -791,6 +924,7 @@ export default function VollgasPage() {
           stars={totalStars(save)}
           onOpenMissions={handleOpenMissions}
           owned={garage.owned}
+          tuning={tuning}
         />
       )}
 
@@ -805,6 +939,19 @@ export default function VollgasPage() {
           onTestDrive={handleDealerTestDrive}
           onEndTestDrive={handleEndTestDrive}
           onDrive={handleDealerDrive}
+          onOpenWorkshop={handleOpenWorkshop}
+        />
+      )}
+
+      {!loading && !error && workshopOpen && (
+        <VollgasWerkstatt
+          garage={garage}
+          tuning={tuning}
+          money={save.money}
+          notice={workshopNotice}
+          onClose={closeWorkshop}
+          onBuyUpgrade={handleBuyUpgrade}
+          onBuyPaint={handleBuyPaint}
         />
       )}
 

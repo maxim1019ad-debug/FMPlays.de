@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PORTAL_GAMES, gelisteteDownloads, istOeffentlichSpielbar, type PortalGameEntry } from './games.ts';
 
-test('Spieleliste enthält Europa-Krone und Vollgas v0.8 auf /vollgas', () => {
+test('Spieleliste enthält Europa-Krone und Vollgas v0.9 auf /vollgas', () => {
   assert.equal(PORTAL_GAMES.length, 2);
   const europa = PORTAL_GAMES.find((spiel) => spiel.id === 'europa-krone');
   assert.ok(europa);
@@ -15,7 +15,7 @@ test('Spieleliste enthält Europa-Krone und Vollgas v0.8 auf /vollgas', () => {
   const vollgas = PORTAL_GAMES.find((spiel) => spiel.id === 'vollgas');
   assert.ok(vollgas);
   assert.equal(vollgas.name, 'Vollgas');
-  assert.equal(vollgas.version, 'v0.8');
+  assert.equal(vollgas.version, 'v0.9');
   assert.equal(vollgas.playPath, '/vollgas');
   assert.equal(vollgas.art, 'game');
   assert.ok(vollgas.tagline.length > 10);
