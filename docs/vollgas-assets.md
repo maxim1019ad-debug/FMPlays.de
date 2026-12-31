@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v1.2) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v1.3) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -34,6 +34,7 @@ Ambient Occlusion (`_ao`). Download-Muster:
 | `textures/brick_*` | `brick_wall_001` | <https://polyhaven.com/a/brick_wall_001> | CC0 | Ziegelfassaden, Dächer |
 | `textures/cobble_*` | `cobblestone_floor_08` | <https://polyhaven.com/a/cobblestone_floor_08> | CC0 | Kopfsteinpflaster der Altstadt (v1.0) |
 | `textures/roof_*` | `roof_tiles_14` | <https://polyhaven.com/a/roof_tiles_14> | CC0 | Dachziegel der Altstadtdächer (v1.2) |
+| `textures/damage_*` | `damaged_plaster` | <https://polyhaven.com/a/damaged_plaster> | CC0 | Putz-/Backsteinmaske der Altstadtwände (v1.3) |
 
 ## 3. Fahrzeugmodelle (Grab3D, CC0)
 
@@ -178,6 +179,16 @@ Altstadtwände (Schmutzrand unten, Putzablösung mit durchscheinendem Backstein)
 Wand-Shader die vorhandene CC0-Backsteintextur `brick_wall_001`. Fenster, Sprossen, Läden,
 Vorhänge, Sohlbänke, Fallrohre und Maueranker sind Three.js-Geometrie im Code, keine fremden
 Dateien und keine KI-Bilder. Details in `docs/vollgas-viertel.md`.
+
+## 3k. Feinerer Putz und Glas (v1.3)
+
+Neu ist das CC0-Set `public/vollgas/textures/damage_{diff,nor,rough,ao}.jpg` von Poly Haven
+(`damaged_plaster`, CC0 1.0), geladen von
+`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/damaged_plaster/`. Die Diffuse-Karte
+liefert die weiche Putz-/Backsteinmaske, Rough und AO steuern Glanz und Risse. Die
+altstadt-Fenster, Sohlbänke, Läden und das 2-Dreiecke-LOD-Fenster sind weiterhin reine
+Three.js-Geometrie/Shader, keine KI-Bilder und keine fremden Dateien. Details in
+`docs/vollgas-viertel.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

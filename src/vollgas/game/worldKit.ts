@@ -308,9 +308,11 @@ export function makeInstanced(geometry: THREE.BufferGeometry, material: THREE.Ma
 export function createWallMaterial(
   pbr: PbrSet,
   nightUniform: { value: number },
-  brickPbr?: PbrSet,
+  damagePbr?: PbrSet,
 ): THREE.MeshStandardMaterial {
-  const brickUniform = { value: (brickPbr ?? pbr).map };
+  const damageMapUniform = { value: (damagePbr ?? pbr).map };
+  const damageRoughUniform = { value: (damagePbr ?? pbr).roughnessMap ?? (damagePbr ?? pbr).map };
+  const damageAoUniform = { value: (damagePbr ?? pbr).aoMap ?? (damagePbr ?? pbr).map };
   const tile = 3.4;
   const mat = new THREE.MeshStandardMaterial({
     map: repeatOf(pbr.map, 1 / tile),
@@ -327,7 +329,9 @@ export function createWallMaterial(
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform;
-    shader.uniforms.uBrickMap = brickUniform;
+    shader.uniforms.uDamageMap = damageMapUniform;
+    shader.uniforms.uDamageRough = damageRoughUniform;
+    shader.uniforms.uDamageAo = damageAoUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -362,7 +366,9 @@ export function createWallMaterial(
         '#include <common>',
         `#include <common>
         uniform float uNight;
-        uniform sampler2D uBrickMap;
+        uniform sampler2D uDamageMap;
+        uniform sampler2D uDamageRough;
+        uniform sampler2D uDamageAo;
         varying vec2 vFac;
         varying float vSeed;
         varying float vKind;
@@ -422,27 +428,31 @@ export function createWallMaterial(
         float vgWin = vgGlass;
         float vgPlainM = step(0.5, vPlain);
         float vgH = max(vDim.y, 1.0);
-        // Verwitterung der Altstadt: Schmutzrand unten, Putzablösung mit Backstein darunter.
-        float vgDirtBand = smoothstep(1.9, 0.0, vgV) * (0.62 + 0.38 * vgHash(vec2(vgU * 2.7, vgV * 0.9 + fract(vSeed * 0.011))));
-        vec3 vgDirty = diffuseColor.rgb * vec3(0.42, 0.38, 0.31);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vgDirty, vgPlainM * vgDirtBand * 0.7);
-        vec2 vgPp = vec2(vgU, vgV) * 1.15 + vec2(fract(vSeed * 0.0137) * 37.0, fract(vSeed * 0.0071) * 29.0);
-        float vgPatchBase = vgHash(floor(vgPp) + 7.3);
-        float vgPatchFine = vgHash(floor(vgPp * 2.7) + vec2(3.1, 9.7));
-        float vgPatch = smoothstep(0.60, 0.76, vgPatchBase * 0.62 + vgPatchFine * 0.52);
-        vgPatch *= smoothstep(0.25, 1.5, vgV) * (1.0 - smoothstep(vgH * 0.56, vgH * 0.84, vgV));
-        vgPatch *= vgPlainM * 0.82;
-        vec3 vgBrickCol = texture2D(uBrickMap, vFac * 0.58).rgb * vec3(1.12, 0.9, 0.8);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vgBrickCol, vgPatch);
-        // Helle Putzkante um abgeplatzte Stellen.
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.12, vgPatch * (1.0 - vgPatch) * 2.0);`,
+        // Verwitterung der Altstadt mit CC0-Maske damaged_plaster: weiche Ränder, kein Kachelmuster.
+        vec2 vgDUv = vFac * 0.18 + vec2(fract(vSeed * 0.0137) * 3.7, fract(vSeed * 0.0071) * 2.9);
+        vec3 vgDmg = texture2D(uDamageMap, vgDUv).rgb;
+        float vgDmgAo = texture2D(uDamageAo, vgDUv).r;
+        float vgDmgR = texture2D(uDamageRough, vgDUv).r;
+        float vgRed = clamp((vgDmg.r - vgDmg.b) * 2.6, 0.0, 1.0);
+        float vgLum = dot(vgDmg, vec3(0.3, 0.59, 0.11));
+        float vgMask = smoothstep(0.10, 0.46, vgRed + (0.62 - vgLum) * 0.45);
+        float vgLow = smoothstep(0.15, 1.6, vgV) * (1.0 - smoothstep(vgH * 0.68, vgH * 0.95, vgV));
+        float vgPatch = vgMask * mix(0.6, 1.0, vgLow) * vgPlainM;
+        vec3 vgDmgCol = vgDmg * (0.56 + diffuseColor.rgb * 0.62) * 1.12;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vgDmgCol, vgPatch * 0.95);
+        // Risse und Schmutz aus der AO-Karte, Schmutz nach unten zunehmend.
+        diffuseColor.rgb *= mix(1.0, 0.74 + 0.26 * vgDmgAo, vgPlainM * (1.0 - vgPatch) * 0.55);
+        float vgDirtBand = smoothstep(2.4, 0.0, vgV) * (0.55 + 0.45 * vgDmgR);
+        vec3 vgDirty = diffuseColor.rgb * vec3(0.46, 0.41, 0.34);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vgDirty, vgPlainM * vgDirtBand * 0.72);
+        float vgWinFinal = vgWin;`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
         `#include <metalnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.16, vgWin);
-        metalnessFactor = mix(metalnessFactor, 0.5, vgWin);
-        roughnessFactor = mix(roughnessFactor, 0.94, vgPatch * 0.8);
+        roughnessFactor = mix(roughnessFactor, 0.16, vgWinFinal);
+        metalnessFactor = mix(metalnessFactor, 0.5, vgWinFinal);
+        roughnessFactor = mix(roughnessFactor, 0.7 + 0.24 * vgDmgR, vgPatch * 0.85);
         metalnessFactor = mix(metalnessFactor, 0.0, vgPatch);`,
       )
       .replace(
@@ -451,7 +461,7 @@ export function createWallMaterial(
         totalEmissiveRadiance += vgLit;`,
       );
   };
-  mat.customProgramCacheKey = () => 'vollgas-wall-v4';
+  mat.customProgramCacheKey = () => 'vollgas-wall-v5';
   return mat;
 }
 

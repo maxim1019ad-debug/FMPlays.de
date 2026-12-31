@@ -3,7 +3,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
 import type { MoodId } from '../sim/vehicles.ts';
 
-export type PbrName = 'asphalt' | 'concrete' | 'sand' | 'grass' | 'plaster' | 'brick' | 'cobble' | 'roof';
+export type PbrName = 'asphalt' | 'concrete' | 'sand' | 'grass' | 'plaster' | 'brick' | 'cobble' | 'roof' | 'damage';
 
 export interface PbrSet {
   map: THREE.Texture;
@@ -173,6 +173,8 @@ const PBR_FILES: Record<PbrName, { diff: string; nor: string; rough: string; ao:
   cobble: { diff: 'cobble_diff.jpg', nor: 'cobble_nor.jpg', rough: 'cobble_rough.jpg', ao: 'cobble_ao.jpg' },
   // Poly Haven roof_tiles_14 (CC0), Dachziegel der Altstadt (v1.2).
   roof: { diff: 'roof_diff.jpg', nor: 'roof_nor.jpg', rough: 'roof_rough.jpg', ao: 'roof_ao.jpg' },
+  // Poly Haven damaged_plaster (CC0), weiche Putz-/Backsteinmaske der Altstadt (v1.3).
+  damage: { diff: 'damage_diff.jpg', nor: 'damage_nor.jpg', rough: 'damage_rough.jpg', ao: 'damage_ao.jpg' },
 };
 
 /** Kopie einer Textur mit eigener Wiederholung (teilt das Bild mit dem Original). */

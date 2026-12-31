@@ -410,11 +410,66 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const altDetailMat = keep(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.18 }),
   );
-  // Altstadt-Glas: dunkel, leicht spiegelnd aus der Environment-Map, kein Vollweiß.
+  const nightUniform = { value: MOODS.evening.nightAmount };
+  // Altstadt-Glas (v1.3): dunkles, lesbares Glas mit Clearcoat-Reflexion (Himmel, Laternen) und Fresnel-Schein.
   const altGlassMat = keep(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.19, metalness: 0.35, envMapIntensity: 1.15 }),
+    new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: 0.18,
+      metalness: 0.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.6,
+    }),
   );
-  const altLitMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+  altGlassMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      float vgFres = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+      totalEmissiveRadiance += diffuseColor.rgb * 0.55 + vec3(0.11, 0.15, 0.23) * vgFres * 0.95;`,
+    );
+  };
+  altGlassMat.customProgramCacheKey = () => 'vollgas-altglas-v2';
+  // Einfaches Fenster für weite Fassaden (LOD): Rahmen, Kreuz, Glas und Sohlbank im Shader, nur 2 Dreiecke.
+  const altFarMat = keep(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.0, envMapIntensity: 1.0 }),
+  );
+  altFarMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = nightUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vFarUv;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvFarUv = uv;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec2 vFarUv;`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec2 fu = vFarUv;
+        vec3 vgFarBase = diffuseColor.rgb;
+        float vgFarLit = smoothstep(0.26, 0.36, vgFarBase.r);
+        float vgFarNight = step(0.5, uNight);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.22, 0.28, 0.36), vgFarLit * (1.0 - vgFarNight));
+        float vgFarFrame = max(max(step(fu.x, 0.085), step(0.915, fu.x)), max(step(fu.y, 0.93), step(0.075, fu.y)));
+        vgFarFrame = max(vgFarFrame, max(step(abs(fu.x - 0.5), 0.032), step(abs(fu.y - 0.46), 0.03)));
+        float vgFarSill = step(fu.y, 0.055);
+        vec3 vgFarGlass = diffuseColor.rgb;
+        diffuseColor.rgb = mix(vgFarGlass, vec3(0.026, 0.022, 0.018), vgFarFrame);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.28, 0.24), vgFarSill);
+        vgFarFrame = max(vgFarFrame, vgFarSill);`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.9, vgFarFrame);`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vgFarBase * vgFarLit * vgFarNight * (1.0 - vgFarFrame) * 1.05;`,
+      );
+  };
+  altFarMat.customProgramCacheKey = () => 'vollgas-altfar-v2';
   const altClothMat = keep(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.2 }),
   );
@@ -518,11 +573,10 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   );
 
   // Gebäude
-  const nightUniform = { value: MOODS.evening.nightAmount };
   const wallMaterials: Record<WallKind, THREE.MeshStandardMaterial> = {
-    plaster: keep(createWallMaterial(pbr.plaster, nightUniform, pbr.brick)),
-    brick: keep(createWallMaterial(pbr.brick, nightUniform, pbr.brick)),
-    concrete: keep(createWallMaterial(pbr.concrete, nightUniform, pbr.brick)),
+    plaster: keep(createWallMaterial(pbr.plaster, nightUniform, pbr.damage)),
+    brick: keep(createWallMaterial(pbr.brick, nightUniform, pbr.damage)),
+    concrete: keep(createWallMaterial(pbr.concrete, nightUniform, pbr.damage)),
   };
   for (const key of Object.keys(wallMaterials) as WallKind[]) {
     const mat = wallMaterials[key];
@@ -535,15 +589,35 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       normalMap: pbr.roof.normalMap,
       roughnessMap: pbr.roof.roughnessMap,
       aoMap: pbr.roof.aoMap,
-      aoMapIntensity: 0.8,
-      normalScale: new THREE.Vector2(1.0, 1.0),
+      aoMapIntensity: 0.42,
+      normalScale: new THREE.Vector2(1.15, 1.15),
       color: 0xffffff,
-      roughness: 1.0,
+      roughness: 0.92,
       metalness: 0.0,
       vertexColors: true,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.45,
+      // Leichte Ambient-Anhebung, damit Ziegel auch im Schatten nicht schwarz werden.
+      emissive: 0x9a8a7e,
+      emissiveMap: pbr.roof.map,
+      emissiveIntensity: 0.3,
     }),
   );
+  tileRoofMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRoofUv;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRoofUv = uv;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRoofUv;`)
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        // Leichte Farbvariation je Ziegelreihe, damit die Reihen auch im Schatten lesbar bleiben.
+        float vgRidgeRow = floor(vRoofUv.y * 7.0);
+        float vgRidgeVar = fract(sin(vgRidgeRow * 12.9898 + 4.1) * 43758.5453);
+        diffuseColor.rgb *= 0.84 + 0.28 * vgRidgeVar;`,
+      );
+  };
+  tileRoofMat.customProgramCacheKey = () => 'vollgas-roof-v2';
   const flatRoofMat = keep(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -553,10 +627,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       envMapIntensity: 0.3,
     }),
   );
-  const doorMat = keep(new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.72, metalness: 0.05 }));
-  const stepMat = keep(new THREE.MeshStandardMaterial({ color: 0x9d998f, roughness: 0.9 }));
   const trimMat = keep(new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.5, metalness: 0.4, envMapIntensity: 0.6 }));
-  const slabMat = keep(new THREE.MeshStandardMaterial({ color: 0xa5a198, roughness: 0.9 }));
   const shopGlassMat = keep(
     new THREE.MeshStandardMaterial({ color: 0x0a1017, roughness: 0.07, metalness: 0.55, envMapIntensity: 1.6 }),
   );
@@ -694,9 +765,6 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const wallB: Record<WallKind, WallBuilder> = { plaster: new WallBuilder(), brick: new WallBuilder(), concrete: new WallBuilder() };
   const bPitchedRoofs = new Builder();
   const bFlatRoofs = new Builder();
-  const bDoors = new Builder();
-  const bSteps = new Builder();
-  const bSlabs = new Builder();
   const bShopGlass = new Builder();
   const bShopLit = new Builder();
   const bShopTrim = new Builder();
@@ -712,9 +780,30 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const bAltDetail = new Builder();
   const bAltCloth = new Builder();
   const bAltGlass = new Builder();
-  const bAltLit = new Builder();
+  const bAltFar = new Builder();
+  // LOD-Zellen der Altstadt (2 Spalten x 3 Reihen): nur nahe Zellen tragen detaillierte Fenster.
+  const ALT_CELL_X0 = -386;
+  const ALT_CELL_X1 = -252;
+  const ALT_CELL_Z0 = -66;
+  const ALT_CELL_Z1 = 86;
+  const altCells = Array.from({ length: 6 }, (_, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    return {
+      cx: ALT_CELL_X0 + ((col + 0.5) * (ALT_CELL_X1 - ALT_CELL_X0)) / 2,
+      cz: ALT_CELL_Z0 + ((row + 0.5) * (ALT_CELL_Z1 - ALT_CELL_Z0)) / 3,
+      detail: new Builder(),
+      glass: new Builder(),
+    };
+  });
+  const altCellIndex = (x: number, z: number): number => {
+    const col = x < (ALT_CELL_X0 + ALT_CELL_X1) / 2 ? 0 : 1;
+    const row = Math.min(2, Math.max(0, Math.floor(((z - ALT_CELL_Z0) / (ALT_CELL_Z1 - ALT_CELL_Z0)) * 3)));
+    return row * 2 + col;
+  };
+  let altWinDetail: Builder = bAltDetail;
+  let altWinGlass: Builder = bAltGlass;
   const bTimber = new Builder();
-  const bHarborSteel = new Builder();
   const bBoats = new Builder();
   const bContact = new Builder();
   const bDistrictSigns = new Builder();
@@ -1012,10 +1101,10 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       harborBollardItems.push({ matrix: new THREE.Matrix4().makeTranslation(334.0, 0.02, z) });
     }
     for (let z = 80; z <= 176; z += 2.4) {
-      bHarborSteel.addBox(0.075, 1.15, 0.075, 334.85, 0.62, z, 0);
+      bLampMetal.addBox(0.075, 1.15, 0.075, 334.85, 0.62, z, 0);
     }
-    bHarborSteel.addBox(0.07, 0.07, 97.2, 334.85, 1.02, 128, 0);
-    bHarborSteel.addBox(0.06, 0.06, 97.2, 334.85, 0.58, 128, 0);
+    bLampMetal.addBox(0.07, 0.07, 97.2, 334.85, 1.02, 128, 0);
+    bLampMetal.addBox(0.06, 0.06, 97.2, 334.85, 0.58, 128, 0);
 
     // Containerstapel (instanced) mit Kollision und Kontaktschatten.
     const ch = CONTAINER_SIZE.h;
@@ -1044,17 +1133,17 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     // Zwei Portal-Krane am Kai.
     const addCrane = (cz: number, hangColor: number) => {
       for (const dz of [-5.6, 5.6]) {
-        bHarborSteel.addBox(0.62, 16.4, 0.62, 332, 8.22, cz + dz, 0);
+        bLampMetal.addBox(0.62, 16.4, 0.62, 332, 8.22, cz + dz, 0);
         colliders.push({ minX: 331.35, maxX: 332.65, minZ: cz + dz - 0.65, maxZ: cz + dz + 0.65 });
       }
-      bHarborSteel.addBox(0.36, 0.36, 11.6, 332, 9.0, cz, 0);
-      bHarborSteel.addBox(0.4, 0.4, 13.4, 332, 14.6, cz, 0);
-      bHarborSteel.addBox(24, 0.75, 0.75, 334, 16.35, cz, 0);
-      bHarborSteel.addBox(24, 0.32, 0.32, 334, 15.2, cz, 0);
-      bHarborSteel.addBox(2.3, 1.15, 2.8, 339, 17.05, cz, 0);
-      bHarborSteel.addBox(1.5, 1.4, 1.9, 339, 15.3, cz, 0);
-      bHarborSteel.addBox(0.08, 5.3, 0.08, 339, 11.8, cz - 0.82, 0);
-      bHarborSteel.addBox(0.08, 5.3, 0.08, 339, 11.8, cz + 0.82, 0);
+      bLampMetal.addBox(0.36, 0.36, 11.6, 332, 9.0, cz, 0);
+      bLampMetal.addBox(0.4, 0.4, 13.4, 332, 14.6, cz, 0);
+      bLampMetal.addBox(24, 0.75, 0.75, 334, 16.35, cz, 0);
+      bLampMetal.addBox(24, 0.32, 0.32, 334, 15.2, cz, 0);
+      bLampMetal.addBox(2.3, 1.15, 2.8, 339, 17.05, cz, 0);
+      bLampMetal.addBox(1.5, 1.4, 1.9, 339, 15.3, cz, 0);
+      bLampMetal.addBox(0.08, 5.3, 0.08, 339, 11.8, cz - 0.82, 0);
+      bLampMetal.addBox(0.08, 5.3, 0.08, 339, 11.8, cz + 0.82, 0);
       harborContainerItems.push({
         matrix: new THREE.Matrix4().compose(
           new THREE.Vector3(339, 7.45, cz),
@@ -1668,11 +1757,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     const ez = Math.cos(yaw);
     const P = (lx: number, ly: number, lz: number): V3 => [cx + dx * lx + ex * lz, cy + ly, cz + dz * lx + ez * lz];
     const uv: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    bAltDetail.quad(P(-w / 2, -h / 2, d / 2), P(w / 2, -h / 2, d / 2), P(w / 2, h / 2, d / 2), P(-w / 2, h / 2, d / 2), uv, color);
-    bAltDetail.quad(P(w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, d / 2), P(w / 2, h / 2, d / 2), P(w / 2, h / 2, -d / 2), uv, color);
-    bAltDetail.quad(P(-w / 2, -h / 2, d / 2), P(-w / 2, -h / 2, -d / 2), P(-w / 2, h / 2, -d / 2), P(-w / 2, h / 2, d / 2), uv, color);
-    bAltDetail.quad(P(-w / 2, h / 2, d / 2), P(w / 2, h / 2, d / 2), P(w / 2, h / 2, -d / 2), P(-w / 2, h / 2, -d / 2), uv, color);
-    bAltDetail.quad(P(-w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, d / 2), P(-w / 2, -h / 2, d / 2), uv, color);
+    altWinDetail.quad(P(-w / 2, -h / 2, d / 2), P(w / 2, -h / 2, d / 2), P(w / 2, h / 2, d / 2), P(-w / 2, h / 2, d / 2), uv, color);
+    altWinDetail.quad(P(w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, d / 2), P(w / 2, h / 2, d / 2), P(w / 2, h / 2, -d / 2), uv, color);
+    altWinDetail.quad(P(-w / 2, -h / 2, d / 2), P(-w / 2, -h / 2, -d / 2), P(-w / 2, h / 2, -d / 2), P(-w / 2, h / 2, d / 2), uv, color);
+    altWinDetail.quad(P(-w / 2, h / 2, d / 2), P(w / 2, h / 2, d / 2), P(w / 2, h / 2, -d / 2), P(-w / 2, h / 2, -d / 2), uv, color);
+    altWinDetail.quad(P(-w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, -d / 2), P(w / 2, -h / 2, d / 2), P(-w / 2, -h / 2, d / 2), uv, color);
   };
   const putAltBox = (fb: FaceBasis, yawFace: number, u: number, y: number, out: number, w: number, h: number, d: number, color: V3) => {
     const p = fp(fb, u, y, out);
@@ -1685,21 +1774,48 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const putAltClothStrip = (fb: FaceBasis, u0: number, u1: number, y0: number, y1: number, out: number, color: V3) => {
     bAltCloth.quad(fp(fb, u0, y0, out), fp(fb, u1, y0, out), fp(fb, u1, y1, out), fp(fb, u0, y1, out), [[0, 0], [1, 0], [1, 1], [0, 1]], color);
   };
-  const addAltWindow = (fb: FaceBasis, yawFace: number, u: number, cy: number, trim: V3, shutter: V3, wr: () => number) => {
+  const altGlassPalette: V3[] = [[0.10, 0.135, 0.185], [0.155, 0.115, 0.085], [0.095, 0.135, 0.115], [0.115, 0.15, 0.18]];
+  const altLightKey = (face: number, u: number, cy: number): string =>
+    `${face}|${Math.round(u / 2.55)}|${Math.round((cy - 2.045) / 2.85)}`;
+  const addAltWindow = (fb: FaceBasis, yawFace: number, u: number, cy: number, trim: V3, shutter: V3, wr: () => number, lit: boolean) => {
     // Rahmenpfosten und Sturz stehen 14 cm vor der Wand, das Glas sitzt 2 cm davor: so entsteht eine Laibung.
     for (const s of [-1, 1]) putAltBox(fb, yawFace, u + s * 0.585, cy, 0.06, 0.12, 1.4, 0.14, trim);
     putAltBox(fb, yawFace, u, cy + 0.705, 0.06, 1.39, 0.17, 0.18, trim);
     putAltBox(fb, yawFace, u, cy - 0.68, 0.12, 1.48, 0.11, 0.36, altSillCol);
-    const gs = 0.7 + wr() * 0.45;
-    const gp = (uu: number, yy: number): V3 => fp(fb, uu, yy, 0.022);
-    bAltGlass.quad(
+    const gs = 0.85 + wr() * 0.35;
+    const gPick = altGlassPalette[Math.floor(wr() * altGlassPalette.length)]!;
+    const gCol: V3 = [gPick[0] * gs, gPick[1] * gs, gPick[2] * gs];
+    const gp = (uu: number, yy: number, out = 0.022): V3 => fp(fb, uu, yy, out);
+    altWinGlass.quad(
       gp(u - 0.525, cy - 0.61),
       gp(u + 0.525, cy - 0.61),
       gp(u + 0.525, cy + 0.61),
       gp(u - 0.525, cy + 0.61),
       [[0, 0], [1, 0], [1, 1], [0, 1]],
-      [0.055 * gs, 0.07 * gs, 0.09 * gs],
+      gCol,
     );
+    // Einfaches LOD-Fenster (2 Dreiecke) für alle Fassaden; nahe Zellen überdecken es mit der Detailgeometrie.
+    // Leuchtende Fenster liegen etwas davor und werden im LOD-Shader nachts warm emittiert.
+    const litBright = 0.42 + wr() * 0.3;
+    if (lit) {
+      bAltFar.quad(
+        gp(u - 0.505, cy - 0.59, 0.026),
+        gp(u + 0.505, cy - 0.59, 0.026),
+        gp(u + 0.505, cy + 0.59, 0.026),
+        gp(u - 0.505, cy + 0.59, 0.026),
+        [[0.08, 0.09], [0.92, 0.09], [0.92, 0.91], [0.08, 0.91]],
+        [litBright, 0.55 * litBright, 0.22 * litBright],
+      );
+    } else {
+      bAltFar.quad(
+        gp(u - 0.64, cy - 0.72, 0.012),
+        gp(u + 0.64, cy - 0.72, 0.012),
+        gp(u + 0.64, cy + 0.78, 0.012),
+        gp(u - 0.64, cy + 0.78, 0.012),
+        [[0, 0], [1, 0], [1, 1], [0, 1]],
+        [gCol[0] * 1.1, gCol[1] * 1.1, gCol[2] * 1.1],
+      );
+    }
     // Fensterkreuz als echte Sprossen.
     putAltBox(fb, yawFace, u, cy, 0.07, 0.06, 1.23, 0.085, trim);
     putAltBox(fb, yawFace, u, cy + 0.14, 0.07, 1.06, 0.06, 0.085, trim);
@@ -1723,24 +1839,77 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const cout = 0.06 + Math.sin(ang) * w * 0.5;
       putAltBoxRot(fb, yawFace, cu, cy, cout, w, 1.26, 0.05, shutter, ang);
     }
-    // Nachtlicht: nur etwa 20 % der Fenster leuchten warm.
-    if (wr() < 0.2) {
-      const bright = 0.42 + wr() * 0.33;
-      const lp = (uu: number, yy: number): V3 => fp(fb, uu, yy, 0.026);
-      bAltLit.quad(
-        lp(u - 0.505, cy - 0.59),
-        lp(u + 0.505, cy - 0.59),
-        lp(u + 0.505, cy + 0.59),
-        lp(u - 0.505, cy + 0.59),
-        [[0, 0], [1, 0], [1, 1], [0, 1]],
-        [bright, 0.58 * bright, 0.26 * bright],
-      );
-    }
   };
 
   // Reiche Altstadt-Fassade: echte Fenster, Sohlbänke, Läden, Blumenkästen, Tür mit Rahmen und Stufen,
   // Schild, Markise, Wandlaterne, Stühle und Tisch. Alles verschmolzen in Detail-Builder.
-  const addAltFacade = (b: BuildingDef, fb: FaceBasis, yawFace: number, lr: () => number, doorU: number) => {
+  // Nachtlicht-Plan pro Haus: 1–3 zusammenhängende Fenster in einer Reihe, andere dunkel.
+  const makeAltLights = (
+    b: BuildingDef,
+    frontFb: FaceBasis,
+    faceIndex: number,
+    doorU: number,
+    sides: Array<{ f: number; fb: FaceBasis }>,
+  ): Set<string> => {
+    const rng = mulberry32((b.seed % 1000000033) + 98765);
+    type W = { f: number; row: number; cy: number; col: number };
+    const list: W[] = [];
+    const collect = (f: number, fb: FaceBasis, door: number | null) => {
+      const usable = Math.floor(Math.max(0, (fb.halfW - 1.05) / 2.55));
+      for (let r = 0; r < 6; r += 1) {
+        const cy = 1.0 + 0.42 + 0.625 + r * 2.85;
+        if (cy + 0.625 + 0.22 > b.h - 0.22) continue;
+        for (let c = -usable; c <= usable; c += 1) {
+          const u = c * 2.55;
+          if (door !== null && cy < 2.6 && Math.abs(u - door) < 0.9) continue;
+          list.push({ f, row: r, cy, col: c });
+        }
+      }
+    };
+    collect(faceIndex, frontFb, doorU);
+    for (const s of sides) collect(s.f, s.fb, null);
+    const total = list.length;
+    const result = new Set<string>();
+    if (total === 0) return result;
+    const target = Math.min(3, Math.max(1, Math.round(total * 0.23)));
+    const rowsByKey = new Map<string, { f: number; row: number; cy: number; cols: number[] }>();
+    for (const w of list) {
+      const key = `${w.f}|${w.row}`;
+      let row = rowsByKey.get(key);
+      if (!row) {
+        row = { f: w.f, row: w.row, cy: w.cy, cols: [] };
+        rowsByKey.set(key, row);
+      }
+      row.cols.push(w.col);
+    }
+    const rows = Array.from(rowsByKey.values());
+    for (const r of rows) r.cols.sort((a, b2) => a - b2);
+    let runLen = target;
+    while (runLen > 0) {
+      const candidates: Array<{ r: (typeof rows)[0]; start: number }> = [];
+      for (const r of rows) {
+        for (let i = 0; i + runLen <= r.cols.length; i += 1) {
+          let ok = true;
+          for (let k = 1; k < runLen; k += 1) {
+            if (r.cols[i + k]! !== r.cols[i + k - 1]! + 1) { ok = false; break; }
+          }
+          if (ok) candidates.push({ r, start: i });
+        }
+      }
+      if (candidates.length > 0) {
+        const pick = candidates[Math.floor(rng() * candidates.length)]!;
+        for (let k = 0; k < runLen; k += 1) {
+          const c = pick.r.cols[pick.start + k]!;
+          result.add(altLightKey(pick.r.f, c * 2.55, pick.r.cy));
+        }
+        break;
+      }
+      runLen -= 1;
+    }
+    return result;
+  };
+
+  const addAltFacade = (b: BuildingDef, fb: FaceBasis, faceIndex: number, yawFace: number, lr: () => number, doorU: number, litSet: Set<string>) => {
     const wr = mulberry32((b.seed % 1000000007) + 12345);
     const hw = fb.halfW;
     const putBox = (u: number, y: number, out: number, w: number, h: number, d: number, color: V3) => {
@@ -1771,7 +1940,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         const u = c * 2.55;
         if (cy < 2.6 && Math.abs(u - doorU) < 0.9) continue;
         if (cy < 2.6) groundUs.push(u);
-        addAltWindow(fb, yawFace, u, cy, trim, shutter, wr);
+        addAltWindow(fb, yawFace, u, cy, trim, shutter, wr, litSet.has(altLightKey(faceIndex, u, cy)));
         // Blumenkasten mit Blüten.
         if (lr() < 0.4) {
           const wood = rgb(0x4a3626);
@@ -1856,7 +2025,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   };
 
   // Sichtbare Seitenfassade der Altstadt: gleiche echten Fenster, Sohlbänke, Traufe und Fallrohr.
-  const addAltSideFacade = (b: BuildingDef, fb: FaceBasis, yawFace: number, wr: () => number) => {
+  const addAltSideFacade = (b: BuildingDef, fb: FaceBasis, faceIndex: number, yawFace: number, wr: () => number, litSet: Set<string>) => {
     const hw = fb.halfW;
     const frameCols = [0x3a3128, 0x46382b, 0x2f3438, 0x3d463d, 0x4a3629, 0x2b2f33];
     const shutterCols = [0x4c6b58, 0x6e3b2f, 0x4f5d68, 0x7a5a32, 0x5b4a3a, 0x3f5f63];
@@ -1867,7 +2036,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const cy = 1.0 + 0.42 + 0.625 + r * 2.85;
       if (cy + 0.625 + 0.22 > b.h - 0.22) continue;
       for (let c = -usable; c <= usable; c += 1) {
-        addAltWindow(fb, yawFace, c * 2.55, cy, trim, shutter, wr);
+        const u = c * 2.55;
+        addAltWindow(fb, yawFace, u, cy, trim, shutter, wr, litSet.has(altLightKey(faceIndex, u, cy)));
       }
     }
     // Traufe und Fallrohr auch an der Seitenwand.
@@ -1961,6 +2131,9 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       tmpMatrix.compose(new THREE.Vector3(b.x, b.h, b.z), yawQuat(b.rot + (ridgeSwap ? Math.PI / 2 : 0)), new THREE.Vector3(1, 1, 1));
       bPitchedRoofs.addGeometry(roofGeo, tmpMatrix, rgb(roofTints[Math.floor(lr() * roofTints.length)]!));
       roofGeo.dispose();
+      // Firstziegel als dunkle Terrakotta-Leiste auf dem Dachfirst (mit kurzen Fugenabschnitten).
+      const ridgeYaw = b.rot + (ridgeSwap ? Math.PI / 2 : 0);
+      bFlatRoofs.addBox(rw + 0.92, 0.15, 0.26, b.x, b.h + roofH + 0.03, b.z, ridgeYaw, rgb(0x7d5140));
       if (lr() < 0.62) {
         const [cx, cz] = rotatePoint(b.x, b.z, b.w * 0.2, (lr() * 2 - 1) * b.d * 0.14, b.rot);
         bFlatRoofs.addBox(0.72, 1.9, 0.72, cx, b.h + roofH * 0.66 + 0.55, cz, b.rot, rgb(0x7a5a4a));
@@ -2073,22 +2246,27 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         );
       }
     } else if (b.district === 'altstadt' && isHouseLike) {
-      // Altstadt: echte Fenster, Sohlbänke, Läden, Tür und Kleinkram an der Straßenfassade.
-      addAltFacade(b, fb, yawFace, lr, altDoor);
+      // Fenster-Detail nur in der nahen LOD-Zelle; weite Häuser nutzen das einfache 2-Dreiecke-Fenster.
+      const cell = altCells[altCellIndex(b.x, b.z)]!;
+      altWinDetail = cell.detail;
+      altWinGlass = cell.glass;
       // Sichtbare Seitenwände (Ecken, Gassen, Platz) mit Fenstern, Traufe und Fallrohr.
-      const sideRng = mulberry32((b.seed % 1000000033) + 54321);
+      const sides: Array<{ f: number; fb: FaceBasis }> = [];
       for (let sf = 0; sf < 4; sf += 1) {
         if (sf === plan.face) continue;
         const sfb = getFace(b.x, b.z, b.w, b.d, b.rot, sf);
-        if (!altFaceVisible(sfb)) continue;
-        addAltSideFacade(b, sfb, yawOfFace(sfb), sideRng);
+        if (altFaceVisible(sfb)) sides.push({ f: sf, fb: sfb });
       }
+      const litSet = makeAltLights(b, fb, plan.face, altDoor, sides);
+      addAltFacade(b, fb, plan.face, yawFace, lr, altDoor, litSet);
+      const sideRng = mulberry32((b.seed % 1000000033) + 54321);
+      for (const s of sides) addAltSideFacade(b, s.fb, s.f, yawOfFace(s.fb), sideRng, litSet);
     } else {
       // Haustür + Stufe
       const doorU = (lr() * 2 - 1) * Math.max(0.3, fb.halfW - 1.5);
-      bDoors.quad(fp(fb, doorU - 0.52, 0.06, 0.05), fp(fb, doorU + 0.52, 0.06, 0.05), fp(fb, doorU + 0.52, 2.2, 0.05), fp(fb, doorU - 0.52, 2.2, 0.05), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      bAltDetail.quad(fp(fb, doorU - 0.52, 0.06, 0.05), fp(fb, doorU + 0.52, 0.06, 0.05), fp(fb, doorU + 0.52, 2.2, 0.05), fp(fb, doorU - 0.52, 2.2, 0.05), [[0, 0], [1, 0], [1, 1], [0, 1]], rgb(0x2a2018));
       const sp = fp(fb, doorU, 0.08, 0.5);
-      bSteps.addBox(1.55, 0.16, 0.8, sp[0], 0.08, sp[2], yawFace, colorWhite);
+      bAltDetail.addBox(1.55, 0.16, 0.8, sp[0], 0.08, sp[2], yawFace, rgb(0x9d998f));
     }
 
     // Balkone an Blöcken mit Straßennähe
@@ -2101,7 +2279,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         const u = k * 3.05;
         if (Math.abs(u) + 1.3 > fb.halfW - 0.3) continue;
         const slab = fp(fb, u, y, 0.52);
-        bSlabs.addBox(2.1, 0.12, 1.05, slab[0], y, slab[2], yawFace, colorWhite);
+        bAltDetail.addBox(2.1, 0.12, 1.05, slab[0], y, slab[2], yawFace, rgb(0xa5a198));
         const railFront = fp(fb, u, y + 0.48, 1.0);
         bShopTrim.addBox(2.1, 0.85, 0.05, railFront[0], y + 0.48, railFront[2], yawFace, colorWhite);
         for (const s of [-1, 1]) {
@@ -2488,9 +2666,17 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   addBuilt(bAltDetail, altDetailMat, 'altstadt-details', { cast: true, receive: true });
   addBuilt(bAltCloth, altClothMat, 'altstadt-stoffe', { cast: false, receive: true });
   addBuilt(bAltGlass, altGlassMat, 'altstadt-glas', { cast: false, receive: false });
-  const altLitMesh = addBuilt(bAltLit, altLitMat, 'altstadt-fensterlicht', { cast: false, receive: false });
-  if (altLitMesh) altLitMesh.visible = false;
-  addBuilt(bHarborSteel, lampMetalMat, 'hafen-stahl', { cast: true, receive: true });
+  addBuilt(bAltFar, altFarMat, 'altstadt-fenster-lod', { cast: false, receive: false });
+  // Nachtlichter stecken im LOD-Fenster-Mesh (ein Draw-Call, emissiv ab Abend/Nacht).
+  const altCellMeshes: Array<{ cx: number; cz: number; meshes: THREE.Mesh[] }> = [];
+  for (const cell of altCells) {
+    const meshes: THREE.Mesh[] = [];
+    const dm = addBuilt(cell.detail, altDetailMat, 'altstadt-fenster-detail', { cast: true, receive: true });
+    if (dm) meshes.push(dm);
+    const gm = addBuilt(cell.glass, altGlassMat, 'altstadt-fenster-glas', { cast: false, receive: false });
+    if (gm) meshes.push(gm);
+    if (meshes.length > 0) altCellMeshes.push({ cx: cell.cx, cz: cell.cz, meshes });
+  }
   addBuilt(bBoats, boatMat, 'hafen-boote', { cast: true, receive: true });
   const contactMesh = addBuilt(bContact, contactMat, 'kontaktschatten', { cast: false, receive: false, order: 1 });
   if (contactMesh) contactMesh.renderOrder = 1;
@@ -2500,9 +2686,6 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   addBuilt(wallB.concrete, wallMaterials.concrete, 'walls-concrete', { cast: true, receive: true });
   addBuilt(bPitchedRoofs, tileRoofMat, 'roofs-pitched', { cast: true, receive: true });
   addBuilt(bFlatRoofs, flatRoofMat, 'roofs-flat', { cast: true, receive: true });
-  addBuilt(bDoors, doorMat, 'doors', { cast: false, receive: true });
-  addBuilt(bSteps, stepMat, 'door-steps', { cast: false, receive: true });
-  addBuilt(bSlabs, slabMat, 'balcony-slabs', { cast: true, receive: true });
   addBuilt(bShopGlass, shopGlassMat, 'shop-glass', { cast: false, receive: false });
   const shopLitMesh = addBuilt(bShopLit, shopLitMat, 'shop-lit', { cast: false, receive: false });
   if (shopLitMesh) shopLitMesh.visible = false;
@@ -2586,7 +2769,6 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     coneMat.uniforms.uOpacity!.value = cfg.lampCone;
     if (conesMesh) conesMesh.visible = cfg.lampCone > 0.01;
     if (shopLitMesh) shopLitMesh.visible = cfg.nightAmount > 0.5;
-    if (altLitMesh) altLitMesh.visible = cfg.nightAmount > 0.5;
     signMat.emissiveIntensity = cfg.nightAmount > 0.5 ? 0.95 : 0;
 
     // Nasse Fahrbahn: dunklerer, glatterer Asphalt mit stärkeren Spiegelungen und volleren Pfützen.
@@ -2631,6 +2813,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const update = (dt: number, playerX: number, playerZ: number): void => {
     harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
+    // Fenster-LOD: detaillierte Geometrie nur für nahe Altstadt-Zellen (bis etwa 60 m), sonst einfache Fenster.
+    for (const c of altCellMeshes) {
+      const dx = playerX - c.cx;
+      const dz = playerZ - c.cz;
+      const near = dx * dx + dz * dz <= 55 * 55;
+      for (const m of c.meshes) m.visible = near;
+    }
     sun.position.set(playerX + sunDir.x * 130, Math.max(8, sunDir.y * 130), playerZ + sunDir.z * 130);
     sun.target.position.set(playerX, 0, playerZ);
     sun.target.updateMatrixWorld();

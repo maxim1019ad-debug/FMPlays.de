@@ -85,6 +85,30 @@ Kartenanzeige in `src/vollgas/hud/VollgasMinimap.tsx`.
   Auf 360 px und 390 px überlappt nichts mehr.
 - **Version:** `VOLLGAS_VERSION = 'v1.2'`, sichtbar im Menü, im HUD und in der Spieleliste.
 
+## v1.3: Altstadt-Feinschliff und Handy-Leistung
+
+- **Putzablösung:** Statt der groben Hash-Kachel nutzt der Altstadt-Wand-Shader jetzt die CC0-
+  Textur `damaged_plaster` (Poly Haven) als weiche Maske: Diffuse erkennt Putz und Backstein,
+  Rough steuert die raue Stelle, AO bringt Risse. Die Maske liegt bei etwa 5,5 m pro Kachel
+  (Wiederholung 0,18/m), Schmutz nimmt nach unten zu.
+- **Glas bei Abend:** `MeshPhysicalMaterial` mit Clearcoat (Rauheit 0,04, Umgebung 2,6) für ein
+  lesbares Reflexbild von Himmel und Laternen. Dazu ein schwacher Fresnel-Schein an den Kanten
+  und vier dunkle Innenraumtöne (Blau, Braun, Graugrün) statt Schwarz.
+- **Dachziegel:** Die Ziegel bekommen eine leichte Ambient-Anhebung per Emissive-Map, weniger
+  AO-Verdunkelung, stärkere Normals und eine Farbvariation je Reihe im Shader. Eine dunkle
+  Terrakotta-Leiste bildet die Firstziegel.
+- **Nachtlichter:** Pro Haus leuchten 1–3 zusammenhängende Fenster in einer Reihe, gewählt aus
+  allen Fenstern des Hauses (Front und sichtbare Seiten), zusammen etwa 20 %. Weite Fenster
+  leuchten über das LOD-Mesh, nahe über dieselbe Fläche vor dem Detailglas.
+- **LOD und Merging:** Die Altstadt ist in 2 x 3 LOD-Zellen geteilt. Bis etwa 55–60 m Abstand
+  einer Zelle zeigt das Spiel die detaillierten Fenster (Rahmen, Sprossen, Läden, Glas), weiter
+  draußen ein 2-Dreiecke-Fenster mit Rahmen, Kreuz, Sohlbank und Glas im Shader. Alle Fenster
+  sind pro Zelle verschmolzen. Türen, Stufen, Balkonplatten und Hafenstahl teilen sich jetzt
+  bestehende Meshes, das spart Draw Calls. Handy-Pixeldeckel bleibt unverändert.
+- **Version:** `VOLLGAS_VERSION = 'v1.3'`, sichtbar in Menü, HUD und Spieleliste.
+- **Messwerte (Cloud-Browser):** Gasse Abend 125 Calls / 300k Dreiecke (v1.2: 125 / 489k),
+  Platz Abend 119 / 273k (v1.2: 117 / 477k), Handy 390 Abend 118 / 288k (v1.2: 116 / 477k).
+
 ## Performance
 
 Alles Wiederholte ist verschmolzen oder instanced: Container und Poller als InstancedMesh,
