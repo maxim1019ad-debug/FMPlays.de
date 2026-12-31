@@ -1,4 +1,4 @@
-# Vollgas (v0.1 und v0.2) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.3) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -61,6 +61,35 @@ Scheinwerfer-Spot mit Fake-Lichtkegel auf der Straße, Kontaktschatten unter dem
 Fahrzeug und ein selbst gebauter Fahrer aus Grundkörpern auf dem Motorrad.
 Die Modelle selbst sind weiterhin die schlichten CC0-GLB von Grab3D.
 
+## 3b. Fußgänger-Figuren (Kenney Mini Characters, CC0)
+
+Sechs animierte Figuren (GLB, je ca. 250 KB, 690–880 Dreiecke, 7 Knochen,
+Clips `walk` und `idle`) aus dem freien Paket **Mini Characters** von Kenney,
+Lizenz **CC0 1.0** (<https://kenney.nl/assets/mini-characters>). Die Modelle
+wurden ohne Login über eine Spiegelseite (flockbay.com, `api.flockbay.com`) im
+GLB-Format geladen. Dazu gehört die gemeinsame Farbtextur des Pakets,
+`Textures/colormap.png` (512 × 512, 8,7 KB, SHA-256
+`0d4947d34ff32acf4a359c7f22ca784e057e7e72f622170a9a77b6fc88fdb70e`, identisch
+mit der Datei im offiziellen Paket-ZIP); die GLBs verweisen per relativem Pfad
+darauf, deshalb liegt sie unter `models/peds/Textures/colormap.png`.
+
+| Datei im Repo | Figur | Lizenz |
+| --- | --- | --- |
+| `models/peds/character-female-a.glb` | weiblich, Variante A | CC0 1.0 |
+| `models/peds/character-female-b.glb` | weiblich, Variante B | CC0 1.0 |
+| `models/peds/character-female-c.glb` | weiblich, Variante C | CC0 1.0 |
+| `models/peds/character-male-a.glb` | männlich, Variante A | CC0 1.0 |
+| `models/peds/character-male-b.glb` | männlich, Variante B | CC0 1.0 |
+| `models/peds/character-male-d.glb` | männlich, Variante D | CC0 1.0 |
+| `models/peds/Textures/colormap.png` | gemeinsame Farbtextur | CC0 1.0 |
+| `models/peds/LICENSE-kenney.txt` | Lizenzhinweis | CC0 1.0 |
+
+Im Spiel: Jedes GLB hat zwei Mesh-Teile mit demselben Material; die werden beim
+Laden zu **einem** SkinnedMesh verschmolzen (1 Draw-Call pro Figur). Keine
+echten Schatten, nur ein weicher Schattenfleck (ein InstancedMesh für alle
+Figuren). Figuren außerhalb von 130 m um den Spieler werden ausgeblendet und
+nicht animiert. Die Figuren sind generische Designs ohne Marken und Logos.
+
 ## 4. Selbst erzeugt (keine fremden Dateien)
 
 - Strecke, Gehwege, Fahrbahnmarkierungen, Pfützen, Laternen, Gebäude, Fenster,
@@ -80,6 +109,11 @@ Die Modelle selbst sind weiterhin die schlichten CC0-GLB von Grab3D.
   Meshes (wenige Draw-Calls).
 - Motorensound, Reifenquietschen, Wind und Umgebung: WebAudio-Synthese zur
   Laufzeit, keine Musik- oder Sounddateien.
+- Bot-Autos (v0.3): zwei eigene, sehr niedrige Prozedur-Geometrien (Limousine
+  ca. 80, Van ca. 120 Dreiecke) als zwei InstancedMeshes mit Farbe pro Instanz,
+  Blinker als ein InstancedMesh, Ampelmasten und Gehäuse verschmolzen (ein
+  Mesh), 27 Lampen als ein InstancedMesh mit Farbwechsel nur bei Phasenwechsel.
+  Keine echten Lichter pro Bot, keine Markennamen.
 
 ## 5. Nicht verwendet
 

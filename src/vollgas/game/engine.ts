@@ -17,7 +17,9 @@ import {
   type CameraMode,
 } from '../sim/camera.ts';
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
+import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { respawnPose, startPose, surfaceAt } from '../sim/track.ts';
+import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
 import {
   VEHICLES,
   formatSpeedKmh,
@@ -31,6 +33,8 @@ import {
 import { loadVollgasAssets, MOODS, type VollgasAssets } from './assets.ts';
 import { VollgasAudio } from './audio.ts';
 import { createParticles, type ParticleSystem } from './particles.ts';
+import { createPedestrianVisuals, type PedestrianVisuals } from './pedestrianVisual.ts';
+import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
 
@@ -208,6 +212,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let world: VollgasWorld | null = null;
   let particles: ParticleSystem | null = null;
   let sparks: ParticleSystem | null = null;
+  let network: TrafficNetwork | null = null;
+  let traffic: TrafficSystem | null = null;
+  let trafficVisual: TrafficVisuals | null = null;
+  let peds: PedestrianSystem | null = null;
+  let pedVisual: PedestrianVisuals | null = null;
+  let simTime = 0;
   const visuals = new Map<VehicleId, VehicleVisual>();
   const gltfRoots: THREE.Object3D[] = [];
 
@@ -510,6 +520,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     prevWheelie = state.wheelie;
     trauma = decayTrauma(trauma, dt);
 
+    // Verkehr und Fußgänger laufen nur, solange das Spiel läuft (nicht im Pausenmenü).
+    if (!paused) {
+      simTime += dt;
+      traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
+      peds?.update(dt, simTime);
+    }
+    trafficVisual?.update(simTime, state.x, state.z);
+    pedVisual?.update(dt, simTime, state.x, state.z);
+
     applyVisual(dt, lastSurface);
     world.update(dt, state.x, state.z);
     emitParticles(dt);
@@ -582,6 +601,40 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
       ySmooth = 0;
 
+      // Verkehr (Spur-Netz, Ampeln, Bots) und Fußgänger aufbauen.
+      network = createTrafficNetwork();
+      traffic = new TrafficSystem(network, { x: state.x, z: state.z });
+      trafficVisual = createTrafficVisuals(scene, network, traffic);
+      peds = new PedestrianSystem(network);
+      options.onProgress?.(0.94);
+      pedVisual = await createPedestrianVisuals(scene, peds);
+      if (disposed) return;
+      simTime = 0;
+      // ?warp=Sekunden lässt Verkehr und Fußgänger vor dem ersten Bild laufen (nur zur Kontrolle).
+      const warp = Number(params.get('warp') ?? '0');
+      if (Number.isFinite(warp) && warp > 0) {
+        const playerAt = { x: state.x, z: state.z, vx: 0, vz: 0 };
+        const steps = Math.min(120, warp) * 30;
+        for (let i = 0; i < steps; i += 1) {
+          simTime += 1 / 30;
+          traffic.update(1 / 30, simTime, playerAt);
+          peds.update(1 / 30, simTime);
+        }
+      }
+      if (import.meta.env.DEV) {
+        const w = window as unknown as Record<string, unknown>;
+        w.__vollgasDebug = () => ({
+          time: Math.round(simTime * 10) / 10,
+          player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10 },
+          traffic: traffic!.debug(simTime),
+          signals: network!.junctions.map((j) => {
+            const c = signalAt(network!, j.index, simTime);
+            return { j: j.index, road: j.road.id, phase: c.phase, ring: c.ring, side: c.side, ped: c.ped };
+          }),
+          peds: peds!.debug(),
+        });
+      }
+
       const activeVisual = visuals.get(vehicleId)!;
       scene.add(activeVisual.root);
       activeVisual.tilt.add(camMount, camLook);
@@ -592,6 +645,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       snapCamera = true;
       updateCamera(0);
       applyVisual(0, 'road');
+      trafficVisual.update(simTime, state.x, state.z);
+      pedVisual?.update(0, simTime, state.x, state.z);
 
       options.onProgress?.(1);
       ready = true;
@@ -657,6 +712,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       audio.dispose();
       particles?.dispose();
       sparks?.dispose();
+      trafficVisual?.dispose();
+      pedVisual?.dispose();
       for (const visual of visuals.values()) visual.dispose();
       for (const root of gltfRoots) disposeObject(root);
       visuals.clear();

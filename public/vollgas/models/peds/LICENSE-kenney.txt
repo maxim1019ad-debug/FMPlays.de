@@ -1,0 +1,4 @@
+Mini Characters by Kenney (kenney.nl/assets/mini-characters)
+License: CC0 1.0 Universal (Public Domain)
+Source files: character-male-a/b/d.glb, character-female-a/b/c.glb (GLB version, 32 clips each, clips "walk" and "idle" used) and the shared texture Textures/colormap.png.
+Downloaded from flockbay.com mirror pages of the original Kenney pack on 2026-12-30; no changes to the files.
