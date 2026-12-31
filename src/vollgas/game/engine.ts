@@ -632,6 +632,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             return { j: j.index, road: j.road.id, phase: c.phase, ring: c.ring, side: c.side, ped: c.ped };
           }),
           peds: peds!.debug(),
+          audio: audio.debug(),
         });
       }
 

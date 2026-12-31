@@ -191,6 +191,18 @@ export function VollgasMenu({
           )}
         </ul>
 
+        <p data-testid="vollgas-menu-credits" className="mt-2 text-[10px] leading-snug text-white/45">
+          Motorsound und Fahrgeräusche aus kostenlosen CC0-Aufnahmen.{' '}
+          <a
+            href="/vollgas/audio/credits.md"
+            target="_blank"
+            rel="noreferrer"
+            className="underline decoration-white/30 underline-offset-2 hover:text-white/80"
+          >
+            Audio-Credits und Lizenzen
+          </a>
+        </p>
+
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"

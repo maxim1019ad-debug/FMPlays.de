@@ -190,8 +190,15 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
     for (const mat of proto.materials) {
       const std = mat as THREE.MeshStandardMaterial;
       if ('envMapIntensity' in std) std.envMapIntensity = 0.3;
-      // Etwas dunkler, damit helle Kleidungsstücke in der Abendsonne nicht ausblühen.
-      if (std.color) std.color.setHex(0x8e8e8e);
+      if (std.color) std.color.setHex(0x9a9a9a);
+      // Abendlicht: im Scheinwerferkegel würden helle Figuren über die Bloom-Schwelle (0,9) schießen.
+      // Deshalb die Ausgabe der Figur linear auf 0,6 deckeln; im Tag liegt sie ohnehin darunter.
+      std.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <tonemapping_fragment>',
+          'gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.6));\n#include <tonemapping_fragment>',
+        );
+      };
       matSet.add(mat);
     }
     for (const geo of proto.geometries) geoSet.add(geo);

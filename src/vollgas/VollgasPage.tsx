@@ -20,17 +20,18 @@ import {
 interface StoredVollgasState {
   vehicleId: VehicleId;
   mood: MoodId;
+  muted: boolean;
 }
 
 function readStoredState(): StoredVollgasState {
   // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening' };
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string };
-    return { vehicleId: parseVehicleId(parsed.vehicleId), mood: parseMoodId(parsed.mood) };
+    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean };
+    return { vehicleId: parseVehicleId(parsed.vehicleId), mood: parseMoodId(parsed.mood), muted: parsed.muted === true };
   } catch {
     return fallback;
   }
@@ -141,7 +142,7 @@ export default function VollgasPage() {
   const [error, setError] = useState<string | null>(null);
   const [menuMode, setMenuMode] = useState<VollgasMenuMode | null>('start');
   const [garageOpen, setGarageOpen] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(initial.muted);
   const [touch, setTouch] = useState<boolean>(() => detectTouch());
   const [tiltOn, setTiltOn] = useState(false);
   const [tiltPossible, setTiltPossible] = useState(false);
@@ -163,11 +164,11 @@ export default function VollgasPage() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, mood }));
+      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, mood, muted }));
     } catch {
       // Speichern ist optional.
     }
-  }, [vehicleId, mood]);
+  }, [vehicleId, mood, muted]);
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -244,6 +245,8 @@ export default function VollgasPage() {
     const next = !mutedRef.current;
     setMuted(next);
     engineRef.current?.setMuted(next);
+    // Diese Berührung gleich zum Fortsetzen des AudioContext nutzen, falls er noch schläft.
+    engineRef.current?.startAudio();
   }, []);
 
   const handleToggleTilt = useCallback(async () => {
@@ -326,6 +329,8 @@ export default function VollgasPage() {
       return;
     }
     engineRef.current = engine;
+    // Gemerkte Ton-Einstellung gleich beim Start anwenden.
+    engine.setMuted(mutedRef.current);
 
     const detachKeys = attachDriveKeyboard(input, {
       onToggleMenu: () => actionsRef.current.toggleMenu(),

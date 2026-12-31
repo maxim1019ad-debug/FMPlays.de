@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.3) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.4) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -89,6 +89,39 @@ Laden zu **einem** SkinnedMesh verschmolzen (1 Draw-Call pro Figur). Keine
 echten Schatten, nur ein weicher Schattenfleck (ein InstancedMesh für alle
 Figuren). Figuren außerhalb von 130 m um den Spieler werden ausgeblendet und
 nicht animiert. Die Figuren sind generische Designs ohne Marken und Logos.
+
+## 3c. Motorsound und Fahrgeräusche (CC0, v0.4)
+
+Alle Aufnahmen liegen als MP3 unter `public/vollgas/audio/` (19 Dateien, zusammen
+rund 0,47 MB) und werden nur von dort geladen. Quellen, Original-URLs und Lizenzen
+stehen vollständig in `public/vollgas/audio/credits.md`.
+
+| Quelle (Original) | Download-URL | Lizenz | Datei im Repo |
+| --- | --- | --- | --- |
+| `idle_elantra.mp3` (Freesound 874840, Vorschau) | <https://cdn.freesound.org/previews/874/874840_16682330-hq.mp3> | CC0 1.0 | `engine-idle.mp3` (3,2 s Schleife ab 6,0 s) |
+| `dyno_frs.mp3` (Freesound 183654, Vorschau) | <https://cdn.freesound.org/previews/183/183654_89652-hq.mp3> | CC0 1.0 | `engine-mid.mp3` (3,0 s ab 5,0 s) |
+| `r4_race_honda.mp3` (Freesound 33192, Vorschau) | <https://cdn.freesound.org/previews/33/33192_21830-hq.mp3> | CC0 1.0 | `engine-high.mp3` (3,0 s ab 10,5 s) |
+| `accel_gears_1_2.mp3` (Freesound 152660, Vorschau) | <https://cdn.freesound.org/previews/152/152660_2475830-hq.mp3> | CC0 1.0 | `shift.mp3` (0,3 s Gangwechsel-Schnipsel) |
+| `moto_harley_idle.mp3` (Freesound 767538, Vorschau) | <https://cdn.freesound.org/previews/767/767538_16565644-hq.mp3> | CC0 1.0 | `moto-idle.mp3` (3,0 s ab 0,8 s) |
+| `moto_harley_revs.mp3` (Freesound 502690, Vorschau) | <https://cdn.freesound.org/previews/502/502690_10898992-hq.mp3> | CC0 1.0 | `moto-mid.mp3` (3,0 s ab 81,0 s), `moto-high.mp3` (3,0 s ab 133,0 s) |
+| `backfire_car_usc.wav` (Internet Archive) | <https://archive.org/download/SSE_Library_MOTORS/COMBUSTION/MOTRComb-BACKFIRE_Car%20backfires%3B%20reverberant_CS_USC.wav> | CC0 1.0 | `backfire-car-1..3.mp3` (je 0,8 s) |
+| `backfire_motorbike.mp3` (Freesound 667592, Vorschau) | <https://cdn.freesound.org/previews/667/667592_2792951-hq.mp3> | CC0 1.0 | `backfire-moto-1..3.mp3` (je 0,8 s) |
+| `tire_squeal_bigsoundbank.mp3` (BigSoundBank 0500) | <https://bigsoundbank.com/UPLOAD/mp3/0500.mp3> | CC0 1.0 | `tire-squeal.mp3` (3,4 s, 4 überblendete Bursts) |
+| `drift_distant.mp3` (Freesound 752837, Vorschau) | <https://cdn.freesound.org/previews/752/752837_16236894-hq.mp3> | CC0 1.0 | `drift-squeal.mp3` (3,0 s ab 2,0 s) |
+| `tire_peel_off.mp3` (Freesound 271337, Vorschau) | <https://cdn.freesound.org/previews/271/271337_2196252-hq.mp3> | CC0 1.0 | `tire-peel.mp3` (2,4 s) |
+| `asphalt_highway.mp3` (Freesound 817389, Vorschau) | <https://cdn.freesound.org/previews/817/817389_14749645-hq.mp3> | CC0 1.0 | `road-loop.mp3` (3,5 s ab 0,5 s) |
+| `wind_car_window.mp3` (Freesound 439242, Vorschau) | <https://cdn.freesound.org/previews/439/439242_6456158-hq.mp3> | CC0 1.0 | `wind-loop.mp3` (3,5 s ab 30,0 s, stereo) |
+| `city_far_traffic.mp3` (Freesound 685790, Vorschau) | <https://cdn.freesound.org/previews/685/685790_1661766-hq.mp3> | CC0 1.0 | `city-loop.mp3` (4,0 s ab 150,0 s, stereo) |
+
+Nur zum Vergleich angehört, **nicht** im Repo: `rally_interior_ccby.mp3`
+(Freesound 193679, **CC BY 3.0** mit Namensnennung) und `car_on_road_peugeot107.wav`
+(BigSoundBank 1286, CC0). Der Hall (0,12 Anteil) ist ein selbst erzeugter Impuls
+aus abklingendem Rauschen, keine fremde Datei.
+
+Bearbeitung: mit ffmpeg geschnitten, Schleifen aus ruhigen Abschnitten mit 40 ms
+Equal-Power an den Rändern, auf etwa -18 dBFS RMS normalisiert, Motor-Schleifen mono.
+Schnittpunkte und Schleifendrehzahlen stehen als Konstanten in
+`src/vollgas/game/audio.ts`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

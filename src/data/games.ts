@@ -56,8 +56,8 @@ export const PORTAL_GAMES: PortalGameEntry[] = [
     id: 'vollgas',
     name: 'Vollgas',
     tagline:
-      'Fahr Auto oder Motorrad durch eine lebendige Stadt: Abendlicht, beleuchtete Fenster, Verkehr mit Ampeln, Fußgänger an Zebrastreifen, Drift, Wheelies und Speed-Lines. Tag und Abend, am PC und am Handy.',
-    version: 'v0.3',
+      'Fahr Auto oder Motorrad durch eine lebendige Stadt: Abendlicht, beleuchtete Fenster, Verkehr mit Ampeln, Fußgänger an Zebrastreifen, echte Motorsounds, Drift, Wheelies und Speed-Lines. Tag und Abend, am PC und am Handy.',
+    version: 'v0.4',
     playPath: '/vollgas',
     genre: 'Fahrspiel · 3D',
     art: 'game',
