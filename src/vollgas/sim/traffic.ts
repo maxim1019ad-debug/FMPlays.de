@@ -1,5 +1,6 @@
 import { KERB_WIDTH, ROAD_HALF_WIDTH } from '../shared/constants.ts';
 import { pointAtDistance, SIDE_ROADS, TRACK_PATH, type SideRoad } from './track.ts';
+import { ALTSTADT_TRAFFIC_LOOP, HAFEN_TRAFFIC_LOOP } from './districts.ts';
 
 /**
  * Verkehrsnetz für die Bot-Autos: Fahrspuren entlang der bestehenden Straßen,
@@ -449,6 +450,22 @@ export function createTrafficNetwork(): TrafficNetwork {
     }
   }
 
+  // Viertel-Runden (Hafen und Altstadt): geschlossene Spuren auf den neuen Straßen.
+  for (const [id, points, speed] of [
+    ['districtHafen', HAFEN_TRAFFIC_LOOP, 8.2],
+    ['districtAltstadt', ALTSTADT_TRAFFIC_LOOP, 6.0],
+  ] as const) {
+    const lane = add(
+      makeLane(
+        `DL-${id}`,
+        'side',
+        points.map(([x, z]) => ({ x, z })),
+        { speed },
+      ),
+    );
+    loops.push(buildLoop(id, [lane.id]));
+  }
+
   return { lanes, loops, junctions, loopById: new Map(loops.map((l) => [l.id, l])) };
 }
 
@@ -699,6 +716,9 @@ export class TrafficSystem {
     place(`side${alleeIdx}`, [48, 236], [BOT_COLORS[8]!, BOT_COLORS[9]!], [0, 1]);
     const diagIdx = net.junctions.find((j) => j.road.id === 'diagonal')?.index ?? 2;
     place(`side${diagIdx}`, [70, 330], [BOT_COLORS[1]!, BOT_COLORS[6]!], [1, 0]);
+    // Neue Viertel: Bots fahren im Hafen um die Container und in der Altstadt durch die Gassen.
+    place('districtHafen', [38, 168, 305], [BOT_COLORS[2]!, BOT_COLORS[7]!, BOT_COLORS[4]!], [0, 1, 0]);
+    place('districtAltstadt', [26, 172], [BOT_COLORS[5]!, BOT_COLORS[3]!], [0, 1]);
 
     seeds.forEach((seed, i) => {
       const loop = net.loopById.get(seed.loopId)!;

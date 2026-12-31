@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { DEALER, PLAZA, TRACK_PATH } from '../sim/track.ts';
+import { ALTSTADT_SQUARE, DISTRICTS, HAFEN_WATER } from '../sim/districts.ts';
 
 interface VollgasMinimapProps {
   x: number;
@@ -11,8 +12,8 @@ interface VollgasMinimapProps {
 }
 
 const SIZE = 112;
-// Fester Kartenausschnitt um die Runde (Weltkoordinaten).
-const BOUNDS = { minX: -265, maxX: 265, minZ: -230, maxZ: 230 };
+// Fester Kartenausschnitt um Runde und neue Viertel (Weltkoordinaten).
+const BOUNDS = { minX: -405, maxX: 410, minZ: -245, maxZ: 250 };
 
 function toMap(x: number, z: number): [number, number] {
   const u = (x - BOUNDS.minX) / (BOUNDS.maxX - BOUNDS.minX);
@@ -42,6 +43,36 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
+
+    // Neue Viertel als eigene Flächen mit Farbe und Namen.
+    for (const district of DISTRICTS) {
+      const [x0, z0] = toMap(district.minX, district.minZ);
+      const [x1, z1] = toMap(district.maxX, district.maxZ);
+      ctx.fillStyle = district.id === 'hafen' ? 'rgba(47, 127, 158, 0.5)' : 'rgba(184, 116, 58, 0.5)';
+      ctx.beginPath();
+      ctx.roundRect(x0, z0, x1 - x0, z1 - z0, 2);
+      ctx.fill();
+      ctx.strokeStyle = district.id === 'hafen' ? 'rgba(125, 211, 252, 0.7)' : 'rgba(253, 186, 116, 0.7)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = '900 6px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(district.name.toUpperCase(), (x0 + x1) / 2, (z0 + z1) / 2);
+    }
+    // Hafenwasser und Altstadt-Platz andeuten.
+    {
+      const [wx0, wz0] = toMap(HAFEN_WATER.minX, 78);
+      const [wx1, wz1] = toMap(354, 180);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.fillRect(wx0, wz0, wx1 - wx0, wz1 - wz0);
+      const [sx, sz] = toMap(ALTSTADT_SQUARE.x, ALTSTADT_SQUARE.z);
+      ctx.fillStyle = 'rgba(255, 237, 213, 0.75)';
+      ctx.beginPath();
+      ctx.arc(sx, sz, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Runde als geschlossene Linie.
     ctx.strokeStyle = 'rgba(255,255,255,0.42)';

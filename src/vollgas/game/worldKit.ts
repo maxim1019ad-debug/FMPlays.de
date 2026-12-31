@@ -529,6 +529,62 @@ export function createFoliageTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Schild-Atlas für die neuen Viertel: oben HAFEN, unten ALTSTADT (keine Marken). */
+export function createDistrictSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d');
+  const rows: Array<[string, string, string, string]> = [
+    ['HAFEN', '#16324a', '#f2e7cd', '#8fb7c9'],
+    ['ALTSTADT', '#4a2019', '#f5e3c2', '#d6a56b'],
+  ];
+  if (ctx) {
+    rows.forEach(([text, bg, fg, border], i) => {
+      const y = i * 192;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, y, 768, 192);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(16, y + 16, 736, 160);
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      let size = 116;
+      ctx.font = `900 ${size}px Georgia, 'Times New Roman', serif`;
+      while (ctx.measureText(text).width > 640 && size > 40) {
+        size -= 4;
+        ctx.font = `900 ${size}px Georgia, 'Times New Roman', serif`;
+      }
+      ctx.fillText(text, 384, y + 100);
+    });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Weicher Kontaktschatten (dunkler Kern, weicher Rand) für Container und Häuser. */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.62, 'rgba(255,255,255,0.72)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 /** Werbeschilder-Atlas mit erfundenen Laden Namen (keine echten Marken). */
 export function createSignAtlas(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');

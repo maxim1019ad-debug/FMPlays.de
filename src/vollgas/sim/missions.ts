@@ -38,6 +38,10 @@ export interface MissionDef {
   opponentBase?: number;
   /** Nur Stunt: Ort der Schanze (Bogenlänge) und Start davor. */
   rampS?: number;
+  /** Viertel-Aufträge (v1.0): eigener Startplatz statt Start auf der Runde. */
+  start?: { x: number; z: number; yaw: number };
+  /** Viertel-Aufträge: Checkpoints als freie Punkte (statt Bogenlänge auf der Runde). */
+  checkpoints?: ReadonlyArray<{ x: number; z: number }>;
 }
 
 /** Schanze am östlichen Stadtrand (auf der Geraden zwischen Nord- und Ostkurve). */
@@ -181,6 +185,82 @@ export const MISSIONS: readonly MissionDef[] = [
     bronze: 30,
     destination: { x: 88, z: 10.6, name: 'Ostende' },
     minCargo: 70,
+  },
+  {
+    id: 'hafenrundkurs',
+    name: 'Hafenrundkurs',
+    type: 'race',
+    level: 'mittel',
+    reward: 1300,
+    requiredStars: 2,
+    brief: 'Sieben Ringe zwischen den Containern im Hafen. Enge Kurven am Kai, kein Platz zum Trödeln.',
+    startS: 0,
+    start: { x: 296, z: 88, yaw: Math.PI / 2 },
+    checkpointsS: [],
+    checkpoints: [
+      { x: 322, z: 104 },
+      { x: 322, z: 148 },
+      { x: 300, z: 170 },
+      { x: 276, z: 170 },
+      { x: 272, z: 140 },
+      { x: 272, z: 100 },
+      { x: 294, z: 88 },
+    ],
+    timeLimit: 30,
+    gold: 19,
+    silver: 23,
+    bronze: 30,
+  },
+  {
+    id: 'kai-zeitrennen',
+    name: 'Zeitrennen am Kai',
+    type: 'race',
+    level: 'mittel',
+    reward: 1000,
+    requiredStars: 2,
+    brief: 'Fünf Ringe am Wasser entlang: erst am Kai nach Norden, dann oben zurück. Die Uhr läuft am Hafen.',
+    startS: 0,
+    start: { x: 276, z: 170, yaw: Math.PI / 2 },
+    checkpointsS: [],
+    checkpoints: [
+      { x: 300, z: 170 },
+      { x: 322, z: 160 },
+      { x: 322, z: 126 },
+      { x: 322, z: 94 },
+      { x: 300, z: 88 },
+    ],
+    timeLimit: 20,
+    gold: 11.5,
+    silver: 14,
+    bronze: 20,
+  },
+  {
+    id: 'gassen-sprint',
+    name: 'Gassen-Sprint',
+    type: 'race',
+    level: 'hart',
+    reward: 1900,
+    requiredStars: 5,
+    brief: 'Zehn Ringe durch die Altstadt: enge Gassen, Kopfsteinpflaster und der Brunnen mitten im Weg.',
+    startS: 0,
+    start: { x: -294, z: 64, yaw: Math.PI },
+    checkpointsS: [],
+    checkpoints: [
+      { x: -294, z: 26 },
+      { x: -294, z: 8 },
+      { x: -332, z: -4 },
+      { x: -352, z: 8 },
+      { x: -370, z: -20 },
+      { x: -370, z: -48 },
+      { x: -332, z: -48 },
+      { x: -294, z: -48 },
+      { x: -294, z: 20 },
+      { x: -294, z: 50 },
+    ],
+    timeLimit: 42,
+    gold: 26,
+    silver: 32,
+    bronze: 42,
   },
 ];
 
@@ -609,14 +689,13 @@ export class MissionRun {
     }
 
     if (def.type === 'race' || def.type === 'duel') {
-      const cp = def.checkpointsS[this.cpIndex] ?? def.checkpointsS[def.checkpointsS.length - 1]!;
-      const target = poseAtS(cp, 0);
+      const target = checkpointPose(def, this.cpIndex);
       this.setTarget('checkpoint', target.x, target.z, sample);
       const hitRadius = 6.5;
       if (Math.hypot(sample.x - target.x, sample.z - target.z) <= hitRadius) {
         this.cpIndex += 1;
         passedCheckpoint = true;
-        if (this.cpIndex >= def.checkpointsS.length) {
+        if (this.cpIndex >= checkpointCount(def)) {
           const stars = starsForTime(this.elapsed, def.gold, def.silver, def.timeLimit);
           this.finish(true, undefined, { stars: Math.max(1, stars), timeUsed: this.elapsed });
           return passedCheckpoint;
@@ -731,7 +810,7 @@ export class MissionRun {
       timeLeft: this.timeLeft,
       elapsed: this.elapsed,
       checkpointIndex: this.cpIndex,
-      checkpointCount: def.checkpointsS.length,
+      checkpointCount: checkpointCount(def),
       targetKind,
       targetX,
       targetZ,
@@ -747,8 +826,24 @@ export class MissionRun {
   }
 }
 
+/** Anzahl der Checkpoints eines Auftrags (Runde oder freie Punkte). */
+export function checkpointCount(def: MissionDef): number {
+  return def.checkpoints ? def.checkpoints.length : def.checkpointsS.length;
+}
+
+/** Ziel eines Checkpoints: freie Punkte für Viertel-Aufträge, sonst Bogenlänge auf der Runde. */
+export function checkpointPose(def: MissionDef, index: number): { x: number; z: number; yaw: number } {
+  if (def.checkpoints) {
+    const cp = def.checkpoints[Math.min(index, def.checkpoints.length - 1)]!;
+    return { x: cp.x, z: cp.z, yaw: 0 };
+  }
+  const s = def.checkpointsS[Math.min(index, def.checkpointsS.length - 1)] ?? def.startS;
+  return poseAtS(s, 0);
+}
+
 /** Startplatz eines Auftrags (für Teleport und Marker). */
 export function missionStartPose(def: MissionDef): { x: number; z: number; yaw: number } {
+  if (def.start) return def.start;
   // Drift startet auf dem offenen Platz südlich des Brunnens (nicht im Brunnen).
   if (def.type === 'drift') return { x: -58, z: 33, yaw: 0 };
   if (def.type === 'stunt') return poseAtS(def.startS, 0);

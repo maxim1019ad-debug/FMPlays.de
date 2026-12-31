@@ -28,9 +28,9 @@ import {
 import { poseAtS, missionStartPose } from './missions.ts';
 
 describe('Auftragsliste', () => {
-  it('hat 6 bis 8 Aufträge mit Typen, Stufen und Belohnungen', () => {
-    expect(MISSIONS.length).toBeGreaterThanOrEqual(6);
-    expect(MISSIONS.length).toBeLessThanOrEqual(8);
+  it('hat 9 bis 12 Aufträge mit Typen, Stufen und Belohnungen', () => {
+    expect(MISSIONS.length).toBeGreaterThanOrEqual(9);
+    expect(MISSIONS.length).toBeLessThanOrEqual(12);
     const types = new Set(MISSIONS.map((m) => m.type));
     expect(types).toEqual(new Set(['race', 'duel', 'drift', 'delivery', 'stunt']));
     for (const m of MISSIONS) {
@@ -39,9 +39,13 @@ describe('Auftragsliste', () => {
       expect(m.reward).toBeLessThanOrEqual(2500);
       expect(m.brief.length).toBeGreaterThan(10);
       if (m.type === 'race' || m.type === 'duel') {
-        expect(m.checkpointsS.length).toBeGreaterThanOrEqual(3);
-        // Checkpoints liegen in Fahrtrichtung aufsteigend.
-        for (let i = 1; i < m.checkpointsS.length; i += 1) expect(m.checkpointsS[i]!).toBeGreaterThan(m.checkpointsS[i - 1]!);
+        if (m.checkpoints) {
+          expect(m.checkpoints.length).toBeGreaterThanOrEqual(5);
+        } else {
+          expect(m.checkpointsS.length).toBeGreaterThanOrEqual(3);
+          // Checkpoints liegen in Fahrtrichtung aufsteigend.
+          for (let i = 1; i < m.checkpointsS.length; i += 1) expect(m.checkpointsS[i]!).toBeGreaterThan(m.checkpointsS[i - 1]!);
+        }
       }
     }
     // Leichte Aufträge 300 bis 800, harte bis 2500.

@@ -8,9 +8,13 @@ const net = createTrafficNetwork();
 describe('Fußgänger-Routen', () => {
   const routes = createPedRoutes(net);
 
-  it('baut Runden an zwei Kreuzungen mit Zebra-Querungen', () => {
-    expect(routes.routes.length).toBe(4);
-    for (const r of routes.routes) expect(r.edges.filter((e) => e.type === 'cross').length).toBe(2);
+  it('baut Runden an zwei Kreuzungen mit Zebra-Querungen plus Kai und Altstadt-Platz', () => {
+    expect(routes.routes.length).toBe(6);
+    const zebra = routes.routes.filter((r) => r.edges.some((e) => e.type === 'cross'));
+    expect(zebra.length).toBe(4);
+    for (const r of zebra) expect(r.edges.filter((e) => e.type === 'cross').length).toBe(2);
+    expect(routes.routes.find((r) => r.id === 'district-hafen-quay')!.edges.every((e) => e.type === 'walk')).toBe(true);
+    expect(routes.routes.find((r) => r.id === 'district-altstadt-markt')!.edges.every((e) => e.type === 'walk')).toBe(true);
     const side = routes.routes.find((r) => r.id === 'side-zebra-allee')!;
     const main = routes.routes.find((r) => r.id === 'main-zebra-0')!;
     expect(side.edges.filter((e) => e.type === 'cross').length).toBe(2);
@@ -35,9 +39,11 @@ describe('Fußgänger-Routen', () => {
 });
 
 describe('Fußgänger-Zustandsautomat', () => {
-  it('spawnt 12 Figuren auf Gehwegen', () => {
+  it('spawnt 18 Figuren auf Gehwegen, davon 3 am Kai und 3 am Altstadt-Brunnen', () => {
     const peds = new PedestrianSystem(net);
-    expect(peds.peds.length).toBe(12);
+    expect(peds.peds.length).toBe(18);
+    expect(peds.peds.filter((p) => p.routeId === 'district-hafen-quay').length).toBe(3);
+    expect(peds.peds.filter((p) => p.routeId === 'district-altstadt-markt').length).toBe(3);
     for (const ped of peds.peds) {
       expect(ped.state).toBe('walking');
       expect(ped.route.edges[ped.edgeIndex]!.type).toBe('walk');

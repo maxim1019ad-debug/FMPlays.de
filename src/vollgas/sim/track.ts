@@ -1,5 +1,6 @@
 import { KERB_WIDTH, ROAD_HALF_WIDTH, WORLD_RADIUS } from '../shared/constants.ts';
 import type { SurfaceKind, VehiclePose } from './physics.ts';
+import { districtSurfaceAt, nearDistrictRoad } from './districts.ts';
 
 export interface TrackPoint {
   x: number;
@@ -210,8 +211,43 @@ export const SIDE_ROADS: readonly SideRoad[] = [
   sideRoad('diagonal', 'Diagonalstraße', -203.1, -112.1, 0.7395, 0.6732, 170, 4.2, 2.2),
 ];
 
+/** Zufahrt zu einem neuen Viertel (Hafen oder Altstadt), beginnt auf der Runde. */
+export interface DistrictRoad {
+  id: 'hafen' | 'altstadt';
+  name: string;
+  /** Kreuzung auf der Hauptstrecke (Mitte). */
+  x: number;
+  z: number;
+  /** Richtung vom Ring in das Viertel (normiert). */
+  dx: number;
+  dz: number;
+  /** Länge ab Ringmitte bis zum Viertel (Meter). */
+  length: number;
+  halfWidth: number;
+  sidewalk: number;
+  /** Bogenlänge der Kreuzung auf der Hauptstrecke. */
+  s: number;
+}
+
+function districtRoad(id: DistrictRoad['id'], name: string, nearX: number, nearZ: number, toX: number, toZ: number, halfWidth: number, sidewalk: number): DistrictRoad {
+  const hit = nearestOnTrack(nearX, nearZ);
+  const dx = toX - hit.x;
+  const dz = toZ - hit.z;
+  const length = Math.hypot(dx, dz);
+  return { id, name, x: hit.x, z: hit.z, dx: dx / length, dz: dz / length, length, halfWidth, sidewalk, s: hit.s };
+}
+
+/** Zufahrtsstraßen: vom Ring zuerst in den Hafen, dann in die Altstadt. */
+export const DISTRICT_ROADS: readonly DistrictRoad[] = [
+  districtRoad('hafen', 'Hafenzufahrt', 228.5, 55, 322, 128, 4.2, 2.0),
+  districtRoad('altstadt', 'Altstadtgasse', -228.5, -2, -294, 4, 3.4, 1.4),
+];
+
+export type AnyRoad = SideRoad | DistrictRoad;
+export const ALL_ROADS: readonly AnyRoad[] = [...SIDE_ROADS, ...DISTRICT_ROADS];
+
 /** Abstand eines Punktes zur nächsten Nebenstraße (quer, 0 wenn außerhalb der Länge). */
-export function sideRoadLateral(x: number, z: number, road: SideRoad): { along: number; lateral: number } {
+export function sideRoadLateral(x: number, z: number, road: AnyRoad): { along: number; lateral: number } {
   const rx = x - road.x;
   const rz = z - road.z;
   const along = rx * road.dx + rz * road.dz;
@@ -221,11 +257,12 @@ export function sideRoadLateral(x: number, z: number, road: SideRoad): { along: 
 
 /** true, wenn der Punkt im Korridor einer Nebenstraße liegt (mit Zusatzabstand margin). */
 export function nearSideRoad(x: number, z: number, margin = 0): boolean {
-  for (const road of SIDE_ROADS) {
+  for (const road of ALL_ROADS) {
     const { along, lateral } = sideRoadLateral(x, z, road);
     if (along < -margin || along > road.length + margin) continue;
     if (lateral <= road.halfWidth + road.sidewalk + margin) return true;
   }
+  if (nearDistrictRoad(x, z, margin)) return true;
   return false;
 }
 
@@ -242,7 +279,9 @@ export function surfaceAt(x: number, z: number, path: TrackPath = TRACK_PATH): S
   const hit = nearestOnTrack(x, z, path);
   if (hit.dist <= ROAD_HALF_WIDTH) return 'road';
   if (inPlaza(x, z)) return 'road';
-  for (const road of SIDE_ROADS) {
+  const district = districtSurfaceAt(x, z);
+  if (district) return district;
+  for (const road of ALL_ROADS) {
     const { along, lateral } = sideRoadLateral(x, z, road);
     if (along < ROAD_HALF_WIDTH - 0.5 || along > road.length) continue;
     if (lateral <= road.halfWidth) return 'road';
@@ -273,7 +312,7 @@ export const MANHOLES: ReadonlyArray<{ x: number; z: number }> = (() => {
     list.push({ x: p.x + p.nx * lat, z: p.z + p.nz * lat });
     i += 1;
   }
-  for (const road of SIDE_ROADS) {
+  for (const road of ALL_ROADS) {
     for (let k = 0; k < 2; k += 1) {
       const along = ROAD_HALF_WIDTH + 14 + k * 46;
       if (along > road.length - 6) continue;
@@ -310,7 +349,7 @@ export function roadRumbleAt(x: number, z: number, junctions: ReadonlyArray<Zebr
       if (Math.abs(hit.s - (j.s + (j.half + RING_ZEBRA_BACK))) <= 1.5) return 'zebra';
     }
   }
-  for (const road of SIDE_ROADS) {
+  for (const road of ALL_ROADS) {
     const { along, lateral } = sideRoadLateral(x, z, road);
     if (lateral <= road.halfWidth && Math.abs(along - SIDE_ZEBRA_ALONG) <= 1.5) return 'zebra';
   }
