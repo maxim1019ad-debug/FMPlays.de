@@ -19,6 +19,7 @@ import {
 } from '../sim/camera.ts';
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
+import { isNpcNight, NpcSystem, type NpcDialogView, type NpcNearest, type NpcReward } from '../sim/npcs.ts';
 import { DEALER, MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
 import {
   DEALER_RETURN_RADIUS,
@@ -160,6 +161,10 @@ export interface VollgasSnapshot {
   station: StationNearInfo | null;
   /** Polizei und Fahndungsstufe (v1.11). */
   police: PoliceHud;
+  /** Nächste Person zum Reden in der Nähe (v1.12). */
+  npcNear: NpcNearest | null;
+  /** Offenes Gespräch mit einer Person (v1.12). */
+  npcDialog: NpcDialogView | null;
 }
 
 const EMPTY_POLICE_HUD: PoliceHud = {
@@ -232,6 +237,8 @@ export interface VollgasEngineOptions {
   onKmReward?: (amount: number, km: number) => void;
   /** Polizei hat erwischt (v1.11): Strafe in Euro und Fahndungsstufe. */
   onCaught?: (fine: number, level: number) => void;
+  /** Gespräch mit einer Person bringt etwas (v1.12): Tipp, Trinkgeld oder Hinweis. */
+  onNpcReward?: (reward: NpcReward) => void;
   onTestDriveEnd?: (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => void;
 }
 
@@ -249,6 +256,12 @@ export interface VollgasEngine {
   resetVehicle(): void;
   /** Tankt die angegebene Menge Liter (auf den Tank begrenzt) und speichert den Tankstand. */
   refuel(liters: number): void;
+  /** Redet mit der nächsten Person in Reichweite (v1.12). */
+  talk(): boolean;
+  /** Wählt eine Antwort im offenen Gespräch; gibt die Belohnung zurück (falls es eine gibt). */
+  answerNpc(index: number): NpcReward | null;
+  /** Schließt das Gespräch. */
+  closeNpcDialog(): void;
   /** Startet das letzte Rennen neu (nach dem Ziel, ohne Neuladen). */
   restartRace(): void;
   startAudio(): void;
@@ -326,6 +339,7 @@ const SpeedBlurShader = {
 export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngine {
   const { canvas, input } = options;
   const audio = new VollgasAudio();
+  const npcs = new NpcSystem();
   const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
   // Pixelverhältnis auf höchstens 2 begrenzen (Handy-Schonung).
@@ -357,6 +371,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       cycleCamera: () => 'chase',
       resetVehicle: noop,
       refuel: noop,
+      talk: () => false,
+      answerNpc: () => null,
+      closeNpcDialog: noop,
       restartRace: noop,
       startAudio: noop,
       setMuted: noop,
@@ -553,6 +570,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     visuals.get(vehicleId)?.setCockpit(cameraMode === 'cockpit');
   };
 
+  const npcDialogOpen = () => npcs.isOpen();
+
   const pushSnapshot = () => {
     const drive = lastDrive;
     const rpmNorm = clamp01((state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm));
@@ -592,6 +611,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       fuel: fuelHud(),
       station: stationNear(state.x, state.z, simTime),
       police: police ? police.hud() : EMPTY_POLICE_HUD,
+      npcNear: npcDialogOpen() ? null : npcs.nearest(state.x, state.z),
+      npcDialog: npcs.view(),
       dynamic,
       timeOfDay: Math.round(phase * 1000) / 1000,
       rain,
@@ -1246,6 +1267,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!paused && isFuelEmpty(fuelEntry(fuelStore, spec).liters)) {
       lastDrive.throttle = 0;
     }
+    // v1.12: Beim Reden steht das Auto – kein Gas, Handbremse hält es fest.
+    if (!paused && npcs.isOpen()) {
+      lastDrive.throttle = 0;
+      lastDrive.handbrake = true;
+    }
     const fuelPrevX = state.x;
     const fuelPrevZ = state.z;
     const speedBefore = state.speed;
@@ -1707,7 +1733,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       parkedVisual = await createParkedVisuals(scene);
       peds = new PedestrianSystem(network);
       options.onProgress?.(0.94);
-      pedVisual = await createPedestrianVisuals(scene, peds);
+      pedVisual = await createPedestrianVisuals(scene, peds, npcs);
       if (disposed) return;
       simTime = 0;
       // ?warp=Sekunden lässt Verkehr und Fußgänger vor dem ersten Bild laufen (nur zur Kontrolle).
@@ -1743,6 +1769,25 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           police?.devSetLevel(Number.isFinite(level) ? level : 1);
           pushSnapshot();
         };
+        w.__vollgasNpcSetTalks = (count: number) => {
+          npcs.talks = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+          pushSnapshot();
+        };
+        w.__vollgasNpcTalk = () => {
+          if (!npcs.isOpen() && !paused) {
+            const near = npcs.nearest(state.x, state.z);
+            if (near) npcs.open(near.id, isNpcNight(mood, phase));
+          }
+          pushSnapshot();
+          return npcs.view();
+        };
+        w.__vollgasNpcAnswer = (index: number) => {
+          if (!npcs.isOpen()) return null;
+          const reward = npcs.answer(Number.isFinite(index) ? index : 0, isNpcNight(mood, phase));
+          if (reward) options.onNpcReward?.(reward);
+          pushSnapshot();
+          return reward;
+        };
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
           player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
@@ -1753,6 +1798,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             return { j: j.index, road: j.road.id, phase: c.phase, ring: c.ring, side: c.side, ped: c.ped };
           }),
           peds: peds!.debug(),
+          npcs: npcs.debug(),
+          npcNear: npcs.nearest(state.x, state.z),
+          npcDialog: npcs.view(),
+          npcTalks: npcs.talks,
           render: { drawCalls: lastDrawCalls, triangles: lastTriangles, fps: Math.round(fpsEma) },
           highway: highwayVisual ? highwayVisual.debug() : null,
           fuel: fuelHud(),
@@ -1915,6 +1964,27 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const entry = fuelEntry(fuelStore, spec);
       fuelStore = setFuelLiters(fuelStore, spec, entry.liters + liters);
       saveFuelStore();
+      pushSnapshot();
+    },
+    talk: () => {
+      if (paused || npcs.isOpen()) return false;
+      if (raceSession || missionRun.status === 'running') return false;
+      const near = npcs.nearest(state.x, state.z);
+      if (!near) return false;
+      npcs.open(near.id, isNpcNight(mood, phase));
+      pushSnapshot();
+      return true;
+    },
+    answerNpc: (index: number) => {
+      if (!npcs.isOpen()) return null;
+      const reward = npcs.answer(index, isNpcNight(mood, phase));
+      if (reward) options.onNpcReward?.(reward);
+      pushSnapshot();
+      return reward;
+    },
+    closeNpcDialog: () => {
+      if (!npcs.isOpen()) return;
+      npcs.close();
       pushSnapshot();
     },
     restartRace: () => {

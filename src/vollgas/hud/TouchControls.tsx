@@ -43,10 +43,14 @@ function HoldButton({ onDown, onUp, className, label, testId, children }: HoldBu
 
 interface TouchControlsProps {
   input: DriveInput;
+  /** Sprech-Knopf für NPC-Gespräche (v1.12). */
+  onTalk?: () => void;
+  /** Jemand zum Reden ist in der Nähe: Knopf hervorheben. */
+  talkReady?: boolean;
 }
 
 /** Touch-Bedienung: links lenken, rechts Gas, Bremse und Handbremse. */
-export function TouchControls({ input }: TouchControlsProps) {
+export function TouchControls({ input, onTalk, talkReady }: TouchControlsProps) {
   const press = (button: keyof TouchButtonState, down: boolean) => input.setTouch(button, down);
 
   return (
@@ -85,6 +89,21 @@ export function TouchControls({ input }: TouchControlsProps) {
 
       {/* Pedale */}
       <div className="flex flex-col items-end gap-2">
+        {onTalk && (
+          <button
+            type="button"
+            onClick={onTalk}
+            data-testid="vollgas-touch-talk"
+            aria-label="Mit Leuten reden"
+            className={`pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-md border px-3 text-[11px] font-extrabold uppercase tracking-wider active:scale-95 ${
+              talkReady
+                ? 'border-[#c6a15b] bg-[#c6a15b] text-[#101513]'
+                : 'border-[#2f3b34] bg-[#1a211d]/90 text-[#f3efe4]'
+            }`}
+          >
+            Reden
+          </button>
+        )}
         <HoldButton
           label="Handbremse"
           testId="vollgas-touch-handbrake"

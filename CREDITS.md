@@ -1,5 +1,14 @@
 # Credits – FMPlays
 
+## Vollgas v1.12 – Leute zum Reden (NPC-Dialoge)
+
+Eigene Umsetzung ohne fremde Marken: 13 stehende Leute an Tankstellen, im Dorf, in der Altstadt,
+am Hafen, am Autohaus, an der Werkstatt und auf dem Land. Jede Person hat einen eigenen Namen,
+eine eigene Art, Tag- und Nacht-Sprüche, zwei Antworten und eine Reaktion. Jedes vierte Gespräch
+bringt einen Tipp, 20 bis 50 € Trinkgeld oder einen Hinweis auf eine Tankstelle oder ein Rennen.
+Am PC erscheint „E – reden“, am Handy gibt es einen Sprech-Knopf. Figuren wie in v1.9 aus den
+gemeinfreien CC0-Modellen (Kenney Mini Characters).
+
 ## Vollgas v1.11 – Polizei mit Fahndungsstufen
 
 Eigene Umsetzung ohne fremde Marken: Polizeistreifen in Stadt, auf der Autobahn und im Dorf,

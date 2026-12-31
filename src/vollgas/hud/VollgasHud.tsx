@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
@@ -47,6 +47,12 @@ interface VollgasHudProps {
   kmReward: { id: number; amount: number; km: number } | null;
   /** Erwischt worden (v1.11): kurze Schwarzblende mit Strafe. */
   caughtFine: { id: number; fine: number; level: number } | null;
+  /** Handy-Bedienung: Sprech-Knopf statt E-Hinweis (v1.12). */
+  touch: boolean;
+  /** Antwort im NPC-Gespräch wählen (v1.12). */
+  onNpcAnswer: (index: number) => void;
+  /** NPC-Gespräch schließen (v1.12). */
+  onNpcClose: () => void;
 }
 
 interface HudButtonProps {
@@ -264,6 +270,9 @@ export function VollgasHud({
   onRefuel,
   kmReward,
   caughtFine,
+  touch,
+  onNpcAnswer,
+  onNpcClose,
 }: VollgasHudProps) {
   const ownedStats = useMemo(
     () =>
@@ -648,6 +657,89 @@ export function VollgasHud({
           <Store className="h-4 w-4 text-[#c6a15b]" /> Autohaus öffnen
           <span className="rounded-md border border-[#2f3b34] bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">E</span>
         </button>
+      )}
+
+      {/* v1.12: Gespräch mit Leuten – Hinweis in der Nähe und kleines Dialogfeld unten */}
+      {!snapshot.npcDialog && snapshot.npcNear && !snapshot.mission && !snapshot.testDrive && !snapshot.race && (
+        <div
+          data-testid="vollgas-npc-prompt"
+          className="absolute bottom-[17rem] left-3 z-40 inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-[#2f6b4b] bg-[#101513]/95 px-3 py-2 shadow-xl sm:bottom-5 sm:left-4"
+        >
+          <MessageCircle className="h-4 w-4 shrink-0 text-[#c6a15b]" />
+          <span className="truncate text-[11px] font-extrabold text-[#f3efe4]">
+            {touch ? 'Reden mit' : 'E – reden mit'} {snapshot.npcNear.name}
+          </span>
+          <span className="shrink-0 rounded-md border border-[#2f3b34] bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#a8ada3]">
+            {snapshot.npcNear.role}
+          </span>
+        </div>
+      )}
+      {snapshot.npcDialog && (
+        <div
+          data-testid="vollgas-npc-dialog"
+          className="pointer-events-auto absolute bottom-[13.5rem] left-3 right-3 z-40 rounded-lg border border-[#2f3b34] bg-[#101513]/95 p-3 shadow-xl sm:bottom-5 sm:left-4 sm:right-auto sm:w-[min(30rem,calc(100vw-20rem))]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold leading-tight text-[#f3efe4]" data-testid="vollgas-npc-name">
+                {snapshot.npcDialog.name}
+              </p>
+              <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-[#c6a15b]">
+                {snapshot.npcDialog.role} · {snapshot.npcDialog.place}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onNpcClose}
+              data-testid="vollgas-npc-close"
+              aria-label="Gespräch beenden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[#2f3b34] bg-[#101513] text-[#f3efe4] hover:bg-[#2f3b34]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p data-testid="vollgas-npc-text" className="mt-2 text-xs font-semibold leading-snug text-[#f3efe4]">
+            „{snapshot.npcDialog.text}“
+          </p>
+          {snapshot.npcDialog.answers ? (
+            <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
+              {snapshot.npcDialog.answers.map((label, index) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => onNpcAnswer(index)}
+                  data-testid={`vollgas-npc-answer-${index}`}
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-[#2f3b34] bg-[#1a211d] px-3 text-left text-[11px] font-extrabold text-[#f3efe4] hover:border-[#2f6b4b] hover:bg-[#2f3b34]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-2.5 rounded-md border border-[#2f3b34] bg-[#1a211d] px-3 py-2">
+              <p data-testid="vollgas-npc-reaction" className="text-[11px] font-semibold leading-snug text-[#f3efe4]">
+                {snapshot.npcDialog.reaction}
+              </p>
+              {snapshot.npcDialog.reward && (
+                <p data-testid="vollgas-npc-reward" data-kind={snapshot.npcDialog.reward.kind} className="mt-1.5 text-[11px] font-extrabold leading-snug text-[#c6a15b]">
+                  {snapshot.npcDialog.reward.kind === 'money'
+                    ? `Trinkgeld: +${snapshot.npcDialog.reward.amount} €`
+                    : snapshot.npcDialog.reward.kind === 'tip'
+                      ? `Tipp: ${snapshot.npcDialog.reward.text}`
+                      : snapshot.npcDialog.reward.text}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={onNpcClose}
+                data-testid="vollgas-npc-done"
+                className="mt-2 inline-flex min-h-[40px] w-full items-center justify-center rounded-md border border-[#2f6b4b] bg-[#2f6b4b] px-3 text-[11px] font-extrabold text-[#f3efe4] hover:bg-[#386f52]"
+              >
+                Weiterfahren
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Tanken-Panel: öffnet sich beim Anfahren an eine Tankstelle */}

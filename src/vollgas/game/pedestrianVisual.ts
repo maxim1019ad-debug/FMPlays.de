@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { PedestrianSystem } from '../sim/pedestrians.ts';
+import type { NpcSystem } from '../sim/npcs.ts';
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
 
 /**
@@ -144,7 +145,7 @@ function makeBlobTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export async function createPedestrianVisuals(scene: THREE.Scene, peds: PedestrianSystem): Promise<PedestrianVisuals | null> {
+export async function createPedestrianVisuals(scene: THREE.Scene, peds: PedestrianSystem, npcs: NpcSystem | null = null): Promise<PedestrianVisuals | null> {
   const group = new THREE.Group();
   group.name = 'pedestrians';
   scene.add(group);
@@ -229,6 +230,28 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
     return { wrapper, mixer, walk, idle, weight: 1 };
   });
 
+  // Stehende Leute zum Reden (v1.12): gleiche Modelle, aber nur Idle-Animation und fester Platz.
+  const npcFigures: Array<{ npc: NpcSystem['npcs'][number]; wrapper: THREE.Group; mixer: THREE.AnimationMixer; idle: THREE.AnimationAction }> = [];
+  if (npcs) {
+    for (const npc of npcs.npcs) {
+      const proto = protos[npc.charIndex % protos.length]!;
+      const inst = cloneSkeleton(proto.scene);
+      inst.scale.setScalar(npc.scale);
+      const wrapper = new THREE.Group();
+      wrapper.name = `npc-${npc.id}`;
+      wrapper.position.set(npc.x, 0, npc.z);
+      wrapper.rotation.y = npc.yaw + MODEL_YAW_OFFSET;
+      wrapper.add(inst);
+      group.add(wrapper);
+      const mixer = new THREE.AnimationMixer(inst);
+      const idle = mixer.clipAction(proto.idle);
+      idle.play();
+      idle.time = (npc.x * 0.13 + npc.z * 0.07) % 2;
+      npcFigures.push({ npc, wrapper, mixer, idle });
+    }
+  }
+  const totalFigures = peds.peds.length + npcFigures.length;
+
   // Weicher Schattenfleck unter jeder Figur (ein InstancedMesh).
   const blobTex = makeBlobTexture();
   disposables.push(blobTex);
@@ -237,7 +260,7 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
   disposables.push(blobGeo);
   const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
   disposables.push(blobMat);
-  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, Math.max(1, peds.peds.length));
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, Math.max(1, totalFigures));
   blobs.name = 'ped-shadows';
   blobs.frustumCulled = false;
   blobs.renderOrder = 2;
@@ -274,6 +297,20 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
       tmpM.compose(tmpP.set(ped.x, ped.y + 0.035, ped.z), tmpQ.identity(), tmpS.set(1.05 * ped.scale, 1, 1.05 * ped.scale));
       blobs.setMatrixAt(i, tmpM);
     }
+    // Stehende NPCs: immer Idle, nur in der Nähe sichtbar.
+    for (let j = 0; j < npcFigures.length; j += 1) {
+      const { npc, wrapper, mixer } = npcFigures[j]!;
+      const far = Math.hypot(npc.x - playerX, npc.z - playerZ) > ACTIVE_DISTANCE;
+      wrapper.visible = !far;
+      const blobIndex = peds.peds.length + j;
+      if (far) {
+        tmpM.compose(tmpP.set(0, -10, 0), tmpQ.identity(), zero);
+      } else {
+        mixer.update(dt);
+        tmpM.compose(tmpP.set(npc.x, 0.035, npc.z), tmpQ.identity(), tmpS.set(1.05 * npc.scale, 1, 1.05 * npc.scale));
+      }
+      blobs.setMatrixAt(blobIndex, tmpM);
+    }
     blobs.instanceMatrix.needsUpdate = true;
   };
 
@@ -285,6 +322,7 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
     dispose: () => {
       group.removeFromParent();
       for (const fig of figures) fig.mixer.stopAllAction();
+      for (const fig of npcFigures) fig.mixer.stopAllAction();
       for (const d of disposables) d.dispose();
       blobs.dispose();
     },

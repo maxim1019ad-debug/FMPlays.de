@@ -47,6 +47,7 @@ import {
   type Progress,
 } from './sim/missions.ts';
 import { TouchControls } from './hud/TouchControls.tsx';
+import type { NpcReward } from './sim/npcs.ts';
 import { fuelProfile, rangeKm, refuelPlan, type StationNearInfo } from './sim/fuel.ts';
 import './vollgas.css';
 import { SpeedLines } from './hud/SpeedLines.tsx';
@@ -169,6 +170,8 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     fuel: { liters: fuelProfile(vehicle).capacity, capacity: fuelProfile(vehicle).capacity, percent: 100, rangeKm: Math.round(rangeKm(vehicle, fuelProfile(vehicle).capacity)), baseConsumption: fuelProfile(vehicle).base, low: false, empty: false, kmTotal: 0, kmRewardMeters: 0 },
     station: null,
     police: { level: 0, maxLevel: 5, heat: 0, heatPercent: 0, chaseUnits: 0, totalUnits: 0, helicopter: false, seen: false, unseen: 0, grace: 0, bust: 0, message: null, messageKey: 0, sirenDistance: null },
+    npcNear: null,
+    npcDialog: null,
   };
 }
 
@@ -455,6 +458,19 @@ export default function VollgasPage() {
     [commitSave, showToast],
   );
 
+  const handleNpcReward = useCallback(
+    (reward: NpcReward) => {
+      if (reward.kind === 'money' && reward.amount) {
+        const current = progressRef.current ?? { money: 0, best: {} };
+        commitSave({ ...current, money: current.money + reward.amount });
+        showToast({ kind: 'success', title: 'Trinkgeld', text: `+${reward.amount} € von einem netten Gespräch.` });
+      } else {
+        showToast({ kind: 'info', title: 'Tipp', text: reward.text });
+      }
+    },
+    [commitSave, showToast],
+  );
+
   const handleTestDriveEnd = useCallback(
     (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => {
       const tested = getVehicle(info.vehicleId).name;
@@ -465,8 +481,8 @@ export default function VollgasPage() {
     [showToast],
   );
 
-  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught });
-  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught };
+  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward });
+  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -857,6 +873,10 @@ export default function VollgasPage() {
 
   actionsRef.current = {
     toggleMenu: () => {
+      if (snapshotRef.current.npcDialog) {
+        engineRef.current?.closeNpcDialog();
+        return;
+      }
       if (workshopOpenRef.current) {
         closeWorkshop();
         return;
@@ -894,6 +914,15 @@ export default function VollgasPage() {
         return;
       }
       if (missionsOpenRef.current || menuModeRef.current !== null) return;
+      // v1.12: Reden geht vor – offenes Gespräch schließen, sonst mit der Person in der Nähe reden.
+      if (snapshotRef.current.npcDialog) {
+        engineRef.current?.closeNpcDialog();
+        return;
+      }
+      if (snapshotRef.current.npcNear) {
+        engineRef.current?.talk();
+        return;
+      }
       if (snapshotRef.current.dealer.near) handleOpenDealer();
     },
     pauseOnHidden: () => {
@@ -931,6 +960,7 @@ export default function VollgasPage() {
         onFreeRideBank: (amount) => engineCbRef.current.freeBank(amount),
         onKmReward: (amount, km) => engineCbRef.current.kmReward(amount, km),
         onCaught: (fine, level) => engineCbRef.current.caught(fine, level),
+        onNpcReward: (reward) => engineCbRef.current.npcReward(reward),
         onTestDriveEnd: (info) => engineCbRef.current.testEnd(info),
       });
     } catch (err) {
@@ -1031,8 +1061,17 @@ export default function VollgasPage() {
             onRefuel={handleRefuel}
             kmReward={kmReward}
             caughtFine={caughtFine}
+            touch={touch}
+            onNpcAnswer={(index) => engineRef.current?.answerNpc(index)}
+            onNpcClose={() => engineRef.current?.closeNpcDialog()}
           />
-          {touch && <TouchControls input={input} />}
+          {touch && (
+            <TouchControls
+              input={input}
+              onTalk={() => actionsRef.current.interact()}
+              talkReady={!!snapshot.npcNear && !snapshot.npcDialog}
+            />
+          )}
         </>
       )}
 
