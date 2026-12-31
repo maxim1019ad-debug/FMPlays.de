@@ -171,6 +171,24 @@ export interface SideRoad {
 /** Zentraler Platz, an dem Allee und Diagonalstraße enden. */
 export const PLAZA = { x: -58, z: 20, radius: 26 } as const;
 
+/**
+ * Autohändler "Kurvenwerk" an der Nordgeraden (südlich der Straße, außerhalb der Runde).
+ * Gebäude Mitte (x, z), Hof davor zur Straße hin, door = Eingang für Marker und Nähe.
+ */
+export const DEALER = {
+  name: 'Kurvenwerk',
+  x: 36,
+  z: 201,
+  w: 26,
+  d: 10,
+  courtX: 36,
+  courtZ: 188.5,
+  courtW: 28,
+  courtD: 15,
+  doorX: 36,
+  doorZ: 195.2,
+} as const;
+
 function sideRoad(
   id: SideRoad['id'],
   name: string,

@@ -13,6 +13,8 @@ export interface DriveInputHandlers {
   onCamera: () => void;
   onReset: () => void;
   onGarage?: () => void;
+  /** E: Autohaus öffnen (nur in der Nähe). */
+  onInteract?: () => void;
 }
 
 const DRIVE_CODES = new Set([
@@ -113,6 +115,8 @@ export function attachDriveKeyboard(input: DriveInput, handlers: DriveInputHandl
       handlers.onReset();
     } else if (event.code === 'KeyG') {
       handlers.onGarage?.();
+    } else if (event.code === 'KeyE') {
+      handlers.onInteract?.();
     }
   };
   const handleUp = (event: KeyboardEvent) => {

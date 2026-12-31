@@ -1,8 +1,9 @@
-import { Bike, Camera, Car, ClipboardList, Menu, Star, Volume2, VolumeX, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, Menu, Star, Store, Volume2, VolumeX, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
-import { VEHICLES, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
+import { VollgasMinimap } from './VollgasMinimap.tsx';
+import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
 
 interface VollgasHudProps {
   snapshot: VollgasSnapshot;
@@ -22,6 +23,11 @@ interface VollgasHudProps {
   stars: number;
   onOpenMissions: () => void;
   onAbortMission: () => void;
+  /** Fahrzeuge im Besitz (Garage-Panel zeigt nur diese). */
+  owned: VehicleId[];
+  onOpenDealer: () => void;
+  onToggleDealerTarget: () => void;
+  onEndTestDrive: () => void;
 }
 
 interface HudButtonProps {
@@ -180,12 +186,23 @@ export function VollgasHud({
   stars,
   onOpenMissions,
   onAbortMission,
+  owned,
+  onOpenDealer,
+  onToggleDealerTarget,
+  onEndTestDrive,
 }: VollgasHudProps) {
   const moodLabel = snapshot.mood === 'evening' ? 'Abend' : 'Tag';
   const showStats = statsVisible();
   const rpm = Math.round(snapshot.rpmNorm * 100);
   const combo = snapshot.freeRideCombo;
   const comboPay = freeRoamPayout(combo);
+  const mapTarget = snapshot.dealer.target
+    ? { x: 36, z: 188.5 }
+    : snapshot.mission
+      ? { x: snapshot.mission.targetX, z: snapshot.mission.targetZ }
+      : snapshot.missionTarget
+        ? { x: 36, z: 188.5 }
+        : null;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none">
@@ -251,8 +268,99 @@ export function VollgasHud({
       {/* Laufender Auftrag */}
       {snapshot.mission && <MissionPanel hud={snapshot.mission} onAbort={onAbortMission} />}
 
+      {/* Probefahrt beim Händler */}
+      {!snapshot.mission && snapshot.testDrive && (
+        <div
+          data-testid="vollgas-testdrive"
+          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-sky-300/50 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-black uppercase tracking-[0.16em] text-sky-200/90">Probefahrt · kostenlos</p>
+              <p className="truncate text-sm font-extrabold leading-tight text-white">{snapshot.vehicleName}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onEndTestDrive}
+              data-testid="vollgas-testdrive-end"
+              className="shrink-0 rounded-lg border border-sky-300/50 bg-sky-400/15 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-sky-100 hover:bg-sky-400/30"
+            >
+              Beenden
+            </button>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span data-testid="vollgas-testdrive-time" className="font-mono text-2xl font-black leading-none text-white">
+              {Math.max(0, snapshot.testDrive.timeLeft).toFixed(1).replace('.', ',')}
+              <span className="ml-1 text-[10px] font-bold text-white/45">s</span>
+            </span>
+            <span className="text-right text-[10px] font-semibold leading-tight text-white/55">
+              Läuft ab oder endet,<br />wenn du zum Hof fährst
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Händler als Ziel: Pfeil und Entfernung */}
+      {!snapshot.mission && !snapshot.testDrive && snapshot.dealer.target && (
+        <div
+          data-testid="vollgas-dealer-panel"
+          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/45 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 truncate text-[10px] font-black uppercase tracking-[0.16em] text-amber-200/90">
+                <Store className="h-3.5 w-3.5" /> Ziel · Autohaus
+              </p>
+              <p className="truncate text-sm font-extrabold leading-tight text-white">Kurvenwerk</p>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleDealerTarget}
+              aria-label="Ziel Autohaus aufheben"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/15"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2 py-1.5">
+            <BearingArrow bearing={snapshot.dealer.bearing} />
+            <div className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white/50">
+              <span data-testid="vollgas-dealer-distance" className="block font-mono text-base font-black leading-none text-white">
+                {Math.round(snapshot.dealer.distance)} m
+              </span>
+              {snapshot.dealer.near ? 'Auf dem Hof: E drückt die Tür auf' : 'Fahr zum Pfeil auf dem Hof'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In Händlernähe: Knopf für Maus und Touch */}
+      {!snapshot.mission && snapshot.dealer.near && !snapshot.testDrive && (
+        <button
+          type="button"
+          onClick={onOpenDealer}
+          data-testid="vollgas-dealer-open-btn"
+          className="pointer-events-auto absolute bottom-[7.2rem] left-1/2 z-30 inline-flex min-h-[44px] -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-300/60 bg-black/70 px-4 text-xs font-extrabold text-amber-100 shadow-xl backdrop-blur-md hover:bg-black/85 sm:bottom-8"
+        >
+          <Store className="h-4 w-4 text-amber-300" /> Autohaus öffnen
+          <span className="rounded-md border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">E</span>
+        </button>
+      )}
+
+      {/* Karte mit Händler-Symbol */}
+      <div className="absolute bottom-[9.5rem] left-3 z-20 sm:bottom-12">
+        <VollgasMinimap
+          x={snapshot.playerX}
+          z={snapshot.playerZ}
+          yaw={snapshot.playerYaw}
+          dealerTarget={snapshot.dealer.target}
+          target={mapTarget}
+          onToggleDealerTarget={onToggleDealerTarget}
+        />
+      </div>
+
       {/* Anvisierter Startpunkt: Pfeil und Entfernung zum Hinfahren */}
-      {!snapshot.mission && snapshot.missionTarget && (
+      {!snapshot.mission && !snapshot.testDrive && !snapshot.dealer.target && snapshot.missionTarget && (
         <div
           data-testid="vollgas-mission-target"
           className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-emerald-300/40 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
@@ -394,7 +502,7 @@ export function VollgasHud({
           </div>
 
           <div className="space-y-1.5">
-            {VEHICLES.map((vehicle) => {
+            {owned.map((id) => getVehicle(id)).map((vehicle) => {
               const selected = vehicle.id === snapshot.vehicleId;
               const Icon = vehicle.kind === 'car' ? Car : Bike;
               return (
@@ -422,6 +530,18 @@ export function VollgasHud({
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onCloseGarage();
+              onToggleDealerTarget();
+            }}
+            data-testid="vollgas-garage-dealer-link"
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-400/10 px-3 py-2 text-[11px] font-extrabold text-amber-100 hover:bg-amber-400/20"
+          >
+            <Store className="h-3.5 w-3.5" /> Mehr Autos beim Autohaus Kurvenwerk
+          </button>
 
           <div className="mt-3">
             <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">Stimmung</p>

@@ -86,7 +86,7 @@ function getLightPoolTex(): THREE.CanvasTexture {
   return lightPoolTex;
 }
 
-function upgradeStandard(material: THREE.MeshStandardMaterial, kind: 'paint' | 'glass' | 'chrome'): THREE.Material {
+function upgradeStandard(material: THREE.MeshStandardMaterial, kind: 'paint' | 'glass' | 'chrome', paintColor?: number): THREE.Material {
   if (kind === 'glass') {
     // Glas getrennt: dunkel, stark spiegelnd, leicht transparent.
     const glass = new THREE.MeshPhysicalMaterial();
@@ -119,6 +119,7 @@ function upgradeStandard(material: THREE.MeshStandardMaterial, kind: 'paint' | '
   const paint = new THREE.MeshPhysicalMaterial();
   paint.name = material.name;
   paint.color.copy(material.color);
+  if (paintColor !== undefined) paint.color.set(paintColor);
   paint.map = material.map;
   paint.roughnessMap = material.roughnessMap;
   paint.metalnessMap = material.metalnessMap;
@@ -225,6 +226,7 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
   root.add(tilt);
 
   const model = scene;
+  if (spec.visualScale) model.scale.set(spec.visualScale[0], spec.visualScale[1], spec.visualScale[2]);
   tilt.add(model);
 
   const upgraded = new Map<THREE.Material, THREE.Material>();
@@ -245,7 +247,7 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
       if (!kind) return mat;
       let replacement = upgraded.get(mat);
       if (!replacement) {
-        replacement = upgradeStandard(mat as THREE.MeshStandardMaterial, kind);
+        replacement = upgradeStandard(mat as THREE.MeshStandardMaterial, kind, spec.paint);
         upgraded.set(mat, replacement);
         ownMaterials.push(replacement);
       }

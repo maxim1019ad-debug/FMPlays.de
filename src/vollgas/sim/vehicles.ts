@@ -1,15 +1,39 @@
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
 import type { TireConfig } from './tires.ts';
 
-export type VehicleId = 'rally' | 'coupe90' | 'motorcycle';
+export type VehicleId = 'rally' | 'coupe90' | 'motorcycle' | 'floh' | 'bison' | 'pfeil';
 export type VehicleKind = 'car' | 'motorcycle';
+export type VehicleClass = 'Kleinwagen' | 'Sportwagen' | 'Muscle' | 'Motorrad';
 export type MoodId = 'day' | 'evening';
+
+/** Klang je Fahrzeugklasse: welcher Aufnahme-Satz, welche Tonhöhe (Pitch) und wie hell der Filter ist. */
+export interface VehicleSoundProfile {
+  /** Aufnahme-Satz in audio.ts (Auto-Schleifen oder Motorrad-Schleifen). */
+  set: VehicleKind;
+  /** Tonhöhen-Faktor auf alle Schleifen (0,8 bis 1,25). */
+  pitch: number;
+  /** Filter-Faktor auf den Tiefpass (kleiner = dumpfer, größer = heller). */
+  brightness: number;
+}
+
+export const CLASS_SOUND: Record<VehicleClass, VehicleSoundProfile> = {
+  Kleinwagen: { set: 'car', pitch: 0.94, brightness: 0.92 },
+  Sportwagen: { set: 'car', pitch: 1.16, brightness: 1.14 },
+  Muscle: { set: 'car', pitch: 0.8, brightness: 0.74 },
+  Motorrad: { set: 'motorcycle', pitch: 1.0, brightness: 1.0 },
+};
 
 export interface VehicleSpec {
   id: VehicleId;
   /** Eigener Name, kein echtes Fabrikat. */
   name: string;
   kind: VehicleKind;
+  /** Fahrzeugklasse für Händler, Garage und Motorsound. */
+  vehicleClass: VehicleClass;
+  /** Preis in Euro; 0 = Startfahrzeug, gehört immer. */
+  price: number;
+  /** Leistung in PS (Anzeige im Händler). */
+  ps: number;
   tagline: string;
   /** Höchstgeschwindigkeit in m/s. */
   maxSpeed: number;
@@ -67,6 +91,10 @@ export interface VehicleSpec {
   hoodCamera: [number, number, number];
   /** Kamera im Cockpit (lokal). */
   cockpitCamera: [number, number, number];
+  /** Optionale Lackfarbe für Modelle, die mehrfach verwendet werden. */
+  paint?: number;
+  /** Optionale Modell-Skalierung [längs, hoch, quer] für eigene Silhouette. */
+  visualScale?: [number, number, number];
 }
 
 export const VEHICLES: VehicleSpec[] = [
@@ -74,6 +102,9 @@ export const VEHICLES: VehicleSpec[] = [
     id: 'rally',
     name: 'Gipfel RS',
     kind: 'car',
+    vehicleClass: 'Kleinwagen',
+    price: 0,
+    ps: 130,
     tagline: 'Rally-Hatchback mit Flügel, Allrad-Feeling und viel Grip.',
     maxSpeed: 69,
     accel: 9.6,
@@ -108,9 +139,94 @@ export const VEHICLES: VehicleSpec[] = [
     cockpitCamera: [0.34, 1.16, 0.15],
   },
   {
+    id: 'floh',
+    name: 'Floh 1.2',
+    kind: 'car',
+    vehicleClass: 'Kleinwagen',
+    price: 950,
+    ps: 75,
+    tagline: 'Leichter Stadtfloh. Klein, wendig, billig im Unterhalt, kein Rennwagen.',
+    maxSpeed: 49.5,
+    accel: 7.2,
+    brake: 23,
+    reverseSpeed: 10,
+    steerMax: 0.54,
+    steerRate: 3.5,
+    steerReturn: 5.0,
+    steerHighSpeedFactor: 0.22,
+    grip: 7.6,
+    driftGrip: 1.6,
+    wheelBase: 2.38,
+    wheelRadius: 0.3,
+    gears: 5,
+    idleRpm: 850,
+    redline: 6000,
+    wheeliePower: 0,
+    maxLean: 0.065,
+    offroadFactor: 0.7,
+    mass: 960,
+    frontWeight: 0.62,
+    cgHeight: 0.56,
+    trackWidth: 1.42,
+    torquePeak: 150,
+    driveBias: 1,
+    brakeBias: 0.7,
+    tire: { mu: 1.24, bLong: 15, bLat: 12, cLong: 1.6, cLat: 1.5, e: 1.0 },
+    cylinders: 3,
+    modelFile: 'rally.glb',
+    nodePrefix: 'rally-car',
+    hoodCamera: [0, 1.2, 0.98],
+    cockpitCamera: [0.32, 1.1, 0.14],
+    paint: 0x9cb07a,
+    visualScale: [0.95, 0.96, 0.95],
+  },
+  {
+    id: 'motorcycle',
+    name: 'Café 650',
+    kind: 'motorcycle',
+    vehicleClass: 'Motorrad',
+    price: 3000,
+    ps: 88,
+    tagline: 'Leichter Café-Racer. Am Gas hängt das Vorderrad gern in der Luft.',
+    maxSpeed: 61,
+    accel: 11.6,
+    brake: 24,
+    reverseSpeed: 3.5,
+    steerMax: 0.5,
+    steerRate: 3.9,
+    steerReturn: 5.6,
+    steerHighSpeedFactor: 0.2,
+    grip: 6.4,
+    driftGrip: 1.7,
+    wheelBase: 1.42,
+    wheelRadius: 0.31,
+    gears: 6,
+    idleRpm: 1300,
+    redline: 8800,
+    wheeliePower: 0.92,
+    maxLean: 0.62,
+    offroadFactor: 0.66,
+    mass: 220,
+    frontWeight: 0.48,
+    cgHeight: 0.62,
+    trackWidth: 0.7,
+    torquePeak: 85,
+    driveBias: 0,
+    brakeBias: 0.85,
+    tire: { mu: 1.35, bLong: 17, bLat: 14, cLong: 1.55, cLat: 1.45, e: 1.0 },
+    cylinders: 2,
+    modelFile: 'motorcycle.glb',
+    nodePrefix: 'motorcycle',
+    hoodCamera: [0, 1.42, 0.42],
+    cockpitCamera: [0, 1.68, 0.24],
+  },
+  {
     id: 'coupe90',
     name: 'Keil 90',
     kind: 'car',
+    vehicleClass: 'Sportwagen',
+    price: 6500,
+    ps: 280,
     tagline: 'Flaches Sport-Coupé aus den Neunzigern, schnell auf der Geraden.',
     maxSpeed: 79,
     accel: 10.7,
@@ -145,41 +261,88 @@ export const VEHICLES: VehicleSpec[] = [
     cockpitCamera: [0.33, 0.95, 0.05],
   },
   {
-    id: 'motorcycle',
-    name: 'Café 650',
-    kind: 'motorcycle',
-    tagline: 'Leichter Café-Racer. Am Gas hängt das Vorderrad gern in der Luft.',
-    maxSpeed: 61,
-    accel: 11.6,
-    brake: 24,
-    reverseSpeed: 3.5,
-    steerMax: 0.5,
-    steerRate: 3.9,
-    steerReturn: 5.6,
-    steerHighSpeedFactor: 0.2,
-    grip: 6.4,
-    driftGrip: 1.7,
-    wheelBase: 1.42,
+    id: 'bison',
+    name: 'Bison V8',
+    kind: 'car',
+    vehicleClass: 'Muscle',
+    price: 12000,
+    ps: 430,
+    tagline: 'Breiter Muskelpaket-Coupé mit V8-Brummen. Schiebt gewaltig, will aber geradeaus.',
+    maxSpeed: 74,
+    accel: 13.2,
+    brake: 26,
+    reverseSpeed: 11,
+    steerMax: 0.46,
+    steerRate: 3.0,
+    steerReturn: 4.3,
+    steerHighSpeedFactor: 0.14,
+    grip: 6.3,
+    driftGrip: 1.15,
+    wheelBase: 2.62,
+    wheelRadius: 0.335,
+    gears: 5,
+    idleRpm: 750,
+    redline: 6400,
+    wheeliePower: 0,
+    maxLean: 0.075,
+    offroadFactor: 0.56,
+    mass: 1580,
+    frontWeight: 0.56,
+    cgHeight: 0.55,
+    trackWidth: 1.62,
+    torquePeak: 560,
+    driveBias: 0.04,
+    brakeBias: 0.6,
+    tire: { mu: 1.28, bLong: 15, bLat: 11, cLong: 1.68, cLat: 1.48, e: 1.0 },
+    cylinders: 8,
+    modelFile: 'coupe90.glb',
+    nodePrefix: '1990s-sports-car',
+    hoodCamera: [0, 1.04, 0.98],
+    cockpitCamera: [0.34, 0.97, 0.05],
+    paint: 0x8c1f1a,
+    visualScale: [1.05, 1.03, 1.04],
+  },
+  {
+    id: 'pfeil',
+    name: 'Pfeil GT',
+    kind: 'car',
+    vehicleClass: 'Sportwagen',
+    price: 25000,
+    ps: 620,
+    tagline: 'Der König der Runde: flach, leicht, brutal schnell und teuer.',
+    maxSpeed: 93,
+    accel: 14.4,
+    brake: 31,
+    reverseSpeed: 11,
+    steerMax: 0.47,
+    steerRate: 3.6,
+    steerReturn: 5.1,
+    steerHighSpeedFactor: 0.13,
+    grip: 9.0,
+    driftGrip: 1.25,
+    wheelBase: 2.6,
     wheelRadius: 0.31,
-    gears: 6,
-    idleRpm: 1300,
-    redline: 8800,
-    wheeliePower: 0.92,
-    maxLean: 0.62,
-    offroadFactor: 0.66,
-    mass: 220,
+    gears: 7,
+    idleRpm: 1000,
+    redline: 8400,
+    wheeliePower: 0,
+    maxLean: 0.045,
+    offroadFactor: 0.58,
+    mass: 1320,
     frontWeight: 0.48,
-    cgHeight: 0.62,
-    trackWidth: 0.7,
-    torquePeak: 85,
-    driveBias: 0,
-    brakeBias: 0.85,
-    tire: { mu: 1.35, bLong: 17, bLat: 14, cLong: 1.55, cLat: 1.45, e: 1.0 },
-    cylinders: 2,
-    modelFile: 'motorcycle.glb',
-    nodePrefix: 'motorcycle',
-    hoodCamera: [0, 1.42, 0.42],
-    cockpitCamera: [0, 1.68, 0.24],
+    cgHeight: 0.44,
+    trackWidth: 1.58,
+    torquePeak: 640,
+    driveBias: 0.08,
+    brakeBias: 0.6,
+    tire: { mu: 1.46, bLong: 16, bLat: 13, cLong: 1.68, cLat: 1.54, e: 1.0 },
+    cylinders: 8,
+    modelFile: 'coupe90.glb',
+    nodePrefix: '1990s-sports-car',
+    hoodCamera: [0, 0.98, 0.94],
+    cockpitCamera: [0.32, 0.9, 0.05],
+    paint: 0xf2c230,
+    visualScale: [1.02, 0.94, 1.04],
   },
 ];
 
@@ -188,6 +351,11 @@ export const DEFAULT_VEHICLE_ID: VehicleId = 'rally';
 
 export function getVehicle(id: VehicleId): VehicleSpec {
   return VEHICLES.find((v) => v.id === id) ?? VEHICLES[0]!;
+}
+
+/** Klangprofil des Fahrzeugs (aus seiner Klasse). */
+export function soundProfileFor(spec: VehicleSpec): VehicleSoundProfile {
+  return CLASS_SOUND[spec.vehicleClass] ?? CLASS_SOUND.Kleinwagen;
 }
 
 /** Liest eine gespeicherte Fahrzeug-ID und fällt bei Unsinn auf das Standardfahrzeug zurück. */

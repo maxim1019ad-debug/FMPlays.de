@@ -7,6 +7,7 @@ import {
   SIDE_ROADS,
   TRACK_CONTROL_POINTS,
   TRACK_PATH,
+  DEALER,
   inPlaza,
   nearestOnTrack,
   nearSideRoad,
@@ -104,6 +105,15 @@ const PARKING_LOTS = [
   { x: -17, z: -14, w: 26, d: 15 },
 ];
 const ALLEE = SIDE_ROADS[0]!;
+
+/** Liegt der Punkt im reservierten Bereich des Autohändlers (Gebäude plus Hof)? */
+function inDealerArea(x: number, z: number, margin = 0): boolean {
+  const minX = DEALER.courtX - DEALER.courtW / 2 - 2 - margin;
+  const maxX = DEALER.courtX + DEALER.courtW / 2 + 2 + margin;
+  const minZ = DEALER.courtZ - DEALER.courtD / 2 - 1 - margin;
+  const maxZ = DEALER.z + DEALER.d / 2 + 2 + margin;
+  return x > minX && x < maxX && z > minZ && z < maxZ;
+}
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -769,6 +779,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     for (const lot of PARKING_LOTS) {
       if (x + hx + 2.0 > lot.x - lot.w / 2 && x - hx - 2.0 < lot.x + lot.w / 2 && z + hz + 2.0 > lot.z - lot.d / 2 && z - hz - 2.0 < lot.z + lot.d / 2) return false;
     }
+    if (inDealerArea(x, z, halfDiag + 2.4)) return false;
     return true;
   };
 
@@ -1162,6 +1173,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     for (const lot of PARKING_LOTS) {
       if (x > lot.x - lot.w / 2 - r && x < lot.x + lot.w / 2 + r && z > lot.z - lot.d / 2 - r && z < lot.z + lot.d / 2 + r) return false;
     }
+    if (inDealerArea(x, z, r)) return false;
     for (const col of colliders) {
       if (x > col.minX - r && x < col.maxX + r && z > col.minZ - r && z < col.maxZ + r) return false;
     }
@@ -1396,6 +1408,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const x = p.x + p.nx * lat;
       const z = p.z + p.nz * lat;
       let ok = !inJunction(s, 2) && !nearSideRoad(x, z, 2.5);
+      if (inDealerArea(x, z, 14)) ok = false;
       if (Math.hypot(x, z) > 398) ok = false;
       if (ok) {
         for (const col of colliders) {

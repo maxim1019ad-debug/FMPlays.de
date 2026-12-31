@@ -1,0 +1,129 @@
+import { useEffect, useRef } from 'react';
+import { DEALER, PLAZA, TRACK_PATH } from '../sim/track.ts';
+
+interface VollgasMinimapProps {
+  x: number;
+  z: number;
+  yaw: number;
+  dealerTarget: boolean;
+  target?: { x: number; z: number } | null;
+  onToggleDealerTarget: () => void;
+}
+
+const SIZE = 112;
+// Fester Kartenausschnitt um die Runde (Weltkoordinaten).
+const BOUNDS = { minX: -265, maxX: 265, minZ: -230, maxZ: 230 };
+
+function toMap(x: number, z: number): [number, number] {
+  const u = (x - BOUNDS.minX) / (BOUNDS.maxX - BOUNDS.minX);
+  const v = (z - BOUNDS.minZ) / (BOUNDS.maxZ - BOUNDS.minZ);
+  return [6 + u * (SIZE - 12), 6 + v * (SIZE - 12)];
+}
+
+/** Kleine Karte: Runde, Platz, Händler-Symbol, Spielerpfeil und Ziellinie. Klick setzt den Händler als Ziel. */
+export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealerTarget }: VollgasMinimapProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    if (canvas.width !== SIZE * dpr) {
+      canvas.width = SIZE * dpr;
+      canvas.height = SIZE * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.fillStyle = 'rgba(6, 9, 13, 0.62)';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, SIZE, SIZE, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Runde als geschlossene Linie.
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    const pts = TRACK_PATH.points;
+    for (let i = 0; i < pts.length; i += 3) {
+      const [mx, my] = toMap(pts[i]!.x, pts[i]!.z);
+      if (i === 0) ctx.moveTo(mx, my);
+      else ctx.lineTo(mx, my);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Platz.
+    const [px, pz] = toMap(PLAZA.x, PLAZA.z);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.beginPath();
+    ctx.arc(px, pz, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ziellinie zum aktiven Ziel.
+    if (target) {
+      const [tx, tz] = toMap(target.x, target.z);
+      const [mx, my] = toMap(x, z);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(tx, tz);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Händler-Symbol (Gold, mit kleinem A für Autohaus).
+    const [dx, dz] = toMap(DEALER.courtX, DEALER.courtZ);
+    ctx.fillStyle = dealerTarget ? '#fde047' : '#f59e0b';
+    ctx.beginPath();
+    ctx.roundRect(dx - 5.5, dz - 5.5, 11, 11, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#1a1206';
+    ctx.font = '900 8px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('A', dx, dz + 0.5);
+
+    // Spielerpfeil (Richtung: yaw 0 zeigt nach +z, also nach unten auf der Karte).
+    const [mx, my] = toMap(x, z);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(-yaw);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, 5.5);
+    ctx.lineTo(-3.6, -4);
+    ctx.lineTo(0, -2);
+    ctx.lineTo(3.6, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }, [x, z, yaw, dealerTarget, target]);
+
+  return (
+    <button
+      type="button"
+      onClick={onToggleDealerTarget}
+      aria-label="Karte: Autohändler als Ziel setzen"
+      title={dealerTarget ? 'Ziel Autohändler aufheben' : 'Ziel: Autohändler Kurvenwerk'}
+      data-testid="vollgas-minimap"
+      data-dealer-target={dealerTarget ? 'true' : 'false'}
+      className="pointer-events-auto relative block rounded-2xl border border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-colors hover:border-amber-300/50"
+    >
+      <canvas ref={canvasRef} width={SIZE} height={SIZE} style={{ width: SIZE, height: SIZE }} className="block" />
+      <span className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 translate-y-full rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.14em] ${
+        dealerTarget ? 'bg-amber-300 text-[#1a1206]' : 'bg-black/60 text-white/60'
+      }`}>
+        Händler
+      </span>
+    </button>
+  );
+}

@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.6) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.7) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -135,6 +135,13 @@ Keine neuen Dateien. Schanze und Duell-Gegner sind einfache Three.js-Boxen und -
 (`engine.ts`), die Ringe sind Torus-Geometrien, der Pfeil ist ein Kegel. Checkpoint-, Erfolgs- und
 Fehlschlag-Ton entstehen per WebAudio in `audio.ts` (`blip`, `chime`), ohne Aufnahme.
 Werte, Belohnungen und Speicherformat stehen in `docs/vollgas-auftraege.md`.
+
+## 3f. Autohändler (v0.7)
+
+Keine neuen Dateien. Schauraum, Schild (Canvas-Textur), Hof, Lichtkegel und Schau-Autos sind
+Three.js-Geometrien in `dealer.ts`. Die drei neuen Fahrzeuge (Floh 1.2, Bison V8, Pfeil GT) nutzen
+die vorhandenen GLB-Modelle mit anderer Lackfarbe und Skalierung. Motorsound nutzt weiter die
+vorhandenen Aufnahmen, je Klasse mit eigenem Pitch und Filter (siehe `docs/vollgas-autohandel.md`).
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

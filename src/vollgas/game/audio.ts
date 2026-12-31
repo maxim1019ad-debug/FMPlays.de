@@ -1,5 +1,5 @@
 import type { VehicleState } from '../sim/physics.ts';
-import type { VehicleKind, VehicleSpec } from '../sim/vehicles.ts';
+import { soundProfileFor, type VehicleKind, type VehicleSpec } from '../sim/vehicles.ts';
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
 
 /**
@@ -536,15 +536,18 @@ export class VollgasAudio {
     if (!ctx || !this.started || this.disposed) return;
     const rpmNorm = Math.min(1, Math.max(0, (state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm)));
     const kmh = Math.abs(state.speed) * 3.6;
-    const loopRpm = spec.kind === 'motorcycle' ? AUDIO_LOOP.motoLoopRpm : AUDIO_LOOP.carLoopRpm;
+    // Eigener Grundsound und Pitch je Fahrzeugklasse (Kleinwagen, Sportwagen, Muscle, Motorrad).
+    const profile = soundProfileFor(spec);
+    const soundSet = profile.set;
+    const loopRpm = soundSet === 'motorcycle' ? AUDIO_LOOP.motoLoopRpm : AUDIO_LOOP.carLoopRpm;
     const weights = engineLayerWeights(rpmNorm);
     const rates = {
-      idle: loopRate(state.rpm, loopRpm.idle),
-      mid: loopRate(state.rpm, loopRpm.mid),
-      high: loopRate(state.rpm, loopRpm.high),
+      idle: loopRate(state.rpm, loopRpm.idle) * profile.pitch,
+      mid: loopRate(state.rpm, loopRpm.mid) * profile.pitch,
+      high: loopRate(state.rpm, loopRpm.high) * profile.pitch,
     };
     const level = paused ? 0 : engineLevel(throttle, rpmNorm);
-    const cutoff = engineCutoff(throttle, rpmNorm);
+    const cutoff = Math.min(12000, engineCutoff(throttle, rpmNorm) * profile.brightness);
     const wind = paused ? 0 : windLevel(kmh);
     const road = paused ? 0 : roadLevel(kmh);
     const squeal = paused ? 0 : squealLevel(state.skid, kmh);
@@ -553,15 +556,15 @@ export class VollgasAudio {
     this.last = { rate: rates.high, weights, engineLevel: level, cutoffHz: cutoff, shifting: false, wind, road, squeal, drift };
 
     // Umschalten Auto <-> Motorrad: alte Schleifen leiser, neue an ihren Platz.
-    if (spec.kind !== this.engineSet) {
+    if (soundSet !== this.engineSet) {
       const prev = this.sets[this.engineSet];
       if (prev.gains) {
         for (const k of ['idle', 'mid', 'high'] as const) prev.gains[k].gain.setTargetAtTime(0, ctx.currentTime, 0.04);
       }
-      this.engineSet = spec.kind;
+      this.engineSet = soundSet;
     }
 
-    const active = this.sets[spec.kind];
+    const active = this.sets[soundSet];
     if (ctx.state === 'running' && this.built && active.gains) {
       const now = ctx.currentTime;
       const smooth = 0.035;
@@ -579,7 +582,7 @@ export class VollgasAudio {
       // Knallen beim Lupfer.
       if (!paused && shouldBackfire(this.prevThrottle, throttle, rpmNorm, Math.random())) {
         const p = backfireParams(Math.random(), Math.random(), Math.random());
-        const pool = spec.kind === 'motorcycle' ? AUDIO_FILES.popsMoto : AUDIO_FILES.popsCar;
+        const pool = soundSet === 'motorcycle' ? AUDIO_FILES.popsMoto : AUDIO_FILES.popsCar;
         for (let i = 0; i < p.count; i += 1) {
           const name = pool[Math.floor(Math.random() * pool.length)] ?? pool[0]!;
           this.playOneShot(name, p.level, p.rate * (0.97 + Math.random() * 0.06), i * (0.085 + Math.random() * 0.05));

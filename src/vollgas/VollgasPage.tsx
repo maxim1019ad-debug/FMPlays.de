@@ -6,11 +6,24 @@ import { createVollgasEngine, type VollgasEngine, type VollgasSnapshot } from '.
 import { VollgasHud } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
+import { VollgasDealer } from './hud/VollgasDealer.tsx';
+import {
+  GARAGE_STORAGE_KEY,
+  buyVehicle,
+  emptyGarage,
+  ownsVehicle,
+  parseGarage,
+  selectVehicle,
+  serializeGarage,
+  type Garage,
+} from './sim/garage.ts';
+import { formatTopSpeed } from './sim/vehicles.ts';
 import {
   PROGRESS_STORAGE_KEY,
   applyMissionResult,
   dailyMissionFor,
   dateKey,
+  formatMoney,
   getMission,
   parseProgress,
   serializeProgress,
@@ -67,6 +80,15 @@ interface GameToast {
   record?: boolean;
 }
 
+function readGarage(): Garage {
+  if (typeof window === 'undefined') return emptyGarage();
+  try {
+    return parseGarage(window.localStorage.getItem(GARAGE_STORAGE_KEY));
+  } catch {
+    return emptyGarage();
+  }
+}
+
 function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapshot {
   const vehicle = getVehicle(vehicleId);
   return {
@@ -95,6 +117,11 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     mission: null,
     missionTarget: null,
     freeRideCombo: 0,
+    playerX: 0,
+    playerZ: 0,
+    playerYaw: 0,
+    dealer: { distance: 0, bearing: 0, near: false, target: false },
+    testDrive: null,
   };
 }
 
@@ -161,20 +188,26 @@ export default function VollgasPage() {
   const initialRef = useRef<StoredVollgasState | null>(null);
   if (!initialRef.current) initialRef.current = readStoredState();
   const initial = initialRef.current;
+  const initialGarageRef = useRef<Garage | null>(null);
+  if (!initialGarageRef.current) initialGarageRef.current = readGarage();
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<VollgasEngine | null>(null);
   const input = useMemo(() => new DriveInput(), []);
 
-  const [vehicleId, setVehicleId] = useState<VehicleId>(initial.vehicleId);
+  const [vehicleId, setVehicleId] = useState<VehicleId>(initialGarageRef.current.active);
   const [mood, setMood] = useState<MoodId>(initial.mood);
-  const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initial.vehicleId, initial.mood));
+  const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initialGarageRef.current!.active, initial.mood));
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(0);
   const progressRef = useRef<Progress | null>(null);
   if (!progressRef.current) progressRef.current = readProgress();
   const [save, setSave] = useState<Progress>(progressRef.current);
+  const garageRef = useRef<Garage>(initialGarageRef.current);
+  const [garage, setGarage] = useState<Garage>(initialGarageRef.current);
+  const [dealerOpen, setDealerOpen] = useState(false);
+  const [dealerNotice, setDealerNotice] = useState<string | null>(null);
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [toast, setToast] = useState<GameToast | null>(null);
   const dailyId = useMemo(() => dailyMissionFor(dateKey(new Date())).id, []);
@@ -192,6 +225,12 @@ export default function VollgasPage() {
   menuModeRef.current = menuMode;
   const missionsOpenRef = useRef(missionsOpen);
   missionsOpenRef.current = missionsOpen;
+  const dealerOpenRef = useRef(dealerOpen);
+  dealerOpenRef.current = dealerOpen;
+  const saveGarage = useCallback((next: Garage) => {
+    garageRef.current = next;
+    setGarage(next);
+  }, []);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const saveRef = useRef(save);
@@ -223,6 +262,15 @@ export default function VollgasPage() {
       // Speichern ist optional.
     }
   }, [save]);
+
+  // Garage (gekaufte Fahrzeuge und aktives Fahrzeug) in localStorage sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GARAGE_STORAGE_KEY, serializeGarage(garage));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [garage]);
 
   useEffect(() => {
     if (!toast) return;
@@ -276,8 +324,18 @@ export default function VollgasPage() {
     [commitSave, showToast],
   );
 
-  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank });
-  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank };
+  const handleTestDriveEnd = useCallback(
+    (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => {
+      const tested = getVehicle(info.vehicleId).name;
+      const back = getVehicle(info.returnedTo).name;
+      const why = info.reason === 'time' ? 'Zeit vorbei' : info.reason === 'returned' ? 'Zurück am Hof' : 'Beendet';
+      showToast({ kind: 'info', title: 'Probefahrt beendet', text: `${why}: ${tested} zurück, du fährst wieder ${back}` });
+    },
+    [showToast],
+  );
+
+  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd });
+  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -353,6 +411,7 @@ export default function VollgasPage() {
       const engine = engineRef.current;
       if (!engine) return;
       engine.setMissionTarget(id, id === dailyId);
+      engine.setDealerTarget(false);
       setMissionsOpen(false);
       engine.startAudio();
       engine.setPaused(false);
@@ -386,10 +445,103 @@ export default function VollgasPage() {
     }
   }, [showToast]);
 
-  const handleSelectVehicle = useCallback((id: VehicleId) => {
-    setVehicleId(id);
-    engineRef.current?.setVehicle(id);
+  const handleSelectVehicle = useCallback(
+    (id: VehicleId) => {
+      if (!ownsVehicle(garageRef.current!, id)) return;
+      const next = selectVehicle(garageRef.current!, id);
+      if (next !== garageRef.current) saveGarage(next);
+      setVehicleId(id);
+      engineRef.current?.setVehicle(id);
+    },
+    [saveGarage],
+  );
+
+  const closeDealer = useCallback(() => {
+    setDealerOpen(false);
+    setDealerNotice(null);
+    engineRef.current?.setDealerTarget(false);
+    if (menuModeRef.current === null) {
+      engineRef.current?.startAudio();
+      engineRef.current?.setPaused(false);
+    }
   }, []);
+
+  const handleOpenDealer = useCallback(() => {
+    if (!snapshotRef.current.dealer.near) return;
+    const engine = engineRef.current;
+    engine?.bankFreeRide();
+    engine?.setPaused(true);
+    engine?.setDealerTarget(false);
+    input.reset();
+    setGarageOpen(false);
+    setDealerNotice(null);
+    setDealerOpen(true);
+  }, [input]);
+
+  const handleToggleDealerTarget = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const next = !snapshotRef.current.dealer.target;
+    if (next) engine.setMissionTarget(null);
+    engine.setDealerTarget(next);
+  }, []);
+
+  const handleBuyVehicle = useCallback(
+    (id: VehicleId) => {
+      const currentGarage = garageRef.current ?? emptyGarage();
+      const currentMoney = (progressRef.current ?? { money: 0, best: {} }).money;
+      const result = buyVehicle(currentGarage, currentMoney, id);
+      if (!result.ok) {
+        if (result.reason === 'not-enough-money') {
+          setDealerNotice(`Nicht genug Geld. Es fehlen ${formatMoney(result.shortfall)} für den ${getVehicle(id).name}.`);
+        } else if (result.reason === 'owned') {
+          setDealerNotice('Dieses Auto gehört dir schon.');
+        }
+        return;
+      }
+      const current = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...current, money: result.money });
+      saveGarage(result.garage);
+      engineRef.current?.setVehicle(id);
+      setVehicleId(id);
+      setDealerNotice(null);
+      showToast({
+        kind: 'success',
+        title: `Gekauft: ${getVehicle(id).name}`,
+        text: `-${formatMoney(result.price)} · ${formatTopSpeed(getVehicle(id))} · ${getVehicle(id).ps} PS · jetzt dein Auto`,
+      });
+    },
+    [commitSave, saveGarage, showToast],
+  );
+
+  const handleDealerTestDrive = useCallback(
+    (id: VehicleId) => {
+      const engine = engineRef.current;
+      if (!engine || snapshotRef.current.testDrive) return;
+      engine.startTestDrive(id);
+      setDealerNotice(null);
+      setDealerOpen(false);
+      engine.startAudio();
+      engine.setPaused(false);
+      setMenuMode(null);
+      const v = getVehicle(id);
+      showToast({ kind: 'info', title: `Probefahrt: ${v.name}`, text: '45 s kostenlos. Endet auch, wenn du zum Hof zurückfährst.' });
+    },
+    [showToast],
+  );
+
+  const handleEndTestDrive = useCallback(() => {
+    engineRef.current?.endTestDrive();
+  }, []);
+
+  const handleDealerDrive = useCallback(
+    (id: VehicleId) => {
+      handleSelectVehicle(id);
+      closeDealer();
+      setMenuMode(null);
+    },
+    [closeDealer, handleSelectVehicle],
+  );
 
   const handleSelectMood = useCallback((next: MoodId) => {
     setMood(next);
@@ -437,11 +589,16 @@ export default function VollgasPage() {
     camera: () => undefined as void,
     reset: () => undefined as void,
     garage: () => undefined as void,
+    interact: () => undefined as void,
     pauseOnHidden: () => undefined as void,
   });
 
   actionsRef.current = {
     toggleMenu: () => {
+      if (dealerOpenRef.current) {
+        closeDealer();
+        return;
+      }
       if (missionsOpenRef.current) {
         closeMissions();
         return;
@@ -461,6 +618,14 @@ export default function VollgasPage() {
       if (menuModeRef.current === null) engineRef.current?.resetVehicle();
     },
     garage: () => handleToggleGarage(),
+    interact: () => {
+      if (dealerOpenRef.current) {
+        closeDealer();
+        return;
+      }
+      if (missionsOpenRef.current || menuModeRef.current !== null) return;
+      if (snapshotRef.current.dealer.near) handleOpenDealer();
+    },
     pauseOnHidden: () => {
       input.reset();
       if (menuModeRef.current === null) {
@@ -479,7 +644,7 @@ export default function VollgasPage() {
       engine = createVollgasEngine({
         canvas,
         input,
-        vehicleId: initial.vehicleId,
+        vehicleId: initialGarageRef.current!.active,
         mood: initial.mood,
         onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
@@ -492,6 +657,7 @@ export default function VollgasPage() {
         onMoodChange: (nextMood) => setMood(nextMood),
         onMissionFinished: (result) => engineCbRef.current.finished(result),
         onFreeRideBank: (amount) => engineCbRef.current.freeBank(amount),
+        onTestDriveEnd: (info) => engineCbRef.current.testEnd(info),
       });
     } catch (err) {
       console.error('[Vollgas] Start fehlgeschlagen:', err);
@@ -508,6 +674,7 @@ export default function VollgasPage() {
       onCamera: () => actionsRef.current.camera(),
       onReset: () => actionsRef.current.reset(),
       onGarage: () => actionsRef.current.garage(),
+      onInteract: () => actionsRef.current.interact(),
     });
     const detachTilt = attachTilt(input);
     const handleVisibility = () => {
@@ -566,6 +733,10 @@ export default function VollgasPage() {
             stars={totalStars(save)}
             onOpenMissions={handleOpenMissions}
             onAbortMission={handleAbortMission}
+            owned={garage.owned}
+            onOpenDealer={handleOpenDealer}
+            onToggleDealerTarget={handleToggleDealerTarget}
+            onEndTestDrive={handleEndTestDrive}
           />
           {touch && <TouchControls input={input} />}
         </>
@@ -590,6 +761,21 @@ export default function VollgasPage() {
           money={save.money}
           stars={totalStars(save)}
           onOpenMissions={handleOpenMissions}
+          owned={garage.owned}
+        />
+      )}
+
+      {!loading && !error && dealerOpen && (
+        <VollgasDealer
+          money={save.money}
+          garage={garage}
+          testDrive={snapshot.testDrive}
+          notice={dealerNotice}
+          onClose={closeDealer}
+          onBuy={handleBuyVehicle}
+          onTestDrive={handleDealerTestDrive}
+          onEndTestDrive={handleEndTestDrive}
+          onDrive={handleDealerDrive}
         />
       )}
 
@@ -621,7 +807,7 @@ export default function VollgasPage() {
           }`}
         >
           <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-75">
-            {toast.kind === 'success' ? 'Auftrag geschafft' : toast.kind === 'fail' ? 'Fehlschlag' : 'Info'}
+            {toast.kind === 'success' ? (toast.title.startsWith('Gekauft') ? 'Garage' : 'Auftrag geschafft') : toast.kind === 'fail' ? 'Fehlschlag' : 'Info'}
           </p>
           <p className="mt-0.5 text-base font-extrabold leading-tight">{toast.title}</p>
           <p className="mt-1 font-mono text-xs font-bold">{toast.text}</p>

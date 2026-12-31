@@ -23,6 +23,8 @@ interface VollgasMenuProps {
   money: number;
   stars: number;
   onOpenMissions: () => void;
+  /** Fahrzeuge im Besitz (Startfahrzeug plus gekaufte). */
+  owned: VehicleId[];
 }
 
 const ACTION_BUTTON =
@@ -46,6 +48,7 @@ export function VollgasMenu({
   money,
   stars,
   onOpenMissions,
+  owned,
 }: VollgasMenuProps) {
   const isPause = mode === 'pause';
   const activeVehicle = getVehicle(vehicleId);
@@ -99,10 +102,13 @@ export function VollgasMenu({
           </div>
         </div>
 
-        {/* Fahrzeugwahl */}
-        <p className="mt-4 text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/45">Fahrzeug</p>
+        {/* Garage: nur Fahrzeuge im Besitz */}
+        <p className="mt-4 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/45">
+          <span>Garage</span>
+          <span data-testid="vollgas-menu-owned-count" className="font-mono text-white/55">{owned.length}/{VEHICLES.length}</span>
+        </p>
         <div className="mt-1.5 grid gap-1.5 sm:grid-cols-3">
-          {VEHICLES.map((vehicle) => {
+          {owned.map((id) => getVehicle(id)).map((vehicle) => {
             const selected = vehicle.id === vehicleId;
             const Icon = vehicle.kind === 'car' ? Car : Bike;
             return (
@@ -136,6 +142,11 @@ export function VollgasMenu({
           })}
         </div>
         <p className="mt-1.5 text-[11px] leading-snug text-white/55">{activeVehicle.tagline}</p>
+        {owned.length < VEHICLES.length && (
+          <p className="mt-1 text-[10px] font-semibold leading-snug text-amber-200/70">
+            Weitere Autos kaufst du beim Autohändler Kurvenwerk an der Nordgeraden (Symbol auf der Karte).
+          </p>
+        )}
 
         {/* Stimmung */}
         <p className="mt-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/45">Stimmung</p>

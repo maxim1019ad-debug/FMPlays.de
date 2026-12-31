@@ -18,7 +18,14 @@ import {
 } from '../sim/camera.ts';
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
-import { MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import { DEALER, MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import {
+  DEALER_RETURN_RADIUS,
+  startTestDrive as createTestDrive,
+  stepTestDrive,
+  type TestDrive,
+} from '../sim/garage.ts';
+import { buildDealer, type DealerVisual } from './dealer.ts';
 import {
   STUNT_RAMP,
   MissionRun,
@@ -82,6 +89,21 @@ export interface VollgasSnapshot {
   missionTarget: MissionTargetInfo | null;
   /** Combo in freier Fahrt (0 bis 600). */
   freeRideCombo: number;
+  /** Spielerposition für die Karte. */
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  /** Autohändler: Entfernung, Richtung, Nähe und ob er als Ziel gesetzt ist. */
+  dealer: DealerInfo;
+  /** Laufende Probefahrt beim Händler. */
+  testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
+}
+
+export interface DealerInfo {
+  distance: number;
+  bearing: number;
+  near: boolean;
+  target: boolean;
 }
 
 export interface MissionTargetInfo {
@@ -110,6 +132,7 @@ export interface VollgasEngineOptions {
   onCameraChange?: (mode: CameraMode) => void;
   onMissionFinished?: (result: FinishPayload) => void;
   onFreeRideBank?: (amount: number) => void;
+  onTestDriveEnd?: (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => void;
 }
 
 export interface VollgasEngine {
@@ -130,6 +153,12 @@ export interface VollgasEngine {
   abortMission(): void;
   /** Bucht die Combo der freien Fahrt in Geld und setzt sie zurück. */
   bankFreeRide(): number;
+  /** Setzt den Autohändler als Ziel (Pfeil im HUD) oder hebt es auf. */
+  setDealerTarget(on: boolean): void;
+  /** Startet eine Probefahrt mit einem Fahrzeug (nur zur Ansicht, nichts wird abgezogen). */
+  startTestDrive(id: VehicleId): void;
+  /** Beendet eine laufende Probefahrt und wechselt zurück. */
+  endTestDrive(): void;
   dispose(): void;
 }
 
@@ -217,6 +246,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setMissionTarget: noop,
       abortMission: noop,
       bankFreeRide: () => 0,
+      setDealerTarget: noop,
+      startTestDrive: noop,
+      endTestDrive: noop,
       dispose: noop,
     };
   }
@@ -281,6 +313,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let missionArrow: THREE.Mesh | null = null;
   let rampMesh: THREE.Group | null = null;
   let opponentGroup: THREE.Group | null = null;
+  let dealerVisual: DealerVisual | null = null;
+  let dealerTarget = false;
+  let testDrive: TestDrive | null = null;
   const rampLowX = STUNT_RAMP.x - STUNT_RAMP.tx * (STUNT_RAMP.length / 2);
   const rampLowZ = STUNT_RAMP.z - STUNT_RAMP.tz * (STUNT_RAMP.length / 2);
 
@@ -364,6 +399,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       mission: missionRun.status === 'running' ? missionRun.hud() : null,
       missionTarget: currentMissionTarget(),
       freeRideCombo: Math.round(freeCombo),
+      playerX: Math.round(state.x * 10) / 10,
+      playerZ: Math.round(state.z * 10) / 10,
+      playerYaw: state.yaw,
+      dealer: dealerInfo(),
+      testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
     });
   };
 
@@ -423,6 +463,18 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     while (x > Math.PI) x -= Math.PI * 2;
     while (x < -Math.PI) x += Math.PI * 2;
     return x;
+  };
+
+  const dealerInfo = (): DealerInfo => {
+    const dx = DEALER.courtX - state.x;
+    const dz = DEALER.courtZ - state.z;
+    const distance = Math.hypot(dx, dz);
+    return {
+      distance,
+      bearing: wrapBearing(Math.atan2(dx, dz) - state.yaw),
+      near: distance <= DEALER_RETURN_RADIUS + 2.5,
+      target: dealerTarget,
+    };
   };
 
   const currentMissionTarget = (): MissionTargetInfo | null => {
@@ -507,6 +559,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     } else {
       missionArrow.visible = false;
     }
+    if (dealerVisual) {
+      dealerVisual.arrow.visible = dealerTarget;
+      dealerVisual.arrow.position.y = 10.5 + Math.sin(simTime * 3) * 0.35;
+    }
     if (opponentGroup) {
       const opp = running && def?.type === 'duel' ? missionRun.opponentPose() : null;
       if (opp) {
@@ -547,6 +603,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     freeCombo = 0;
     nearMissCooldown = 0;
     updateMissionMarkers();
+  };
+
+  const finishTestDrive = (reason: 'time' | 'returned' | 'manual') => {
+    const info = testDrive;
+    if (!info) return;
+    testDrive = null;
+    if (vehicleId !== info.previous) setVehicleInternal(info.previous);
+    options.onTestDriveEnd?.({ vehicleId: info.vehicleId, reason, returnedTo: info.previous });
+    pushSnapshot();
   };
 
   const bankFreeRideInternal = (): number => {
@@ -933,6 +998,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           dt,
         );
       }
+      // Probefahrt: läuft nur beim Fahren (nicht im Pausenmenü) und endet bei Zeit oder Rückkehr zum Hof.
+      if (testDrive) {
+        const step = stepTestDrive(testDrive, dt, dealerInfo().near);
+        if (step.done) finishTestDrive(step.reason ?? 'time');
+        else testDrive = step.test;
+      }
     }
 
     updateMissionMarkers();
@@ -990,6 +1061,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (disposed) return;
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
+      dealerVisual = buildDealer(scene);
+      for (const c of dealerVisual.colliders) world.colliders.push(c);
       buildMissionVisuals();
       particles = createParticles(200);
       scene.add(particles.points);
@@ -1076,6 +1149,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             freeCombo: Math.round(freeCombo * 10) / 10,
             target: currentMissionTarget(),
           },
+          dealer: { ...dealerInfo(), distance: Math.round(dealerInfo().distance * 10) / 10 },
+          testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: Math.round(testDrive.timeLeft * 100) / 100, previous: testDrive.previous } : null,
         });
       }
 
@@ -1177,6 +1252,23 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
       return amount;
     },
+    setDealerTarget: (on: boolean) => {
+      dealerTarget = on;
+      updateMissionMarkers();
+      pushSnapshot();
+    },
+    startTestDrive: (id: VehicleId) => {
+      if (testDrive) return;
+      const specNext = getVehicle(id);
+      if (specNext.id !== id || id === vehicleId) return;
+      const td = createTestDrive(id, vehicleId);
+      if (!td) return;
+      bankFreeRideInternal();
+      setVehicleInternal(id);
+      testDrive = td;
+      pushSnapshot();
+    },
+    endTestDrive: () => finishTestDrive('manual'),
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -1187,6 +1279,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       sparks?.dispose();
       trafficVisual?.dispose();
       pedVisual?.dispose();
+      dealerVisual?.dispose();
       for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
       if (missionRoot) disposeObject(missionRoot);
       for (const visual of visuals.values()) visual.dispose();
