@@ -1,5 +1,6 @@
 import type { VehicleSpec } from './vehicles.ts';
 import { GRAVITY, SUSPENSION, axleLoads, pacejka, springStep } from './tires.ts';
+import { gripFactor } from './weather.ts';
 
 export type SurfaceKind = 'road' | 'kerb' | 'offroad';
 
@@ -59,6 +60,8 @@ export interface VehicleState extends VehiclePose {
 
 export interface StepOptions {
   surface?: SurfaceKind;
+  /** Nasse Fahrbahn (Regen): weniger Haftung, längerer Bremsweg, leichteres Rutschen. */
+  wet?: boolean;
   /** true, wenn an dieser Stelle eine Wand, ein Haus oder die Weltgrenze steht. */
   isBlocked?: (x: number, z: number) => boolean;
 }
@@ -285,7 +288,7 @@ export function stepVehicle(
   const load = axleLoads(mass, spec.frontWeight, spec.cgHeight, spec.wheelBase, state.accelLong);
   state.frontLoad = load.front;
   state.rearLoad = load.rear;
-  const surfaceMu = surface === 'offroad' ? 0.62 : surface === 'kerb' ? 0.93 : 1;
+  const surfaceMu = (surface === 'offroad' ? 0.62 : surface === 'kerb' ? 0.93 : 1) * gripFactor(options.wet === true);
   const mu = tire.mu * surfaceMu;
   const frontGrip = 1 - state.wheelie * 0.88;
   const Df = mu * load.front * frontGrip;

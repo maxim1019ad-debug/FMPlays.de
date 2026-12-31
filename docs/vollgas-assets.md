@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.7) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.8) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -142,6 +142,13 @@ Keine neuen Dateien. Schauraum, Schild (Canvas-Textur), Hof, Lichtkegel und Scha
 Three.js-Geometrien in `dealer.ts`. Die drei neuen Fahrzeuge (Floh 1.2, Bison V8, Pfeil GT) nutzen
 die vorhandenen GLB-Modelle mit anderer Lackfarbe und Skalierung. Motorsound nutzt weiter die
 vorhandenen Aufnahmen, je Klasse mit eigenem Pitch und Filter (siehe `docs/vollgas-autohandel.md`).
+
+## 3g. Nacht, Licht und Regen (v0.8)
+
+Keine neuen Dateien. Nacht und Regen nutzen die vorhandenen Abend-HDRIs nur als Reflexionskarte;
+der Himmel ist ein dunkles Farbfeld mit selbst erzeugten Sternen (Punktefeld). Regen ist ein
+`LineSegments`-System, Regenrauschen und Donner sind WebAudio-Rauschen, Fenster, Laternen,
+Ampeln und Scheinwerfer nutzen vorhandene Materialien und Lichter. Siehe `docs/vollgas-wetter.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

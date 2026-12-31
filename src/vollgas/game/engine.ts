@@ -57,7 +57,18 @@ import { createParticles, type ParticleSystem } from './particles.ts';
 import { createPedestrianVisuals, type PedestrianVisuals } from './pedestrianVisual.ts';
 import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
+import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
+import {
+  headlightsOn,
+  isWetMood,
+  moodForPhaseFrom,
+  nextLightningDelay,
+  pedFactor,
+  phaseForMood,
+  rainDropCount,
+  stepPhase,
+} from '../sim/weather.ts';
 
 export interface VollgasSnapshot {
   version: string;
@@ -74,6 +85,14 @@ export interface VollgasSnapshot {
   cameraMode: CameraMode;
   cameraLabel: string;
   mood: MoodId;
+  /** Dynamische Tageszeit aktiv? */
+  dynamic: boolean;
+  /** Tagesphase 0..1. */
+  timeOfDay: number;
+  /** Regnet es? */
+  rain: boolean;
+  /** Blitzhelligkeit 0..1. */
+  flash: number;
   skidding: boolean;
   wheelie: boolean;
   paused: boolean;
@@ -122,6 +141,8 @@ export interface VollgasEngineOptions {
   input: DriveInput;
   vehicleId: VehicleId;
   mood: MoodId;
+  /** Dynamische Tageszeit beim Start (Tag -> Abend -> Nacht in ca. 6 min). */
+  dynamic?: boolean;
   cameraMode?: CameraMode;
   onSnapshot?: (snapshot: VollgasSnapshot) => void;
   onProgress?: (fraction: number) => void;
@@ -140,6 +161,8 @@ export interface VollgasEngine {
   isPaused(): boolean;
   setVehicle(id: VehicleId): void;
   setMood(mood: MoodId): void;
+  /** Schaltet die dynamische Tageszeit an oder aus. */
+  setDynamic(on: boolean): void;
   setCameraMode(mode: CameraMode): void;
   cycleCamera(): CameraMode;
   resetVehicle(): void;
@@ -237,6 +260,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       isPaused: () => true,
       setVehicle: noop,
       setMood: noop,
+      setDynamic: noop,
       setCameraMode: noop,
       cycleCamera: () => 'chase',
       resetVehicle: noop,
@@ -316,6 +340,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let dealerVisual: DealerVisual | null = null;
   let dealerTarget = false;
   let testDrive: TestDrive | null = null;
+  let rainSys: RainSystem | null = null;
+  // Stimmung, dynamische Tageszeit und Blitz.
+  let dynamic = options.dynamic === true;
+  let phase = phaseForMood(options.mood);
+  let rain = isWetMood(options.mood);
+  let lightningFlash = 0;
+  let lightningTimer = nextLightningDelay(0.2);
   const rampLowX = STUNT_RAMP.x - STUNT_RAMP.tx * (STUNT_RAMP.length / 2);
   const rampLowZ = STUNT_RAMP.z - STUNT_RAMP.tz * (STUNT_RAMP.length / 2);
 
@@ -404,20 +435,48 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       playerYaw: state.yaw,
       dealer: dealerInfo(),
       testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
+      dynamic,
+      timeOfDay: Math.round(phase * 1000) / 1000,
+      rain,
+      flash: Math.round(lightningFlash * 100) / 100,
     });
   };
 
-  const applyMoodInternal = (next: MoodId) => {
+  /** Wendet eine Stimmung auf Welt, Licht, Regen, Verkehr und Fußgänger an. */
+  const applyMoodVisual = (next: MoodId) => {
     if (!assets || !world) return;
-    mood = next;
-    const cfg = MOODS[mood];
-    world.applyMood(mood, assets.hdr[mood], assets.env[mood]);
+    const cfg = MOODS[next];
+    world.applyMood(next, assets.hdr[next], assets.env[next]);
     renderer.toneMappingExposure = cfg.exposure;
     bloom.strength = cfg.bloomStrength;
     bloom.radius = cfg.bloomRadius;
     bloom.threshold = cfg.bloomThreshold;
+    const lights = headlightsOn(next);
     for (const visual of visuals.values()) visual.setHeadlights(false);
-    visuals.get(vehicleId)?.setHeadlights(cfg.headlights);
+    visuals.get(vehicleId)?.setHeadlights(lights);
+    rain = isWetMood(next);
+    lightningTimer = nextLightningDelay(0.25);
+    lightningFlash = 0;
+    world.setFlash(0);
+    audio.setRain(rain);
+    if (rainSys) {
+      rainSys.setEnabled(rain);
+      rainSys.setCount(rainDropCount(next, coarse));
+    }
+    trafficVisual?.setNight(cfg.nightAmount > 0.5);
+    pedVisual?.setDensity(pedFactor(next));
+  };
+
+  const applyMoodInternal = (next: MoodId) => {
+    mood = next;
+    dynamic = false;
+    applyMoodVisual(next);
+  };
+
+  const setDynamicInternal = (on: boolean) => {
+    dynamic = on;
+    if (on) phase = phaseForMood(mood);
+    pushSnapshot();
   };
 
   const setVehicleInternal = (id: VehicleId) => {
@@ -452,7 +511,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     nextVisual.tilt.rotation.set(0, 0, 0);
     scene.add(nextVisual.root);
     nextVisual.tilt.add(camMount, camLook);
-    nextVisual.setHeadlights(MOODS[mood].headlights);
+    nextVisual.setHeadlights(headlightsOn(mood));
     updateCameraMount();
     snapCamera = true;
     options.onVehicleChange?.(id);
@@ -733,11 +792,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const speed = Math.abs(state.speed);
     const wantSmoke = state.skid > 0.28 && speed > 4 && lastSurface !== 'offroad';
     const wantDust = lastSurface === 'offroad' && speed > 3;
-    if (!wantSmoke && !wantDust) {
+    // Nasse Straße: Gischt und Spritzer hinter den Reifen.
+    const wantSpray = isWetMood(mood) && lastSurface !== 'offroad' && speed > 2.5;
+    if (!wantSmoke && !wantDust && !wantSpray) {
       emitAccum = 0;
       return;
     }
-    emitAccum += dt * (wantSmoke ? 26 + state.skid * 58 : 14 + speed * 0.9);
+    emitAccum += dt * (wantSmoke ? 26 + state.skid * 58 : wantSpray ? 12 + Math.min(30, speed * 1.0) : 14 + speed * 0.9);
     const fx = Math.sin(state.yaw);
     const fz = Math.cos(state.yaw);
     const rx = -fz;
@@ -753,7 +814,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (wantSmoke) {
         const g = 0.74 + Math.random() * 0.16;
         particles.emit(px, ySmooth + 0.22 + Math.random() * 0.25, pz, vx, 0.8 + Math.random() * 1.0, vz, 1.2 + Math.random() * 1.3, 0.85 + Math.random() * 0.7, [g, g, g * 1.04], 0.3 + state.skid * 0.24);
-      } else {
+      } else if (wantSpray && Math.random() < 0.75) {
+        // Feiner Wassernebel, leicht bläulich, fällt schnell wieder.
+        const b = 0.72 + Math.random() * 0.2;
+        particles.emit(px, ySmooth + 0.1 + Math.random() * 0.2, pz, vx * 0.7 - fx * speed * 0.12, 0.9 + Math.random() * 1.1, vz * 0.7 - fz * speed * 0.12, 0.7 + Math.random() * 0.8, 0.3 + Math.random() * 0.25, [b * 0.82, b * 0.9, b], 0.24, -6.5);
+      } else if (!wantSpray || Math.random() < 0.25) {
         const t = 0.68 + Math.random() * 0.14;
         particles.emit(px, ySmooth + 0.12 + Math.random() * 0.2, pz, vx, 0.45 + Math.random() * 0.7, vz, 1.1 + Math.random() * 1.1, 0.75 + Math.random() * 0.6, [t, t * 0.84, t * 0.62], 0.3);
       }
@@ -858,6 +923,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!paused) {
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
+        wet: isWetMood(mood),
         isBlocked: (bx, bz) => world!.isBlocked(bx, bz),
       }));
     }
@@ -918,7 +984,31 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       simTime += dt;
       traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
       peds?.update(dt, simTime);
+      // Dynamische Tageszeit: langsam durchlaufen (Tag -> Abend -> Nacht -> Tag).
+      if (dynamic) {
+        phase = stepPhase(phase, dt);
+        const nextMood = moodForPhaseFrom(mood, phase);
+        if (nextMood !== mood) {
+          mood = nextMood;
+          applyMoodVisual(nextMood);
+          options.onMoodChange?.(nextMood);
+        }
+      }
+      // Regen: ab und zu ein Blitz, der die Szene kurz aufhellt, danach Donner.
+      if (rain) {
+        lightningTimer -= dt;
+        if (lightningTimer <= 0 && lightningFlash <= 0.01) {
+          lightningTimer = nextLightningDelay(Math.random());
+          lightningFlash = 1;
+          window.setTimeout(() => audio.thunder(), 320 + Math.round(Math.random() * 380));
+        }
+      }
     }
+    if (lightningFlash > 0) {
+      lightningFlash = Math.max(0, lightningFlash - dt * 3.4);
+      world.setFlash(lightningFlash);
+    }
+    rainSys?.update(dt, state.x, state.z);
     trafficVisual?.update(simTime, state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
@@ -1061,6 +1151,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (disposed) return;
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
+      world.setFlash(0);
       dealerVisual = buildDealer(scene);
       for (const c of dealerVisual.colliders) world.colliders.push(c);
       buildMissionVisuals();
@@ -1068,6 +1159,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       scene.add(particles.points);
       sparks = createParticles(64, { additive: true });
       scene.add(sparks.points);
+      rainSys = createRain(scene, 1150);
+      rainSys.setCount(rainDropCount(mood, coarse));
 
       spec = getVehicle(vehicleId);
       resetVehicleState(state, startPose(), spec);
@@ -1151,6 +1244,17 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           },
           dealer: { ...dealerInfo(), distance: Math.round(dealerInfo().distance * 10) / 10 },
           testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: Math.round(testDrive.timeLeft * 100) / 100, previous: testDrive.previous } : null,
+          weather: {
+            mood,
+            dynamic,
+            phase: Math.round(phase * 1000) / 1000,
+            rain,
+            wetGrip: isWetMood(mood) ? 0.85 : 1,
+            headlights: headlightsOn(mood),
+            flash: Math.round(lightningFlash * 100) / 100,
+            rainDrops: rainSys ? rainSys.activeCount() : 0,
+            trafficLights: MOODS[mood].nightAmount > 0.5,
+          },
         });
       }
 
@@ -1158,7 +1262,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       scene.add(activeVisual.root);
       activeVisual.tilt.add(camMount, camLook);
       updateCameraMount();
-      applyMoodInternal(mood);
+      applyMoodVisual(mood);
 
       resize();
       snapCamera = true;
@@ -1199,6 +1303,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     setMood: (next: MoodId) => {
       applyMoodInternal(next);
       pushSnapshot();
+    },
+    setDynamic: (on: boolean) => {
+      setDynamicInternal(on);
     },
     setCameraMode: (mode: CameraMode) => {
       cameraMode = mode;
@@ -1277,6 +1384,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       audio.dispose();
       particles?.dispose();
       sparks?.dispose();
+      rainSys?.dispose();
       trafficVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();

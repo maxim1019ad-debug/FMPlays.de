@@ -4,7 +4,7 @@ import type { TireConfig } from './tires.ts';
 export type VehicleId = 'rally' | 'coupe90' | 'motorcycle' | 'floh' | 'bison' | 'pfeil';
 export type VehicleKind = 'car' | 'motorcycle';
 export type VehicleClass = 'Kleinwagen' | 'Sportwagen' | 'Muscle' | 'Motorrad';
-export type MoodId = 'day' | 'evening';
+export type MoodId = 'day' | 'evening' | 'night' | 'rain';
 
 /** Klang je Fahrzeugklasse: welcher Aufnahme-Satz, welche Tonhöhe (Pitch) und wie hell der Filter ist. */
 export interface VehicleSoundProfile {
@@ -381,7 +381,7 @@ export function formatTopSpeed(spec: VehicleSpec): string {
 }
 
 export function parseMoodId(raw: string | null | undefined, fallback: MoodId = 'day'): MoodId {
-  return raw === 'day' || raw === 'evening' ? raw : fallback;
+  return raw === 'day' || raw === 'evening' || raw === 'night' || raw === 'rain' ? raw : fallback;
 }
 
 export function vehicleModelUrl(spec: VehicleSpec): string {

@@ -26,6 +26,8 @@ const ACTIVE_DISTANCE = 130;
 
 export interface PedestrianVisuals {
   update(dt: number, time: number, playerX: number, playerZ: number): void;
+  /** Anteil sichtbarer Fußgänger (0..1): nachts und bei Regen weniger. */
+  setDensity(factor: number): void;
   dispose(): void;
 }
 
@@ -247,11 +249,13 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
   const tmpS = new THREE.Vector3();
   const zero = new THREE.Vector3(0.0001, 0.0001, 0.0001);
 
+  let density = 1;
   const update = (dt: number, _time: number, playerX: number, playerZ: number): void => {
+    const allowed = Math.max(1, Math.ceil(peds.peds.length * density));
     for (let i = 0; i < peds.peds.length; i += 1) {
       const ped = peds.peds[i]!;
       const fig = figures[i]!;
-      const far = Math.hypot(ped.x - playerX, ped.z - playerZ) > ACTIVE_DISTANCE;
+      const far = Math.hypot(ped.x - playerX, ped.z - playerZ) > ACTIVE_DISTANCE || i >= allowed;
       fig.wrapper.visible = !far;
       if (far) {
         tmpM.compose(tmpP.set(0, -10, 0), tmpQ.identity(), zero);
@@ -275,6 +279,9 @@ export async function createPedestrianVisuals(scene: THREE.Scene, peds: Pedestri
 
   return {
     update,
+    setDensity: (factor: number) => {
+      density = Math.min(1, Math.max(0.1, factor));
+    },
     dispose: () => {
       group.removeFromParent();
       for (const fig of figures) fig.mixer.stopAllAction();

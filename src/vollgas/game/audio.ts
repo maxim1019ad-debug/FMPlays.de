@@ -66,6 +66,9 @@ export const AUDIO_LEVEL = {
   windSpanKmh: 120,
   windMax: 0.38,
   city: 0.08,
+  /** Regenrauschen (WebAudio-Rauschen, keine Datei) und nassere Reifen. */
+  rain: 0.16,
+  rainRoadBoost: 1.3,
   peelMax: 0.34,
 } as const;
 
@@ -213,6 +216,8 @@ export class VollgasAudio {
   private roadGain: GainNode | null = null;
   private windGain: GainNode | null = null;
   private cityGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainOn = false;
 
   private muted = false;
   private started = false;
@@ -394,6 +399,83 @@ export class VollgasAudio {
     this.roadGain = loopBus(AUDIO_FILES.road, 0);
     this.windGain = loopBus(AUDIO_FILES.wind, 0);
     this.cityGain = loopBus(AUDIO_FILES.city, AUDIO_LEVEL.city);
+
+    // Regenrauschen: gefiltertes Zufallsrauschen als Schleife, kein Download nötig.
+    try {
+      const len = Math.floor(ctx.sampleRate * 2);
+      const noise = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      src.loop = true;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 850;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 6200;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(g);
+      g.connect(this.mix);
+      src.start();
+      this.rainGain = g;
+    } catch {
+      // Regenrauschen ist optional.
+    }
+  }
+
+  /** Regen an/aus (Bildet den Regenklang und nassere Reifen ab). */
+  setRain(on: boolean): void {
+    this.rainOn = on;
+  }
+
+  /** Donner: tiefes, langes Grollen aus gefiltertem Rauschen (kein Download). */
+  thunder(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.started || this.disposed || this.muted || !this.mix) return;
+    try {
+      const len = Math.floor(ctx.sampleRate * 2.6);
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch += 1) {
+        const data = buf.getChannelData(ch);
+        let last = 0;
+        for (let i = 0; i < len; i += 1) {
+          const white = Math.random() * 2 - 1;
+          last = last * 0.96 + white * 0.04;
+          data[i] = last * (1 - i / len) * 4.2;
+        }
+      }
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 150;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(0.9, now + 0.22);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.mix);
+      src.start(now);
+      src.stop(now + 2.6);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          lp.disconnect();
+          g.disconnect();
+        } catch {
+          // schon getrennt.
+        }
+      };
+    } catch {
+      // Donner konnte nicht starten.
+    }
   }
 
   private playOneShot(name: string, level: number, rate: number, when = 0): void {
@@ -617,9 +699,10 @@ export class VollgasAudio {
 
       this.squealGain?.gain.setTargetAtTime(squeal, now, 0.05);
       this.driftGain?.gain.setTargetAtTime(drift, now, 0.06);
-      this.roadGain?.gain.setTargetAtTime(road, now, 0.08);
+      this.roadGain?.gain.setTargetAtTime(road * (this.rainOn ? AUDIO_LEVEL.rainRoadBoost : 1), now, 0.08);
       this.windGain?.gain.setTargetAtTime(wind, now, 0.08);
       this.cityGain?.gain.setTargetAtTime(paused ? 0 : AUDIO_LEVEL.city, now, 0.2);
+      this.rainGain?.gain.setTargetAtTime(paused ? 0 : this.rainOn ? AUDIO_LEVEL.rain : 0, now, 0.25);
     } else if (ctx.state !== 'running') {
       // Im Pausenmenü bleibt der Graph stehen; Werte nicht weiter hochzählen.
     }

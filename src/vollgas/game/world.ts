@@ -48,6 +48,8 @@ export interface VollgasWorld {
   colliders: Collider[];
   isBlocked(x: number, z: number): boolean;
   applyMood(mood: MoodId, hdri: THREE.Texture, env: THREE.Texture): void;
+  /** Kurzer Blitz: hellt Himmel und Licht für einen Moment auf (0..1). */
+  setFlash(amount: number): void;
   update(dt: number, playerX: number, playerZ: number): void;
   dispose(): void;
 }
@@ -466,6 +468,44 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const hemi = new THREE.HemisphereLight(MOODS.evening.hemiSky, MOODS.evening.hemiGround, MOODS.evening.hemiIntensity);
   group.add(hemi);
+
+  // Sterne für die Nacht: ein Punktfeld auf einer großen Kugelschale, nur bei Nacht sichtbar.
+  const starCount = 520;
+  const starGeo = keep(new THREE.BufferGeometry());
+  {
+    const starPos = new Float32Array(starCount * 3);
+    let seed = 987654321;
+    const srnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < starCount; i += 1) {
+      const az = srnd() * Math.PI * 2;
+      const elev = Math.asin(0.08 + srnd() * 0.92);
+      const r = 980;
+      starPos[i * 3] = Math.cos(az) * Math.cos(elev) * r;
+      starPos[i * 3 + 1] = Math.sin(elev) * r;
+      starPos[i * 3 + 2] = Math.sin(az) * Math.cos(elev) * r;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  }
+  const starMat = keep(
+    new THREE.PointsMaterial({
+      color: 0xe8eeff,
+      size: 2.1,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.9,
+      fog: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  const starField = new THREE.Points(starGeo, starMat);
+  starField.name = 'stars';
+  starField.visible = false;
+  starField.frustumCulled = false;
+  group.add(starField);
 
   const groundGeo = keep(new THREE.PlaneGeometry(2400, 2400, 1, 1));
   const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -1529,24 +1569,40 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   };
 
   let sunDir = new THREE.Vector3(...MOODS.evening.sunDir).normalize();
+  let sunBaseIntensity = MOODS.evening.sunIntensity;
+  let hemiBaseIntensity = MOODS.evening.hemiIntensity;
+  let fogBaseColor = new THREE.Color(MOODS.evening.fogColor);
+  let lightningFlash = 0;
+  const nightSky = new THREE.Color(0x050a18);
+  const rainSky = new THREE.Color(0x0c131d);
+  const flashSky = new THREE.Color(0x8fa6c8);
 
   const applyMood = (mood: MoodId, hdri: THREE.Texture, env: THREE.Texture): void => {
     const cfg = MOODS[mood];
-    scene.background = hdri;
+    if (cfg.sky === 'hdr') {
+      scene.background = hdri;
+    } else {
+      // Nacht/Regen: dunkelblauer Himmel statt HDRI; Sterne nur in klarer Nacht.
+      scene.background = (cfg.sky === 'rain' ? rainSky : nightSky).clone();
+    }
     scene.environment = env;
     scene.backgroundIntensity = cfg.bgIntensity;
     scene.environmentIntensity = cfg.envIntensity;
     const fog = scene.fog as THREE.Fog;
     fog.color.set(cfg.fogColor);
+    fogBaseColor = new THREE.Color(cfg.fogColor);
     fog.near = cfg.fogNear;
     fog.far = cfg.fogFar;
     sunDir = new THREE.Vector3(...cfg.sunDir).normalize();
     sun.color.set(cfg.sunColor);
     sun.intensity = cfg.sunIntensity;
+    sunBaseIntensity = cfg.sunIntensity;
     hemi.color.set(cfg.hemiSky);
     hemi.groundColor.set(cfg.hemiGround);
     hemi.intensity = cfg.hemiIntensity;
+    hemiBaseIntensity = cfg.hemiIntensity;
     nightUniform.value = cfg.nightAmount;
+    starField.visible = cfg.stars;
     lampHeadMat.emissiveIntensity = cfg.lampEmissive;
     poolMat.opacity = cfg.lampPool;
     if (poolsMesh) poolsMesh.visible = cfg.lampPool > 0.01;
@@ -1554,12 +1610,42 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     if (conesMesh) conesMesh.visible = cfg.lampCone > 0.01;
     if (shopLitMesh) shopLitMesh.visible = cfg.nightAmount > 0.5;
     signMat.emissiveIntensity = cfg.nightAmount > 0.5 ? 0.95 : 0;
+
+    // Nasse Fahrbahn: dunklerer, glatterer Asphalt mit stärkeren Spiegelungen und volleren Pfützen.
+    const wet = cfg.rain;
+    asphaltMat.color.set(wet ? 0x565c63 : 0x8d9297);
+    asphaltMat.roughness = wet ? 0.16 : 0.52;
+    asphaltMat.clearcoat = wet ? 1.0 : 0.82;
+    asphaltMat.clearcoatRoughness = wet ? 0.03 : 0.13;
+    asphaltMat.envMapIntensity = wet ? 2.8 : 1.4;
+    puddleMat.opacity = wet ? 0.86 : 0.58;
+    puddleMat.color.set(wet ? 0x0b1018 : 0x05070a);
+    puddleMat.envMapIntensity = wet ? 2.8 : 1.7;
+    concreteMat.roughness = wet ? 0.62 : 0.94;
+    concreteMat.color.set(wet ? 0x7d7b76 : 0xafaba2);
+    concreteMat.envMapIntensity = wet ? 0.7 : 0.25;
+  };
+
+  const setFlash = (amount: number): void => {
+    lightningFlash = Math.min(1, Math.max(0, amount));
+    // Himmel und Licht kurz aufhellen.
+    hemi.intensity = hemiBaseIntensity + lightningFlash * 2.6;
+    sun.intensity = sunBaseIntensity + lightningFlash * 2.4;
+    const fog = scene.fog as THREE.Fog;
+    fog.color.copy(fogBaseColor).lerp(flashSky, lightningFlash * 0.7);
+    if (scene.background instanceof THREE.Color) {
+      const base = (scene.background as THREE.Color).r > 0.04 || (scene.background as THREE.Color).b > 0.1 ? rainSky : nightSky;
+      scene.background.copy(base).lerp(flashSky, lightningFlash * 0.8);
+    }
+    starMat.opacity = 0.9 * (1 - lightningFlash * 0.6);
   };
 
   const update = (_dt: number, playerX: number, playerZ: number): void => {
     sun.position.set(playerX + sunDir.x * 130, Math.max(8, sunDir.y * 130), playerZ + sunDir.z * 130);
     sun.target.position.set(playerX, 0, playerZ);
     sun.target.updateMatrixWorld();
+    // Sterne mit dem Spieler mitführen, damit sie immer am Himmel stehen.
+    starField.position.set(playerX, 0, playerZ);
   };
 
   return {
@@ -1567,6 +1653,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     colliders,
     isBlocked,
     applyMood,
+    setFlash,
     update,
     dispose: () => {
       for (const item of disposables) item.dispose();

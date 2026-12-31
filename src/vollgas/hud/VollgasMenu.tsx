@@ -1,4 +1,4 @@
-import { ArrowLeft, Bike, Car, ClipboardList, Maximize, Minimize, Play, RotateCcw, Star, Sunset, Sun } from 'lucide-react';
+import { ArrowLeft, Bike, Car, ClipboardList, CloudRain, Maximize, Minimize, Moon, Play, RotateCcw, Star, Sunset, Sun } from 'lucide-react';
 import { VOLLGAS_TITLE, VOLLGAS_VERSION } from '../shared/constants.ts';
 import { formatMoney } from '../sim/missions.ts';
 import { VEHICLES, formatTopSpeed, getVehicle, type MoodId, type VehicleId } from '../sim/vehicles.ts';
@@ -9,6 +9,7 @@ interface VollgasMenuProps {
   mode: VollgasMenuMode;
   vehicleId: VehicleId;
   mood: MoodId;
+  dynamic: boolean;
   touch: boolean;
   tiltOn: boolean;
   tiltPossible: boolean;
@@ -16,6 +17,7 @@ interface VollgasMenuProps {
   fullscreenSupported: boolean;
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMood: (mood: MoodId) => void;
+  onToggleDynamic: () => void;
   onToggleTilt: () => void;
   onToggleFullscreen: () => void;
   onStart: () => void;
@@ -34,6 +36,7 @@ export function VollgasMenu({
   mode,
   vehicleId,
   mood,
+  dynamic,
   touch,
   tiltOn,
   tiltPossible,
@@ -41,6 +44,7 @@ export function VollgasMenu({
   fullscreenSupported,
   onSelectVehicle,
   onSelectMood,
+  onToggleDynamic,
   onToggleTilt,
   onToggleFullscreen,
   onStart,
@@ -148,15 +152,18 @@ export function VollgasMenu({
           </p>
         )}
 
-        {/* Stimmung */}
-        <p className="mt-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/45">Stimmung</p>
-        <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+        {/* Stimmung und Wetter: Tag, Abend, Nacht, Regen; dazu dynamische Tageszeit */}
+        <p className="mt-3 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/45">
+          <span>Stimmung &amp; Wetter</span>
+          {dynamic && <span data-testid="vollgas-menu-dynamic-state" className="font-mono text-amber-200/80">DYNAMISCH</span>}
+        </p>
+        <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           <button
             type="button"
             onClick={() => onSelectMood('day')}
             data-testid="vollgas-menu-mood-day"
             aria-pressed={mood === 'day'}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
               mood === 'day'
                 ? 'border-amber-300/70 bg-amber-400/15 text-amber-100'
                 : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
@@ -169,7 +176,7 @@ export function VollgasMenu({
             onClick={() => onSelectMood('evening')}
             data-testid="vollgas-menu-mood-evening"
             aria-pressed={mood === 'evening'}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
               mood === 'evening'
                 ? 'border-amber-300/70 bg-amber-400/15 text-amber-100'
                 : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
@@ -177,7 +184,45 @@ export function VollgasMenu({
           >
             <Sunset className="h-4 w-4" /> Abend
           </button>
+          <button
+            type="button"
+            onClick={() => onSelectMood('night')}
+            data-testid="vollgas-menu-mood-night"
+            aria-pressed={mood === 'night'}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
+              mood === 'night'
+                ? 'border-sky-300/70 bg-sky-400/15 text-sky-100'
+                : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+            }`}
+          >
+            <Moon className="h-4 w-4" /> Nacht
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectMood('rain')}
+            data-testid="vollgas-menu-mood-rain"
+            aria-pressed={mood === 'rain'}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
+              mood === 'rain'
+                ? 'border-sky-300/70 bg-sky-400/15 text-sky-100'
+                : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+            }`}
+          >
+            <CloudRain className="h-4 w-4" /> Regen
+          </button>
         </div>
+        <button
+          type="button"
+          onClick={onToggleDynamic}
+          aria-pressed={dynamic}
+          data-testid="vollgas-menu-dynamic"
+          className={`mt-1.5 flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition-colors ${
+            dynamic ? 'border-amber-300/70 bg-amber-400/15 text-amber-100' : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+          }`}
+        >
+          <span>Dynamisch: Tageszeit läuft langsam durch (Tag bis Nacht ca. 6 min)</span>
+          <span className="ml-2 shrink-0 font-mono text-[11px]">{dynamic ? 'AN' : 'AUS'}</span>
+        </button>
 
         {touch && tiltPossible && (
           <button

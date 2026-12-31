@@ -18,6 +18,7 @@ import {
   type Garage,
 } from './sim/garage.ts';
 import { formatTopSpeed } from './sim/vehicles.ts';
+import { isWetMood, parseWeatherFields, weatherToStorage } from './sim/weather.ts';
 import {
   PROGRESS_STORAGE_KEY,
   applyMissionResult,
@@ -47,17 +48,24 @@ interface StoredVollgasState {
   vehicleId: VehicleId;
   mood: MoodId;
   muted: boolean;
+  dynamic: boolean;
 }
 
 function readStoredState(): StoredVollgasState {
   // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false };
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, dynamic: false };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean };
-    return { vehicleId: parseVehicleId(parsed.vehicleId), mood: parseMoodId(parsed.mood), muted: parsed.muted === true };
+    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; dynamic?: boolean };
+    const weather = parseWeatherFields(parsed, 'evening');
+    return {
+      vehicleId: parseVehicleId(parsed.vehicleId),
+      mood: parseMoodId(parsed.mood, weather.mood),
+      muted: parsed.muted === true,
+      dynamic: weather.dynamic,
+    };
   } catch {
     return fallback;
   }
@@ -106,6 +114,10 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     cameraMode: 'chase',
     cameraLabel: 'Verfolger',
     mood,
+    dynamic: false,
+    timeOfDay: 0,
+    rain: isWetMood(mood),
+    flash: 0,
     skidding: false,
     wheelie: false,
     paused: true,
@@ -198,6 +210,7 @@ export default function VollgasPage() {
 
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialGarageRef.current.active);
   const [mood, setMood] = useState<MoodId>(initial.mood);
+  const [dynamic, setDynamic] = useState(initial.dynamic);
   const [snapshot, setSnapshot] = useState<VollgasSnapshot>(() => makeFallbackSnapshot(initialGarageRef.current!.active, initial.mood));
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(0);
@@ -248,11 +261,12 @@ export default function VollgasPage() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, mood, muted }));
+      // Stimmung, Wetter (Regen) und Dynamisch-Schalter bleiben nach Neuladen erhalten.
+      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, ...weatherToStorage({ mood, dynamic }) }));
     } catch {
       // Speichern ist optional.
     }
-  }, [vehicleId, mood, muted]);
+  }, [vehicleId, mood, muted, dynamic]);
 
   // Geld und Bestzeiten in localStorage sichern.
   useEffect(() => {
@@ -544,8 +558,18 @@ export default function VollgasPage() {
   );
 
   const handleSelectMood = useCallback((next: MoodId) => {
+    // Eine feste Stimmung schaltet die dynamische Tageszeit aus.
+    setDynamic(false);
     setMood(next);
     engineRef.current?.setMood(next);
+  }, []);
+
+  const handleToggleDynamic = useCallback(() => {
+    setDynamic((prev) => {
+      const next = !prev;
+      engineRef.current?.setDynamic(next);
+      return next;
+    });
   }, []);
 
   const handleCycleCamera = useCallback(() => {
@@ -646,6 +670,7 @@ export default function VollgasPage() {
         input,
         vehicleId: initialGarageRef.current!.active,
         mood: initial.mood,
+        dynamic: initial.dynamic,
         onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
         onError: (message) => {
@@ -729,6 +754,8 @@ export default function VollgasPage() {
             onToggleTilt={() => void handleToggleTilt()}
             onSelectVehicle={handleSelectVehicle}
             onSelectMood={handleSelectMood}
+            dynamic={dynamic}
+            onToggleDynamic={handleToggleDynamic}
             money={save.money}
             stars={totalStars(save)}
             onOpenMissions={handleOpenMissions}
@@ -747,6 +774,7 @@ export default function VollgasPage() {
           mode={menuMode}
           vehicleId={vehicleId}
           mood={mood}
+          dynamic={dynamic}
           touch={touch}
           tiltOn={tiltOn}
           tiltPossible={tiltPossible}
@@ -754,6 +782,7 @@ export default function VollgasPage() {
           fullscreenSupported={fullscreenSupported}
           onSelectVehicle={handleSelectVehicle}
           onSelectMood={handleSelectMood}
+          onToggleDynamic={handleToggleDynamic}
           onToggleTilt={() => void handleToggleTilt()}
           onToggleFullscreen={toggleFullscreen}
           onStart={handleStart}

@@ -1,9 +1,10 @@
-import { Bike, Camera, Car, ClipboardList, Menu, Star, Store, Volume2, VolumeX, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Menu, Moon, Star, Store, Volume2, VolumeX, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
+import { moodLabel as weatherMoodLabel } from '../sim/weather.ts';
 
 interface VollgasHudProps {
   snapshot: VollgasSnapshot;
@@ -19,6 +20,8 @@ interface VollgasHudProps {
   onToggleTilt: () => void;
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMood: (mood: MoodId) => void;
+  dynamic: boolean;
+  onToggleDynamic: () => void;
   money: number;
   stars: number;
   onOpenMissions: () => void;
@@ -182,6 +185,8 @@ export function VollgasHud({
   onToggleTilt,
   onSelectVehicle,
   onSelectMood,
+  dynamic,
+  onToggleDynamic,
   money,
   stars,
   onOpenMissions,
@@ -191,7 +196,7 @@ export function VollgasHud({
   onToggleDealerTarget,
   onEndTestDrive,
 }: VollgasHudProps) {
-  const moodLabel = snapshot.mood === 'evening' ? 'Abend' : 'Tag';
+  const moodLabel = `${weatherMoodLabel(snapshot.mood)}${snapshot.dynamic ? ' · Dynamisch' : ''}`;
   const showStats = statsVisible();
   const rpm = Math.round(snapshot.rpmNorm * 100);
   const combo = snapshot.freeRideCombo;
@@ -206,6 +211,32 @@ export function VollgasHud({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none">
+      {/* Regen: leichter Schleier und ein paar Tropfen auf der Linse */}
+      {snapshot.rain && (
+        <div
+          data-testid="vollgas-rain-overlay"
+          aria-hidden="true"
+          className="absolute inset-0 overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 42%, rgba(18,32,48,0) 38%, rgba(10,18,28,0.42) 100%), repeating-linear-gradient(104deg, rgba(190,214,238,0.05) 0px, rgba(190,214,238,0.05) 1px, transparent 2px, transparent 11px)',
+          }}
+        >
+          <span className="absolute left-[14%] top-[22%] h-6 w-4 rounded-[50%] bg-sky-100/20 blur-[1px]" />
+          <span className="absolute left-[72%] top-[16%] h-8 w-5 rounded-[50%] bg-sky-100/15 blur-[1px]" />
+          <span className="absolute left-[84%] top-[58%] h-5 w-3 rounded-[50%] bg-sky-100/20 blur-[1px]" />
+          <span className="absolute left-[28%] top-[68%] h-7 w-4 rounded-[50%] bg-sky-100/10 blur-[2px]" />
+        </div>
+      )}
+      {/* Blitz: kurzes Aufhellen der ganzen Szene */}
+      {snapshot.flash > 0.01 && (
+        <div
+          data-testid="vollgas-lightning"
+          aria-hidden="true"
+          className="absolute inset-0 bg-white"
+          style={{ opacity: Math.min(0.55, snapshot.flash * 0.55) }}
+        />
+      )}
       {/* Kopfzeile */}
       <div
         className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3"
@@ -568,7 +599,41 @@ export function VollgasHud({
               >
                 Tag
               </button>
+              <button
+                type="button"
+                onClick={() => onSelectMood('night')}
+                aria-pressed={snapshot.mood === 'night'}
+                data-testid="vollgas-garage-mood-night"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
+                  snapshot.mood === 'night' ? 'border-sky-300/60 bg-sky-400/15 text-sky-100' : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+                }`}
+              >
+                <Moon className="h-3.5 w-3.5" /> Nacht
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectMood('rain')}
+                aria-pressed={snapshot.mood === 'rain'}
+                data-testid="vollgas-garage-mood-rain"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-extrabold transition-colors ${
+                  snapshot.mood === 'rain' ? 'border-sky-300/60 bg-sky-400/15 text-sky-100' : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+                }`}
+              >
+                <CloudRain className="h-3.5 w-3.5" /> Regen
+              </button>
             </div>
+            <button
+              type="button"
+              onClick={onToggleDynamic}
+              aria-pressed={dynamic}
+              data-testid="vollgas-garage-dynamic"
+              className={`mt-1.5 flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-[11px] font-extrabold transition-colors ${
+                dynamic ? 'border-amber-300/60 bg-amber-400/15 text-amber-100' : 'border-white/10 bg-white/[0.03] text-white/75 hover:bg-white/[0.07]'
+              }`}
+            >
+              <span>Dynamisch (Tag bis Nacht ca. 6 min)</span>
+              <span className="font-mono text-[10px]">{dynamic ? 'AN' : 'AUS'}</span>
+            </button>
           </div>
 
           {tiltPossible && (

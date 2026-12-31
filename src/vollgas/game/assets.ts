@@ -27,8 +27,14 @@ export interface MoodConfig {
   exposure: number;
   envIntensity: number;
   bgIntensity: number;
-  /** 1 = Abend (Fenster leuchten im Shader), 0 = Tag. */
+  /** 1 = Fenster leuchten im Shader (Abend/Nacht/Regen), 0 = Tag. */
   nightAmount: number;
+  /** Himmel: echtes HDRI oder dunkler Nachthimmel/Regenhimmel mit Sternen. */
+  sky: 'hdr' | 'night' | 'rain';
+  /** Sterne sichtbar? */
+  stars: boolean;
+  /** Regen (nasse Fahrbahn, Tropfen, Blitze)? */
+  rain: boolean;
   lampEmissive: number;
   lampPool: number;
   /** Deckkraft der Fake-Lichtkegel an den Laternen. */
@@ -55,6 +61,9 @@ export const MOODS: Record<MoodId, MoodConfig> = {
     envIntensity: 0.48,
     bgIntensity: 0.6,
     nightAmount: 0,
+    sky: 'hdr',
+    stars: false,
+    rain: false,
     lampEmissive: 0,
     lampPool: 0,
     lampCone: 0,
@@ -78,6 +87,9 @@ export const MOODS: Record<MoodId, MoodConfig> = {
     envIntensity: 0.42,
     bgIntensity: 0.55,
     nightAmount: 1,
+    sky: 'hdr',
+    stars: false,
+    rain: false,
     lampEmissive: 5.5,
     lampPool: 0.5,
     lampCone: 0.075,
@@ -85,6 +97,60 @@ export const MOODS: Record<MoodId, MoodConfig> = {
     bloomStrength: 0.14,
     bloomRadius: 0.42,
     bloomThreshold: 0.9,
+  },
+  night: {
+    label: 'Nacht',
+    // Schwaches Mondlicht von schräg oben, kühles Blau.
+    sunDir: [0.3, 0.78, -0.42],
+    sunColor: 0x9fb6e8,
+    sunIntensity: 0.34,
+    hemiSky: 0x25335c,
+    hemiGround: 0x0d1018,
+    hemiIntensity: 0.26,
+    fogColor: 0x0a1020,
+    fogNear: 110,
+    fogFar: 620,
+    exposure: 0.74,
+    envIntensity: 0.16,
+    bgIntensity: 0,
+    nightAmount: 1,
+    sky: 'night',
+    stars: true,
+    rain: false,
+    lampEmissive: 7.5,
+    lampPool: 0.66,
+    lampCone: 0.12,
+    headlights: true,
+    bloomStrength: 0.3,
+    bloomRadius: 0.5,
+    bloomThreshold: 0.62,
+  },
+  rain: {
+    label: 'Regen',
+    // Nacht mit Regen: dunkler, graublauer Himmel, enger Nebel, nasse Straße.
+    sunDir: [0.3, 0.78, -0.42],
+    sunColor: 0x8fa3cf,
+    sunIntensity: 0.2,
+    hemiSky: 0x2c3a55,
+    hemiGround: 0x0c1016,
+    hemiIntensity: 0.34,
+    fogColor: 0x101722,
+    fogNear: 55,
+    fogFar: 330,
+    exposure: 0.66,
+    envIntensity: 0.26,
+    bgIntensity: 0,
+    nightAmount: 1,
+    sky: 'rain',
+    stars: false,
+    rain: true,
+    lampEmissive: 7.5,
+    lampPool: 0.78,
+    lampCone: 0.14,
+    headlights: true,
+    bloomStrength: 0.24,
+    bloomRadius: 0.55,
+    bloomThreshold: 0.68,
   },
 };
 
@@ -201,8 +267,9 @@ export async function loadVollgasAssets(
 
   return {
     anisotropy: maxAniso,
-    hdr: { day: dayHdr, evening: eveningHdr },
-    env: { day: envDay, evening: envEvening },
+    // Nacht und Regen nutzen die vorhandenen Abend-Karten nur für Reflexionen; der Himmel wird dunkel übermalt.
+    hdr: { day: dayHdr, evening: eveningHdr, night: eveningHdr, rain: eveningHdr },
+    env: { day: envDay, evening: envEvening, night: envEvening, rain: envEvening },
     pbr,
     dispose: () => {
       for (const tex of textures) tex.dispose();

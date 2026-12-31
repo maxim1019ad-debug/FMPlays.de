@@ -24,6 +24,8 @@ import { Builder, yawQuat, type V3 } from './worldKit.ts';
 
 export interface TrafficVisuals {
   update(time: number, playerX: number, playerZ: number): void;
+  /** Nachts/Regen: Autos fahren mit hellem Front- und rotem Rücklicht. */
+  setNight(on: boolean): void;
   dispose(): void;
 }
 
@@ -168,6 +170,30 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
     carMeshes.push({ mesh, bots: botIndices });
   }
 
+  // ---------- Auto-Lichter bei Nacht/Regen: je Bot zwei helle Front- und zwei rote Rücklichter ----------
+  const botLightGeo = new THREE.PlaneGeometry(0.26, 0.13);
+  disposables.push(botLightGeo);
+  const botLightMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false });
+  disposables.push(botLightMat);
+  const botLightMesh = new THREE.InstancedMesh(botLightGeo, botLightMat, Math.max(1, traffic.bots.length * 4));
+  botLightMesh.name = 'bot-lights';
+  botLightMesh.frustumCulled = false;
+  botLightMesh.count = traffic.bots.length * 4;
+  botLightMesh.visible = false;
+  {
+    const c = new THREE.Color();
+    for (let b = 0; b < traffic.bots.length; b += 1) {
+      for (let k = 0; k < 4; k += 1) {
+        if (k < 2) c.setRGB(1.0, 0.93, 0.76);
+        else c.setRGB(1.0, 0.1, 0.06);
+        botLightMesh.setColorAt(b * 4 + k, c);
+      }
+    }
+    if (botLightMesh.instanceColor) botLightMesh.instanceColor.needsUpdate = true;
+  }
+  group.add(botLightMesh);
+  let nightLights = false;
+
   // ---------- Blinker (ein InstancedMesh) ----------
   const blinkerGeo = new THREE.BoxGeometry(0.15, 0.12, 0.07);
   disposables.push(blinkerGeo);
@@ -309,6 +335,33 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
       mesh.instanceMatrix.needsUpdate = true;
     }
 
+    // Auto-Lichter: an der Front warmweiß, hinten rot; nur nachts/bei Regen.
+    for (let b = 0; b < traffic.bots.length; b += 1) {
+      const bot = traffic.bots[b]!;
+      const far = Math.hypot(bot.x - playerX, bot.z - playerZ) > 260;
+      const sin = Math.sin(bot.yaw);
+      const cos = Math.cos(bot.yaw);
+      for (let k = 0; k < 4; k += 1) {
+        const idx = b * 4 + k;
+        if (!nightLights || far) {
+          tmpM.compose(tmpP.set(0, -10, 0), tmpQ.identity(), zeroS);
+        } else {
+          const front = k < 2;
+          const localX = (k % 2 === 0 ? -1 : 1) * 0.62;
+          const localZ = front ? BOT_HALF + 0.03 : -BOT_HALF - 0.03;
+          const wx = bot.x + localX * cos + localZ * sin;
+          const wz = bot.z - localX * sin + localZ * cos;
+          tmpM.compose(
+            tmpP.set(wx, 0.8, wz),
+            tmpQ.setFromAxisAngle(up, bot.yaw + (front ? 0 : Math.PI)),
+            oneS,
+          );
+        }
+        botLightMesh.setMatrixAt(idx, tmpM);
+      }
+    }
+    botLightMesh.instanceMatrix.needsUpdate = true;
+
     // Blinker: blinkt im Takt, solange der Bot abbiegen will.
     for (let b = 0; b < traffic.bots.length; b += 1) {
       const bot = traffic.bots[b]!;
@@ -361,11 +414,16 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
 
   return {
     update,
+    setNight: (on: boolean) => {
+      nightLights = on;
+      botLightMesh.visible = on;
+    },
     dispose: () => {
       group.removeFromParent();
       for (const d of disposables) d.dispose();
       lampMesh.dispose();
       blinkerMesh.dispose();
+      botLightMesh.dispose();
       for (const { mesh } of carMeshes) mesh.dispose();
     },
   };
