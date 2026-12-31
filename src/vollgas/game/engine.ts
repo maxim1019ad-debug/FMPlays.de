@@ -44,6 +44,7 @@ import {
   type MissionType,
 } from '../sim/missions.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
+import { RaceSession, projectOnRoute, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
 import {
   VEHICLES,
   formatSpeedKmh,
@@ -120,6 +121,10 @@ export interface VollgasSnapshot {
   dealer: DealerInfo;
   /** Laufende Probefahrt beim Händler. */
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
+  /** Laufendes Rennen (v1.4): Countdown, Runde, Platz, Abstand. */
+  race: RaceHud | null;
+  /** Auswertung nach dem Zieleinlauf (bis Neustart oder Verlassen). */
+  raceResult: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null;
 }
 
 export interface DealerInfo {
@@ -174,6 +179,8 @@ export interface VollgasEngine {
   setCameraMode(mode: CameraMode): void;
   cycleCamera(): CameraMode;
   resetVehicle(): void;
+  /** Startet das letzte Rennen neu (nach dem Ziel, ohne Neuladen). */
+  restartRace(): void;
   startAudio(): void;
   setMuted(muted: boolean): void;
   /** Startet einen Auftrag sofort am Startpunkt (Teleport). */
@@ -255,6 +262,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let pixelRatio = Math.min(rawDpr, pixelRatioCap);
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const blurParam = params.get('blur');
+  // Nur im Entwicklungsmodus: ?devfast=1 überspringt das Zeichnen (für schnelle Ablauf-Tests im Browser).
+  let devSkipRender = import.meta.env.DEV && params.get('devfast') === '1';
+  // Nur im Entwicklungsmodus: ?autopilot=1 fährt das Rennen automatisch (Ablauf- und Fototest).
+  const devAutopilot = import.meta.env.DEV && params.get('autopilot') === '1';
+  let devAutoStuck = 0;
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -273,6 +285,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setCameraMode: noop,
       cycleCamera: () => 'chase',
       resetVehicle: noop,
+      restartRace: noop,
       startAudio: noop,
       setMuted: noop,
       startMission: noop,
@@ -348,6 +361,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let missionArrow: THREE.Mesh | null = null;
   let rampMesh: THREE.Group | null = null;
   let opponentGroup: THREE.Group | null = null;
+  // Rennen v1.4: Sitzung, Definition, Ergebnis und Gegner-Autos.
+  let raceSession: RaceSession | null = null;
+  let raceDef: MissionDef | null = null;
+  let raceDaily = false;
+  let raceOutcome: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null = null;
+  const raceOpponents: Array<{ visual: VehicleVisual; model: VehicleId }> = [];
+  const racePaints = [0xd9482f, 0x2f7fd9, 0xe8c33a];
+  const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'sturm'];
   let dealerVisual: DealerVisual | null = null;
   let dealerTarget = false;
   let testDrive: TestDrive | null = null;
@@ -446,6 +467,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       playerYaw: state.yaw,
       dealer: dealerInfo(),
       testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
+      race: raceSession ? raceSession.hud() : null,
+      raceResult: raceOutcome,
       dynamic,
       timeOfDay: Math.round(phase * 1000) / 1000,
       rain,
@@ -566,6 +589,65 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     };
   };
 
+  const updateRaceVisuals = () => {
+    for (let i = 0; i < raceOpponents.length; i += 1) {
+      const entry = raceOpponents[i]!;
+      const racer = raceSession && !paused ? raceSession.racers[i] : raceSession ? raceSession.racers[i] : null;
+      if (!racer) {
+        entry.visual.root.visible = false;
+        entry.visual.setBrake(false);
+        continue;
+      }
+      entry.visual.root.visible = true;
+      entry.visual.root.position.set(racer.x, 0, racer.z);
+      entry.visual.root.rotation.set(0, racer.yaw, 0);
+      entry.visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
+      for (const wheel of entry.visual.wheels) wheel.rotation.x += racer.speed * 0.008;
+      for (const pivot of entry.visual.frontPivots) pivot.rotation.y = -racer.steer;
+      entry.visual.setBrake(racer.brake > 0.35);
+      // Kein echtes Spotlicht für Gegner (spart Shader-Licht); nur das Modell.
+      entry.visual.setHeadlights(false);
+    }
+  };
+
+  const clearRace = () => {
+    raceSession = null;
+    raceDef = null;
+    raceOutcome = null;
+    trafficVisual?.setHidden(false);
+    updateRaceVisuals();
+  };
+
+  const restartRaceInternal = () => {
+    const def = raceDef;
+    if (!def || !def.raceTrack) return;
+    raceOutcome = null;
+    raceSession = new RaceSession();
+    raceSession.start({ routeId: def.raceTrack, laps: def.laps ?? 2, level: def.raceLevel ?? def.level });
+    teleportTo(missionStartPose(def));
+    trauma = 0;
+    accelSmooth = 0;
+    updateRaceVisuals();
+    pushSnapshot();
+  };
+
+  const startRaceInternal = (def: MissionDef, daily: boolean) => {
+    if (!def.raceTrack) return;
+    raceDef = def;
+    raceDaily = daily;
+    raceOutcome = null;
+    raceSession = new RaceSession();
+    raceSession.start({ routeId: def.raceTrack, laps: def.laps ?? 2, level: def.raceLevel ?? 'leicht' });
+    teleportTo(missionStartPose(def));
+    previewMissionId = null;
+    previewDaily = false;
+    freeCombo = 0;
+    nearMissCooldown = 0;
+    trafficVisual?.setHidden(true);
+    updateRaceVisuals();
+    updateMissionMarkers();
+  };
+
   const updateMissionMarkers = () => {
     if (!missionRoot || !missionArrow) return;
     for (const ring of missionRings) ring.visible = false;
@@ -667,6 +749,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   };
 
   const beginMission = (def: MissionDef, daily: boolean) => {
+    if (def.type === 'rennen') {
+      if (missionRun.status === 'running') return;
+      startRaceInternal(def, daily);
+      return;
+    }
+    clearRace();
     teleportTo(missionStartPose(def));
     missionRun.start(def, daily);
     previewMissionId = null;
@@ -918,6 +1006,41 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     scene.add(missionRoot);
   };
 
+  /** Test-Autopilot (nur DEV): fährt die Rennstrecke über echte Eingaben und Physik. */
+  const autoRaceInput = (session: RaceSession, speed: number, dt: number): VehicleInput => {
+    const route = session.route;
+    if (!route) return makeInput();
+    const input = makeInput();
+    const proj = projectOnRoute(route, state.x, state.z);
+    const look = Math.min(13, 7 + Math.abs(speed) * 0.35);
+    const targetPose = routePoseAt(route, proj.s + look, Math.max(-1.0, Math.min(1.0, -proj.lateral * 0.4)));
+    const desired = Math.atan2(targetPose.x - state.x, targetPose.z - state.z);
+    const err = wrapBearing(desired - state.yaw);
+    // Spieler-Physik: positiver Lenkwert dreht yaw nach unten (rechts).
+    input.steer = Math.max(-1, Math.min(1, -err * 1.8));
+    let cap = 22;
+    for (let d = 4; d <= 40; d += 4) {
+      const p1 = routePoseAt(route, proj.s + d, 0);
+      const p2 = routePoseAt(route, proj.s + d + 4, 0);
+      const turn = Math.abs(wrapBearing(p2.yaw - p1.yaw));
+      const cs = turn > 0.02 ? Math.sqrt((12 * 4) / turn) * 0.58 : 42;
+      const allowed = Math.sqrt(cs * cs + 2 * 16 * Math.max(0, d - 4));
+      if (allowed < cap) cap = Math.min(cap, allowed);
+    }
+    if (Math.abs(err) > 0.45) cap = Math.min(cap, 4.2);
+    input.throttle = speed < cap - 0.15 ? 1 : 0;
+    input.brake = speed > cap + 0.5 ? 1 : 0;
+    if (speed < 0.25 && input.throttle > 0 && state.collision) devAutoStuck += dt;
+    else devAutoStuck = Math.max(0, devAutoStuck - dt * 2);
+    if (devAutoStuck > 1.2) {
+      input.throttle = 0;
+      input.brake = 1;
+      input.steer = -input.steer;
+      if (devAutoStuck > 2.6) devAutoStuck = 0;
+    }
+    return input;
+  };
+
   const frame = (now: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
@@ -931,6 +1054,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     shakeTime += dt;
 
     lastDrive = paused ? makeInput() : input.read(dt);
+    if (raceSession && raceSession.phase !== 'running') {
+      // Vor dem Start und nach dem Ziel: kein Gas, Handbremse hält das Auto auf dem Startplatz.
+      const hold = makeInput();
+      hold.handbrake = true;
+      lastDrive = hold;
+    } else if (devAutopilot && raceSession) {
+      lastDrive = paused ? makeInput() : autoRaceInput(raceSession, state.speed, dt);
+    }
     const speedBefore = state.speed;
     if (!paused) {
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
@@ -938,6 +1069,17 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         wet: isWetMood(mood),
         isBlocked: (bx, bz) => world!.isBlocked(bx, bz),
       }));
+      if (devAutopilot && raceSession?.route) {
+        // Nur Test-Autopilot: weiche Leitplanke, damit der Wagen in engen Gassen nicht in der Wand hängt.
+        const r = raceSession.route;
+        const pj = projectOnRoute(r, state.x, state.z);
+        const limit = r.maxLat + 0.8;
+        if (Math.abs(pj.lateral) > limit) {
+          const excess = pj.lateral - Math.sign(pj.lateral) * limit;
+          state.x += excess * pj.tz;
+          state.z -= excess * pj.tx;
+        }
+      }
     }
     lastSurface = surfaceAt(state.x, state.z);
     const speedNow = Math.abs(state.speed);
@@ -994,7 +1136,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     // Verkehr und Fußgänger laufen nur, solange das Spiel läuft (nicht im Pausenmenü).
     if (!paused) {
       simTime += dt;
-      traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
+      if (!raceSession) traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
       peds?.update(dt, simTime);
       // Dynamische Tageszeit: langsam durchlaufen (Tag -> Abend -> Nacht -> Tag).
       if (dynamic) {
@@ -1059,6 +1201,38 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
     }
 
+    // Rennen v1.4: Countdown, Gegner, Platzierung und Zielauswertung.
+    if (!paused && raceSession && raceDef) {
+      const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed });
+      if (ev === 'start') audio.blip();
+      if (raceSession.resolveCollisions(state)) {
+        const visualNow = visuals.get(vehicleId);
+        if (visualNow) visualNow.root.position.set(state.x, 0, state.z);
+      }
+      const rr: RaceResult | null = raceSession.takeResult();
+      if (rr) {
+        raceOutcome = {
+          place: rr.place,
+          timeUsed: rr.timeUsed,
+          stars: rr.stars,
+          prize: racePrize(raceDef.reward, rr.place, raceDaily),
+          total: rr.total,
+        };
+        audio.chime(true);
+        const res: FinishPayload = {
+          missionId: raceDef.id,
+          success: true,
+          stars: rr.stars,
+          timeUsed: rr.timeUsed,
+          place: rr.place,
+          prize: raceOutcome.prize,
+          daily: raceDaily,
+        };
+        options.onMissionFinished?.(res);
+      }
+      updateRaceVisuals();
+    }
+
     // Aufträge und freie Fahrt.
     if (!paused) {
       if (missionRun.status === 'running' && missionRun.def) {
@@ -1081,7 +1255,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           if (Math.hypot(state.x - sp.x, state.z - sp.z) < 7.5) beginMission(def, previewDaily);
         }
       }
-      if (missionRun.status !== 'running') {
+      if (missionRun.status !== 'running' && !raceSession) {
         nearMissCooldown = Math.max(0, nearMissCooldown - dt);
         let nearMiss = false;
         if (traffic && speedNow > 9 && nearMissCooldown <= 0) {
@@ -1131,13 +1305,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
     }
 
-    renderer.info.reset();
-    const tRender = performance.now();
-    composer.render();
-    const renderCost = performance.now() - tRender;
-    if (renderCost < 200) renderMsEma += (renderCost - renderMsEma) * 0.1;
-    lastDrawCalls = renderer.info.render.calls;
-    lastTriangles = renderer.info.render.triangles;
+    if (!devSkipRender) {
+      renderer.info.reset();
+      const tRender = performance.now();
+      composer.render();
+      const renderCost = performance.now() - tRender;
+      if (renderCost < 200) renderMsEma += (renderCost - renderMsEma) * 0.1;
+      lastDrawCalls = renderer.info.render.calls;
+      lastTriangles = renderer.info.render.triangles;
+    }
   };
 
   const init = async () => {
@@ -1151,16 +1327,40 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
       const loader = new GLTFLoader();
       let loaded = 0;
+      const gltfScenes = new Map<VehicleId, THREE.Group>();
       for (const vehicle of VEHICLES) {
         const gltf = await loader.loadAsync(vehicleModelUrl(vehicle));
         if (disposed) return;
         gltfRoots.push(gltf.scene);
+        gltfScenes.set(vehicle.id, gltf.scene);
         const visual = buildVehicleVisual(vehicle, gltf.scene);
         visuals.set(vehicle.id, visual);
         loaded += 1;
         options.onProgress?.(0.62 + (0.28 * loaded) / VEHICLES.length);
       }
       if (disposed) return;
+      // Drei Gegner-Autos aus vorhandenen Modellen mit eigener Lackfarbe.
+      for (let i = 0; i < raceModels.length; i += 1) {
+        const modelId = raceModels[i]!;
+        const baseScene = gltfScenes.get(modelId);
+        if (!baseScene) continue;
+        const baseSpec = getVehicle(modelId);
+        const clone = baseScene.clone(true);
+        const visual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, clone);
+        // Gegner sparsam: keine eigenen Spotlichter und keine Schattenwerfer (Leistung am Handy).
+        for (const light of visual.headlights) light.removeFromParent();
+        visual.setHeadlights(false);
+        visual.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+          }
+        });
+        visual.root.visible = false;
+        scene.add(visual.root);
+        raceOpponents.push({ visual, model: modelId });
+      }
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
       world.setFlash(0);
@@ -1209,6 +1409,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       }
       if (import.meta.env.DEV) {
         const w = window as unknown as Record<string, unknown>;
+        w.__vollgasSetRender = (on: boolean) => {
+          devSkipRender = !on;
+        };
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
           player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
@@ -1248,6 +1451,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             hafenPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-hafen-quay').length : 0,
             altstadtPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-altstadt-markt').length : 0,
           },
+          race: raceSession ? { hud: raceSession.hud(), racers: raceSession.racers.map((r) => ({ x: Math.round(r.x * 10) / 10, z: Math.round(r.z * 10) / 10, yaw: Math.round(r.yaw * 100) / 100, speed: Math.round(r.speed * 10) / 10, s: Math.round(r.s * 10) / 10, lap: r.lap, lateral: Math.round(r.lateral * 100) / 100, finished: r.finished, finishTime: r.finishTime })) } : null,
           mission: {
             running: missionRun.status === 'running' ? missionRun.def?.id ?? null : null,
             status: missionRun.status,
@@ -1352,8 +1556,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       return next;
     },
     resetVehicle: () => {
+      if (raceSession && raceSession.phase === 'finished') {
+        restartRaceInternal();
+        return;
+      }
       resetVehicleInternal();
       pushSnapshot();
+    },
+    restartRace: () => {
+      restartRaceInternal();
     },
     startAudio: () => audio.start(),
     setMuted: (muted: boolean) => audio.setMuted(muted),
@@ -1361,6 +1572,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const def = getMission(id);
       if (!def || missionRun.status === 'running') return;
       bankFreeRideInternal();
+      clearRace();
       beginMission(def, daily);
       pushSnapshot();
     },
@@ -1373,6 +1585,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
     },
     abortMission: () => {
+      if (raceSession) {
+        clearRace();
+        updateMissionMarkers();
+        pushSnapshot();
+        return;
+      }
       if (missionRun.status !== 'running') return;
       missionRun.abort();
       missionRun.takeResult();
@@ -1415,6 +1633,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trafficVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();
+      for (const entry of raceOpponents) entry.visual.root.removeFromParent();
+      raceOpponents.length = 0;
       for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
       if (missionRoot) disposeObject(missionRoot);
       for (const visual of visuals.values()) visual.dispose();

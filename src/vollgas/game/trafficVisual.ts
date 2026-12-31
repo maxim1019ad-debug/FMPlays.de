@@ -26,6 +26,8 @@ export interface TrafficVisuals {
   update(time: number, playerX: number, playerZ: number): void;
   /** Nachts/Regen: Autos fahren mit hellem Front- und rotem Rücklicht. */
   setNight(on: boolean): void;
+  /** Rennen: Stadtverkehr und Ampeln ausblenden (Straße gesperrt). */
+  setHidden(on: boolean): void;
   dispose(): void;
 }
 
@@ -417,6 +419,9 @@ export function createTrafficVisuals(scene: THREE.Scene, network: TrafficNetwork
     setNight: (on: boolean) => {
       nightLights = on;
       botLightMesh.visible = on;
+    },
+    setHidden: (on: boolean) => {
+      group.visible = !on;
     },
     dispose: () => {
       group.removeFromParent();

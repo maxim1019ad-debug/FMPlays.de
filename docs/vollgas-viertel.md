@@ -114,3 +114,13 @@ Kartenanzeige in `src/vollgas/hud/VollgasMinimap.tsx`.
 Alles Wiederholte ist verschmolzen oder instanced: Container und Poller als InstancedMesh,
 Laternen, Kräne, Boote, Geländer, Häuser, Cobble-Flächen und Kontaktschatten als je ein
 verschmolzener Builder-Mesh. Pixeldeckel, Schattenkarte und Schattenart bleiben wie in v0.9.
+
+## v1.4: Rennen gegen echte Gegner
+
+- Neuer Auftragstyp `rennen` in `src/vollgas/sim/missions.ts`, Rennlogik in `src/vollgas/sim/race.ts` (testbar in `race.test.ts`).
+- Drei Rennen: `rennen-altstadt` (2 Runden, leicht, 800 €), `rennen-hafen` (3 Runden, mittel, 1600 €), `rennen-stadt` (2 Runden, hart, 2500 €).
+- Drei KI-Gegner mit eigener Fahrphysik (Gas, Bremse, Lenkung, Kurvengeschwindigkeit, Ausweichen und Überholen) auf vorhandenen Automodellen mit eigenen Lackfarben. Kein Gummiband.
+- Startaufstellung in zwei Reihen, Countdown 3-2-1-Start, Gas erst nach dem Start.
+- Anzeige: Runde x/y, Platzierung, Abstand zum Gegner vor dir, Zeit. Im Ziel Auswertung mit Platz, Zeit und Preisgeld (1. Platz voll, 2. 60 %, 3. 35 %, 4. 15 % Trostgeld).
+- Bestzeit und bester Platz werden in `fmplays_vollgas_progress_v1` gespeichert. Neustart nach dem Ziel per Knopf oder Taste R, ohne Neuladen.
+- Reste aus v1.3: Leuchtfenster bevorzugen die sichtbare Straßenfront; Fenster-LOD mit Hysterese (Detail unter 50 m an, erst über 66 m aus); Auftragstitel im HUD bricht auf 360 px um statt abzuschneiden.

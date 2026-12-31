@@ -1,0 +1,673 @@
+/**
+ * Vollgas v1.4: Rennen gegen drei KI-Gegner.
+ * Reine Logik ohne Three.js: Strecken, Startaufstellung, Gegner-Fahrphysik
+ * (Gas, Bremse, Lenkung, Überholen), Runden, Platzierung und Preisgeld.
+ */
+import { ALTSTADT_TRAFFIC_LOOP, HAFEN_TRAFFIC_LOOP } from './districts.ts';
+import { TRACK_PATH, pointAtDistance } from './track.ts';
+
+export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt';
+export type RacePhase = 'countdown' | 'running' | 'finished';
+export type RaceLevel = 'leicht' | 'mittel' | 'hart';
+
+export interface RoutePoint {
+  x: number;
+  z: number;
+}
+
+export interface RaceRoute {
+  id: RaceRouteId;
+  name: string;
+  points: RoutePoint[];
+  /** Länge einer Runde in Metern. */
+  length: number;
+  /** Höchste Kurvengeschwindigkeit je Streckenpunkt (m/s, bei 12 m/s² Querhaftung). */
+  cornerSpeed: number[];
+  /** Maximaler seitlicher Versatz für die Fahrbahn (m). */
+  maxLat: number;
+}
+
+const wrapAngle = (a: number): number => {
+  let x = a;
+  while (x > Math.PI) x -= Math.PI * 2;
+  while (x < -Math.PI) x += Math.PI * 2;
+  return x;
+};
+
+function buildRoute(id: RaceRouteId, name: string, raw: ReadonlyArray<readonly [number, number]>, maxLat: number): RaceRoute {
+  // Geschlossene Schleife: doppelten Endpunkt weglassen.
+  const pts: RoutePoint[] = [];
+  for (const p of raw) {
+    const last = pts[pts.length - 1];
+    if (!last || Math.hypot(last.x - p[0], last.z - p[1]) > 0.05) pts.push({ x: p[0], z: p[1] });
+  }
+  const first = pts[0]!;
+  const last = pts[pts.length - 1]!;
+  if (pts.length > 1 && Math.hypot(last.x - first.x, last.z - first.z) < 0.05) pts.pop();
+  const n = pts.length;
+  const seg = pts.map((p, i) => {
+    const q = pts[(i + 1) % n]!;
+    return Math.hypot(q.x - p.x, q.z - p.z) || 0.001;
+  });
+  const length = seg.reduce((a, b) => a + b, 0);
+  const cum: number[] = [0];
+  for (let i = 0; i < n; i += 1) cum.push(cum[i]! + seg[i]!);
+
+  const headingAt = (s: number): number => {
+    const wrapped = ((s % length) + length) % length;
+    let i = 0;
+    while (i < n - 1 && cum[i + 1]! <= wrapped) i += 1;
+    const a = pts[i]!;
+    const b = pts[(i + 1) % n]!;
+    return Math.atan2(b.x - a.x, b.z - a.z);
+  };
+  const cornerSpeed: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const s = cum[i]!;
+    const span = 8;
+    const h1 = headingAt(s - span);
+    const h2 = headingAt(s + span);
+    const turn = Math.abs(wrapAngle(h2 - h1));
+    const curvature = Math.max(0.0005, turn / (span * 2));
+    const radius = 1 / curvature;
+    cornerSpeed.push(Math.min(42, Math.max(6.5, Math.sqrt(12 * radius))));
+  }
+  return { id, name, points: pts, length, cornerSpeed, maxLat };
+}
+
+function trackLoop(): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const len = TRACK_PATH.length;
+  const step = 10;
+  for (let s = 0; s < len - step * 0.5; s += step) {
+    const p = pointAtDistance(s);
+    out.push([p.x, p.z]);
+  }
+  return out;
+}
+
+function districtLoop(src: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  return src.map((p) => [p[0], p[1]] as [number, number]);
+}
+
+export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
+  altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_TRAFFIC_LOOP), 1.35),
+  hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_TRAFFIC_LOOP), 1.75),
+  stadt: buildRoute('stadt', 'Stadtstrecke', trackLoop(), 2.9),
+};
+
+export function getRaceRoute(id: RaceRouteId): RaceRoute {
+  return RACE_ROUTES[id];
+}
+
+/** Punkt auf der Strecke bei Bogenlänge s (auch negativ, wird umlaufen). */
+export function routePoseAt(route: RaceRoute, s: number, lateral = 0): { x: number; z: number; yaw: number } {
+  const len = route.length;
+  const wrapped = ((s % len) + len) % len;
+  const pts = route.points;
+  const n = pts.length;
+  let acc = 0;
+  let i = 0;
+  while (i < n - 1) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % n]!;
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (acc + d > wrapped) break;
+    acc += d;
+    i += 1;
+  }
+  const a = pts[i]!;
+  const b = pts[(i + 1) % n]!;
+  const d = Math.hypot(b.x - a.x, b.z - a.z) || 0.001;
+  const t = Math.min(1, Math.max(0, (wrapped - acc) / d));
+  const tx = (b.x - a.x) / d;
+  const tz = (b.z - a.z) / d;
+  const nx = -tz;
+  const nz = tx;
+  return { x: a.x + (b.x - a.x) * t + nx * lateral, z: a.z + (b.z - a.z) * t + nz * lateral, yaw: Math.atan2(tx, tz) };
+}
+
+export interface RouteProjection {
+  s: number;
+  lateral: number;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+}
+
+/** Nächster Punkt der geschlossenen Strecke (Bogenlänge und Querabstand). */
+export function projectOnRoute(route: RaceRoute, x: number, z: number): RouteProjection {
+  const pts = route.points;
+  const n = pts.length;
+  let best: RouteProjection | null = null;
+  let bestDist = Infinity;
+  let acc = 0;
+  for (let i = 0; i < n; i += 1) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % n]!;
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const d2 = abx * abx + abz * abz || 1;
+    let t = ((x - a.x) * abx + (z - a.z) * abz) / d2;
+    t = Math.min(1, Math.max(0, t));
+    const px = a.x + abx * t;
+    const pz = a.z + abz * t;
+    const dx = x - px;
+    const dz = z - pz;
+    const dist = dx * dx + dz * dz;
+    if (dist < bestDist) {
+      bestDist = dist;
+      const d = Math.sqrt(d2);
+      const tx = abx / d;
+      const tz = abz / d;
+      best = { s: acc + d * t, lateral: dx * -tz + dz * tx, x: px, z: pz, tx, tz };
+    }
+    acc += Math.sqrt(d2);
+  }
+  return best!;
+}
+
+// ---------- Startaufstellung ----------
+
+export interface GridSlot {
+  x: number;
+  z: number;
+  yaw: number;
+  lateral: number;
+  s: number;
+}
+
+/** Vier Startplätze: zwei Reihen nebeneinander, der Spieler startet in der zweiten Reihe rechts. */
+export function raceGrid(route: RaceRoute): GridSlot[] {
+  const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' ? 1.7 : 2.2;
+  const slots: Array<{ s: number; lateral: number }> = [
+    { s: -3.0, lateral: lat },
+    { s: -3.0, lateral: -lat },
+    { s: -8.4, lateral: lat },
+    { s: -8.4, lateral: -lat },
+  ];
+  return slots.map((slot) => ({ ...routePoseAt(route, slot.s, slot.lateral), ...slot }));
+}
+
+export const PLAYER_GRID_SLOT = 3;
+
+export function raceStartPose(routeId: RaceRouteId): { x: number; z: number; yaw: number } {
+  const pose = raceGrid(getRaceRoute(routeId))[PLAYER_GRID_SLOT]!;
+  return { x: pose.x, z: pose.z, yaw: pose.yaw };
+}
+
+// ---------- Preisgeld und Sterne ----------
+
+/** Anteil am Preisgeld je Platz (1. voll, 2. 60 %, 3. 35 %, 4. Trostgeld 15 %). */
+export const RACE_PRIZE_SHARE = [1, 0.6, 0.35, 0.15] as const;
+
+export function racePrize(reward: number, place: number, daily = false): number {
+  const share = RACE_PRIZE_SHARE[Math.min(RACE_PRIZE_SHARE.length - 1, Math.max(0, Math.floor(place) - 1))]!;
+  return Math.round(reward * share * (daily ? 2 : 1));
+}
+
+export function starsForRacePlace(place: number): number {
+  if (place <= 1) return 3;
+  if (place === 2) return 2;
+  if (place === 3) return 1;
+  return 0;
+}
+
+// ---------- Gegner und Spieler ----------
+
+interface AiStyle {
+  /** Höchstgeschwindigkeit (m/s). */
+  vmax: number;
+  /** Beschleunigung (m/s²). */
+  accel: number;
+  /** Bremsverzögerung (m/s²). */
+  brake: number;
+  /** Querhaftung in Kurven (m/s²), skaliert die Kurvengeschwindigkeit. */
+  grip: number;
+  /** Eigene Spur (m) relativ zur Streckenmitte. */
+  lane: number;
+  /** Lenk-Reaktion. */
+  steerGain: number;
+}
+
+const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
+  leicht: [
+    { vmax: 26.5, accel: 8.6, brake: 14, grip: 0.92, lane: 0.55, steerGain: 1.5 },
+    { vmax: 25.2, accel: 8.1, brake: 13, grip: 0.86, lane: -0.55, steerGain: 1.45 },
+    { vmax: 23.8, accel: 7.6, brake: 12, grip: 0.8, lane: 0.1, steerGain: 1.4 },
+  ],
+  mittel: [
+    { vmax: 31.5, accel: 9.6, brake: 17, grip: 0.98, lane: 0.6, steerGain: 1.6 },
+    { vmax: 30.1, accel: 9.2, brake: 16, grip: 0.93, lane: -0.6, steerGain: 1.55 },
+    { vmax: 28.6, accel: 8.7, brake: 15, grip: 0.88, lane: 0.1, steerGain: 1.5 },
+  ],
+  hart: [
+    { vmax: 39.5, accel: 11.2, brake: 21, grip: 1.0, lane: 0.7, steerGain: 1.7 },
+    { vmax: 38.0, accel: 10.7, brake: 20, grip: 0.95, lane: -0.7, steerGain: 1.65 },
+    { vmax: 36.4, accel: 10.1, brake: 19, grip: 0.9, lane: 0.1, steerGain: 1.6 },
+  ],
+};
+
+export interface AiRacer {
+  index: number;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  steer: number;
+  throttle: number;
+  brake: number;
+  lateral: number;
+  targetLateral: number;
+  s: number;
+  lap: number;
+  finished: boolean;
+  finishTime: number | null;
+  style: AiStyle;
+}
+
+export interface RaceStanding {
+  /** 0..2 = Gegner, 3 = Spieler. */
+  index: number;
+  isPlayer: boolean;
+  place: number;
+  progress: number;
+  lap: number;
+  s: number;
+  finished: boolean;
+  finishTime: number | null;
+}
+
+export interface RaceResult {
+  place: number;
+  timeUsed: number;
+  stars: number;
+  total: number;
+}
+
+export interface RaceHud {
+  routeId: RaceRouteId;
+  routeName: string;
+  phase: RacePhase;
+  countdown: number;
+  go: number;
+  elapsed: number;
+  lap: number;
+  laps: number;
+  place: number;
+  total: number;
+  /** Abstand in Metern zum Gegner direkt vor dem Spieler (null = Spieler führt). */
+  gapAhead: number | null;
+  finished: boolean;
+  result: RaceResult | null;
+}
+
+export interface RaceStartConfig {
+  routeId: RaceRouteId;
+  laps: number;
+  level: RaceLevel;
+}
+
+const AI_COUNT = 3;
+
+/**
+ * Ein laufendes Rennen: Countdown (3-2-1-Start), drei Gegner mit eigener
+ * Fahrphysik und der Spieler, dessen Position von außen gemeldet wird.
+ */
+export class RaceSession {
+  route: RaceRoute | null = null;
+  laps = 2;
+  level: RaceLevel = 'leicht';
+  phase: RacePhase = 'countdown';
+  countdown = 0;
+  go = 0;
+  elapsed = 0;
+  racers: AiRacer[] = [];
+  playerS = 0;
+  playerLap = 0;
+  playerLateral = 0;
+  playerProgress = 0;
+  playerFinished = false;
+  playerFinishTime: number | null = null;
+  result: RaceResult | null = null;
+  private lastRawS = 0;
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
+
+  start(config: RaceStartConfig): void {
+    const route = getRaceRoute(config.routeId);
+    this.route = route;
+    this.laps = Math.max(1, config.laps);
+    this.level = config.level;
+    this.phase = 'countdown';
+    this.countdown = 3;
+    this.go = 0;
+    this.elapsed = 0;
+    this.playerLap = 0;
+    this.playerFinished = false;
+    this.playerFinishTime = null;
+    this.result = null;
+    const grid = raceGrid(route);
+    const playerSlot = grid[PLAYER_GRID_SLOT]!;
+    this.playerS = playerSlot.s;
+    this.lastRawS = ((playerSlot.s % route.length) + route.length) % route.length;
+    this.playerLateral = playerSlot.lateral;
+    this.playerProgress = playerSlot.s;
+    this.lastPlayerX = playerSlot.x;
+    this.lastPlayerZ = playerSlot.z;
+    const styles = AI_STYLES[config.level];
+    this.racers = [];
+    for (let i = 0; i < AI_COUNT; i += 1) {
+      const slot = grid[i]!;
+      const style = { ...styles[i]!, lane: Math.max(-route.maxLat, Math.min(route.maxLat, styles[i]!.lane)) };
+      this.racers.push({
+        index: i,
+        x: slot.x,
+        z: slot.z,
+        yaw: slot.yaw,
+        speed: 0,
+        steer: 0,
+        throttle: 0,
+        brake: 0,
+        lateral: slot.lateral,
+        targetLateral: slot.lateral,
+        s: slot.s,
+        lap: 0,
+        finished: false,
+        finishTime: null,
+        style,
+      });
+    }
+  }
+
+  private wrapS(s: number): number {
+    const len = this.route!.length;
+    return ((s % len) + len) % len;
+  }
+
+  private aiProgress(r: AiRacer): number {
+    return r.lap * this.route!.length + r.s;
+  }
+
+  standings(): RaceStanding[] {
+    const route = this.route!;
+    const list: Array<Omit<RaceStanding, 'place'>> = this.racers.map((r) => ({
+      index: r.index,
+      isPlayer: false,
+      progress: this.aiProgress(r),
+      lap: r.lap,
+      s: r.s,
+      finished: r.finished,
+      finishTime: r.finishTime,
+    }));
+    list.push({
+      index: AI_COUNT,
+      isPlayer: true,
+      progress: this.playerLap * route.length + this.playerS,
+      lap: this.playerLap,
+      s: this.playerS,
+      finished: this.playerFinished,
+      finishTime: this.playerFinishTime,
+    });
+    list.sort((a, b) => {
+      if (a.finished && b.finished) return (a.finishTime ?? Infinity) - (b.finishTime ?? Infinity);
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    return list.map((entry, i) => ({ ...entry, place: i + 1 }));
+  }
+
+  playerPlace(): number {
+    return this.standings().find((s) => s.isPlayer)?.place ?? 4;
+  }
+
+  hud(): RaceHud | null {
+    if (!this.route) return null;
+    const table = this.standings();
+    const me = table.find((s) => s.isPlayer)!;
+    const ahead = table[me.place - 2];
+    const gapAhead = ahead ? Math.max(0, ahead.progress - me.progress) : null;
+    return {
+      routeId: this.route.id,
+      routeName: this.route.name,
+      phase: this.phase,
+      countdown: this.countdown,
+      go: this.go,
+      elapsed: this.elapsed,
+      lap: Math.min(this.laps, Math.max(1, me.lap + 1)),
+      laps: this.laps,
+      place: me.place,
+      total: AI_COUNT + 1,
+      gapAhead,
+      finished: this.playerFinished,
+      result: this.result,
+    };
+  }
+
+  /** Ergebnis abholen (einmal) für die Auswertung. */
+  takeResult(): RaceResult | null {
+    if (this.phase !== 'finished' || !this.result) return null;
+    const r = this.result;
+    this.result = null;
+    return r;
+  }
+
+  private finishPlayer(): void {
+    const route = this.route!;
+    this.playerFinished = true;
+    this.playerFinishTime = this.elapsed;
+    this.phase = 'finished';
+    const place = this.playerPlace();
+    this.result = {
+      place,
+      timeUsed: this.elapsed,
+      stars: starsForRacePlace(place),
+      total: AI_COUNT + 1,
+    };
+    // Restliche Gegner für die Endwertung hinter dem Spieler einsortieren.
+    for (const r of this.racers) {
+      if (!r.finished) r.finished = false;
+    }
+    void route;
+  }
+
+  /**
+   * Ein Bild weiterrechnen. Der Spieler meldet seine Physik-Position.
+   * Gibt 'start' zurück, wenn der Countdown gerade auf Start springt.
+   */
+  update(dt: number, player: { x: number; z: number; yaw: number; speed: number }): 'start' | null {
+    const route = this.route;
+    if (!route) return null;
+    if (this.phase === 'countdown') {
+      this.countdown -= dt;
+      if (this.countdown <= 0) {
+        this.countdown = 0;
+        this.phase = 'running';
+        this.go = 1.1;
+        this.elapsed = 0;
+        return 'start';
+      }
+      return null;
+    }
+    if (this.phase !== 'running') {
+      if (this.go > 0) this.go = Math.max(0, this.go - dt);
+      return null;
+    }
+    this.elapsed += dt;
+    if (this.go > 0) this.go = Math.max(0, this.go - dt);
+
+    // Spieler: Fortschritt und Runde aus der Position auf der Strecke.
+    const proj = projectOnRoute(route, player.x, player.z);
+    const raw = proj.s;
+    let delta = raw - this.lastRawS;
+    const half = route.length / 2;
+    if (delta < -half) delta += route.length;
+    if (delta > half) delta -= route.length;
+    this.lastRawS = raw;
+    this.playerS += delta;
+    this.playerLateral = proj.lateral;
+    this.lastPlayerX = player.x;
+    this.lastPlayerZ = player.z;
+    if (this.playerS >= route.length) {
+      this.playerS -= route.length;
+      this.playerLap += 1;
+      if (this.playerLap >= this.laps) {
+        this.playerProgress = this.laps * route.length;
+        this.finishPlayer();
+        return null;
+      }
+    }
+    this.playerProgress = this.playerLap * route.length + this.playerS;
+
+    // Gegner fahren mit eigener Physik.
+    for (const r of this.racers) this.stepAi(r, dt, route);
+    return null;
+  }
+
+  /** Kollision Spieler/Gegner: schiebt beide auseinander und bremst den Gegner leicht. */
+  resolveCollisions(player: { x: number; z: number }): boolean {
+    if (!this.route || this.phase === 'idle' as RacePhase) return false;
+    let touched = false;
+    for (const r of this.racers) {
+      const dx = player.x - r.x;
+      const dz = player.z - r.z;
+      const d = Math.hypot(dx, dz);
+      const minD = 3.15;
+      if (d > 0.001 && d < minD) {
+        const push = (minD - d) * 0.5;
+        const nx = dx / d;
+        const nz = dz / d;
+        player.x += nx * push;
+        player.z += nz * push;
+        r.x -= nx * push;
+        r.z -= nz * push;
+        r.speed *= 0.94;
+        touched = true;
+      }
+    }
+    return touched;
+  }
+
+  private stepAi(r: AiRacer, dt: number, route: RaceRoute): void {
+    const len = route.length;
+    const style = r.style;
+    // Nächster Punkt auf der Strecke (für Runde und Abstand).
+    const proj = projectOnRoute(route, r.x, r.z);
+    let delta = proj.s - this.wrapS(r.s);
+    const half = len / 2;
+    if (delta < -half) delta += len;
+    if (delta > half) delta -= len;
+    r.s += delta;
+    r.lateral = proj.lateral;
+    if (r.s >= len) {
+      r.s -= len;
+      r.lap += 1;
+      if (!r.finished && r.lap >= this.laps) {
+        r.finished = true;
+        r.finishTime = this.elapsed;
+      } else if (r.finished) {
+        r.lap = this.laps;
+      }
+    }
+    if (r.finished) {
+      // Ausgerollt am Rand, damit das Ziel nicht blockiert.
+      r.targetLateral = Math.max(-route.maxLat, Math.min(route.maxLat, style.lane >= 0 ? route.maxLat : -route.maxLat));
+      r.speed = Math.max(0, r.speed - style.brake * dt * 0.6);
+    }
+
+    const myProgress = this.aiProgress(r);
+    const myLat = r.lateral;
+    let speedCap = style.vmax;
+
+    // Andere Fahrer (Gegner + Spieler): überholen, seitlich ausweichen, nicht auffahren.
+    type Other = { progress: number; lateral: number; speed: number };
+    const others: Other[] = [];
+    for (const o of this.racers) {
+      if (o === r) continue;
+      others.push({ progress: this.aiProgress(o), lateral: o.lateral, speed: o.speed });
+    }
+    // Spieler: Fortschritt aus Position auf der Strecke (auch leicht neben der Strecke).
+    others.push({ progress: this.playerLap * len + this.playerS, lateral: this.playerLateral, speed: Math.max(0, 0) });
+    for (const o of others) {
+      const dsRaw = o.progress - myProgress;
+      // Nur Fahrer auf gleicher Runde / direkt vor oder neben mir beachten.
+      if (dsRaw < -6 || dsRaw > 22) continue;
+      const latDiff = o.lateral - r.targetLateral;
+      if (dsRaw > 0.8 && dsRaw < 16 && Math.abs(latDiff) < 2.3) {
+        // Vor mir: auf die freie Seite wechseln und erst seitlich vorbei, dann Gas.
+        const roomLeft = route.maxLat - o.lateral;
+        const roomRight = route.maxLat + o.lateral;
+        const side = roomLeft >= roomRight ? 1 : -1;
+        r.targetLateral = Math.max(-route.maxLat, Math.min(route.maxLat, o.lateral + side * 2.15));
+        if (dsRaw < 4.2 && Math.abs(latDiff) < 1.35) {
+          speedCap = Math.min(speedCap, Math.max(4, o.speed - 0.5));
+        }
+      } else if (Math.abs(dsRaw) <= 3.2 && Math.abs(latDiff) < 1.6) {
+        // Direkt neben mir: etwas zur Seite rücken.
+        const side = myLat >= o.lateral ? 1 : -1;
+        r.targetLateral = Math.max(-route.maxLat, Math.min(route.maxLat, o.lateral + side * 1.9));
+      }
+    }
+    if (!r.finished && r.targetLateral === r.lateral) {
+      // Zurück auf die eigene Spur, wenn niemand im Weg ist.
+      const blocked = others.some((o) => {
+        const d = o.progress - myProgress;
+        return d > -4 && d < 12 && Math.abs(o.lateral - style.lane) < 2.1;
+      });
+      if (!blocked) r.targetLateral = Math.max(-route.maxLat, Math.min(route.maxLat, style.lane));
+    }
+
+    // Zielpunkt für die Lenkung: etwas voraus auf der Strecke, auf der Wunschspur.
+    const speed = Math.max(0, r.speed);
+    const lookahead = Math.min(11, 4.2 + speed * 0.34);
+    const targetPose = routePoseAt(route, r.s + lookahead, r.targetLateral);
+    const desired = Math.atan2(targetPose.x - r.x, targetPose.z - r.z);
+    const err = wrapAngle(desired - r.yaw);
+    // Fahrzeuglänge ~4,3 m: Lenkwinkel aus dem Pure-Pursuit-Verfahren.
+    const wheelBase = 4.3;
+    const wantSteer = Math.atan2(2 * wheelBase * Math.sin(err), Math.max(2, lookahead));
+    const maxSteer = 0.62;
+    const steerTarget = Math.max(-maxSteer, Math.min(maxSteer, wantSteer * style.steerGain));
+    r.steer += (steerTarget - r.steer) * Math.min(1, dt * 8);
+
+    // Zieltempo: Kurvengeschwindigkeit voraus, mit Bremsweg eingerechnet.
+    let targetSpeed = r.finished ? Math.min(speedCap, 12) : speedCap;
+    const checkFrom = 6;
+    const checkTo = 46;
+    for (let d = checkFrom; d <= checkTo; d += 4) {
+      const probeS = this.wrapS(r.s + d);
+      // Kurvengeschwindigkeit am nächsten Streckenpunkt (Index über Bogenlänge).
+      let idx = Math.floor((probeS / len) * route.cornerSpeed.length);
+      idx = Math.min(route.cornerSpeed.length - 1, Math.max(0, idx));
+      const cs = route.cornerSpeed[idx]! * style.grip;
+      const allowed = Math.sqrt(cs * cs + 2 * style.brake * Math.max(0, d - checkFrom));
+      if (allowed < targetSpeed) targetSpeed = allowed;
+    }
+    targetSpeed = Math.max(3.5, targetSpeed);
+
+    let accel = 0;
+    if (speed < targetSpeed) {
+      accel = Math.min(style.accel, (targetSpeed - speed) / Math.max(0.05, dt) + 0.5);
+      r.throttle = 1;
+      r.brake = 0;
+    } else if (speed > targetSpeed + 0.3) {
+      accel = -Math.min(style.brake, (speed - targetSpeed) / Math.max(0.05, dt));
+      r.throttle = 0;
+      r.brake = Math.min(1, (speed - targetSpeed) / 6);
+    } else {
+      // Konstante Geschwindigkeit halten.
+      accel = (targetSpeed - speed) / Math.max(0.05, dt);
+      r.throttle = accel >= 0 ? 0.4 : 0;
+      r.brake = accel < 0 ? 0.3 : 0;
+    }
+    const nextSpeed = Math.max(0, Math.min(style.vmax, speed + accel * dt));
+    // Lenkung wirkt nur mit Geschwindigkeit (Stand: kein Drehen auf der Stelle).
+    const yawRate = (nextSpeed / wheelBase) * Math.tan(r.steer);
+    r.yaw = wrapAngle(r.yaw + Math.max(-2.8, Math.min(2.8, yawRate)) * dt);
+    r.speed = nextSpeed;
+    r.x += Math.sin(r.yaw) * nextSpeed * dt;
+    r.z += Math.cos(r.yaw) * nextSpeed * dt;
+  }
+}

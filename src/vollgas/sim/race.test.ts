@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import {
+  PLAYER_GRID_SLOT,
+  RACE_PRIZE_SHARE,
+  RaceSession,
+  projectOnRoute,
+  raceGrid,
+  racePrize,
+  raceStartPose,
+  RACE_ROUTES,
+  routePoseAt,
+  starsForRacePlace,
+} from './race.ts';
+import { applyMissionResult, emptyProgress, getMission, parseProgress, serializeProgress } from './missions.ts';
+
+function runSession(routeId: 'altstadt' | 'hafen' | 'stadt', level: 'leicht' | 'mittel' | 'hart', playerSpeed: number, maxSeconds = 240) {
+  const def = getMission(routeId === 'altstadt' ? 'rennen-altstadt' : routeId === 'hafen' ? 'rennen-hafen' : 'rennen-stadt')!;
+  const route = RACE_ROUTES[routeId];
+  const session = new RaceSession();
+  session.start({ routeId, laps: def.laps ?? 2, level });
+  const grid = raceGrid(route);
+  const player = { ...grid[PLAYER_GRID_SLOT]!, speed: 0 };
+  let playerS = grid[PLAYER_GRID_SLOT]!.s;
+  let started = false;
+  const dt = 1 / 60;
+  for (let step = 0; step < maxSeconds * 60; step += 1) {
+    const before = session.phase;
+    if (started && playerSpeed > 0) {
+      playerS += playerSpeed * dt;
+    }
+    const pose = routePoseAt(route, playerS, grid[PLAYER_GRID_SLOT]!.lateral);
+    player.x = pose.x;
+    player.z = pose.z;
+    player.yaw = pose.yaw;
+    const event = session.update(dt, player);
+    if (event === 'start') started = true;
+    if (before === 'countdown' && session.phase === 'countdown') {
+      // Während des Countdowns bleibt alles stehen.
+      expect(session.racers.every((r) => r.speed === 0)).toBe(true);
+    }
+  }
+  return session;
+}
+
+describe('Rennstrecken und Startaufstellung', () => {
+  it('hat drei Strecken mit Länge, Ecken und Startplätzen', () => {
+    for (const id of ['altstadt', 'hafen', 'stadt'] as const) {
+      const route = RACE_ROUTES[id];
+      expect(route.points.length).toBeGreaterThanOrEqual(12);
+      expect(route.length).toBeGreaterThan(200);
+      expect(route.cornerSpeed.length).toBe(route.points.length);
+      expect(route.cornerSpeed.every((v) => v >= 6.5 && v <= 42)).toBe(true);
+      const grid = raceGrid(route);
+      expect(grid).toHaveLength(4);
+      // Alle vier Startplätze sind verschieden und mindestens 2,4 m auseinander.
+      for (let i = 0; i < 4; i += 1) {
+        for (let j = i + 1; j < 4; j += 1) {
+          expect(Math.hypot(grid[i]!.x - grid[j]!.x, grid[i]!.z - grid[j]!.z)).toBeGreaterThan(2.4);
+        }
+      }
+      const start = raceStartPose(id);
+      expect(start.x).toBeCloseTo(grid[PLAYER_GRID_SLOT]!.x, 5);
+      expect(start.z).toBeCloseTo(grid[PLAYER_GRID_SLOT]!.z, 5);
+    }
+  });
+
+  it('drei Rennen: Altstadt 2, Hafen 3, Stadt 2 Runden', () => {
+    expect(getMission('rennen-altstadt')!.laps).toBe(2);
+    expect(getMission('rennen-hafen')!.laps).toBe(3);
+    expect(getMission('rennen-stadt')!.laps).toBe(2);
+    for (const id of ['rennen-altstadt', 'rennen-hafen', 'rennen-stadt']) {
+      expect(getMission(id)!.type).toBe('rennen');
+    }
+  });
+});
+
+describe('Preisgeld, Platzierung und Sterne', () => {
+  it('zahlt 1. Platz voll, 2./3. weniger, 4. Trostgeld', () => {
+    expect(RACE_PRIZE_SHARE).toEqual([1, 0.6, 0.35, 0.15]);
+    expect(racePrize(1000, 1)).toBe(1000);
+    expect(racePrize(1000, 2)).toBe(600);
+    expect(racePrize(1000, 3)).toBe(350);
+    expect(racePrize(1000, 4)).toBe(150);
+    expect(racePrize(1000, 1, true)).toBe(2000);
+    expect(racePrize(1000, 4, true)).toBe(300);
+    expect(racePrize(1000, 9)).toBe(150);
+  });
+
+  it('Sterne nach Platz: 1. = 3, 2. = 2, 3. = 1, 4. = 0', () => {
+    expect([1, 2, 3, 4].map(starsForRacePlace)).toEqual([3, 2, 1, 0]);
+  });
+
+  it('Auftragsergebnis: Geld nach Platz, Bestzeit und bester Platz werden gespeichert', () => {
+    const def = getMission('rennen-altstadt')!;
+    const win = applyMissionResult(emptyProgress(), def, { missionId: def.id, success: true, stars: 3, place: 1, timeUsed: 42.5 });
+    expect(win.reward).toBe(def.reward);
+    expect(win.stars).toBe(3);
+    expect(win.record).toBe(true);
+    expect(win.progress.best[def.id]!.place).toBe(1);
+    expect(win.progress.best[def.id]!.time).toBe(42.5);
+
+    // Später: schlechterer Platz, aber schnellere Zeit -> Geld nach Platz, Bestzeit verbessert, Platz bleibt 1.
+    const second = applyMissionResult(win.progress, def, { missionId: def.id, success: true, stars: 2, place: 2, timeUsed: 40.1 });
+    expect(second.reward).toBe(Math.round(def.reward * 0.6));
+    expect(second.progress.best[def.id]!.place).toBe(1);
+    expect(second.progress.best[def.id]!.time).toBe(40.1);
+    expect(second.record).toBe(true);
+    expect(second.progress.money).toBe(win.reward + second.reward);
+
+    // Letzter Platz: Trostgeld, Bestzeit bleibt, bester Platz bleibt.
+    const fourth = applyMissionResult(second.progress, def, { missionId: def.id, success: true, stars: 0, place: 4, timeUsed: 55 });
+    expect(fourth.reward).toBe(Math.round(def.reward * 0.15));
+    expect(fourth.stars).toBe(0);
+    expect(fourth.progress.best[def.id]!.place).toBe(1);
+    expect(fourth.progress.best[def.id]!.time).toBe(40.1);
+    expect(fourth.progress.money).toBe(second.progress.money + fourth.reward);
+
+    // Neuer bester Platz verbessert den Eintrag.
+    const p4 = { money: 0, best: { [def.id]: { stars: 0, runs: 1, place: 4, time: 60 } } };
+    const better = applyMissionResult(p4, def, { missionId: def.id, success: true, stars: 2, place: 2, timeUsed: 50 });
+    expect(better.progress.best[def.id]!.place).toBe(2);
+    expect(better.record).toBe(true);
+    expect(better.progress.best[def.id]!.time).toBe(50);
+  });
+
+  it('bester Platz bleibt in localStorage erhalten', () => {
+    const def = getMission('rennen-hafen')!;
+    const res = applyMissionResult(emptyProgress(), def, { missionId: def.id, success: true, stars: 2, place: 2, timeUsed: 61.2 });
+    const loaded = parseProgress(serializeProgress(res.progress));
+    expect(loaded.best[def.id]!.place).toBe(2);
+    expect(loaded.best[def.id]!.time).toBe(61.2);
+    expect(loaded.money).toBe(Math.round(def.reward * 0.6));
+  });
+});
+
+describe('Rennen mit Countdown, Gegnern und Zielwertung', () => {
+  it('Countdown 3-2-1-Start: vor dem Start steht alles, danach fahren die Gegner', () => {
+    const session = new RaceSession();
+    session.start({ routeId: 'altstadt', laps: 2, level: 'leicht' });
+    const grid = raceGrid(RACE_ROUTES.altstadt);
+    const player = { ...grid[PLAYER_GRID_SLOT]!, speed: 0 };
+    expect(session.phase).toBe('countdown');
+    expect(session.countdown).toBe(3);
+    let startEvents = 0;
+    for (let i = 0; i < 60; i += 1) {
+      if (session.update(1 / 60, player) === 'start') startEvents += 1;
+      expect(session.racers.every((r) => r.speed === 0)).toBe(true);
+    }
+    expect(session.phase).toBe('countdown');
+    expect(session.countdown).toBeGreaterThan(1.9);
+    for (let i = 0; i < 150; i += 1) {
+      if (session.update(1 / 60, player) === 'start') startEvents += 1;
+    }
+    expect(startEvents).toBe(1);
+    expect(session.phase).toBe('running');
+    for (let i = 0; i < 180; i += 1) session.update(1 / 60, player);
+    // Gegner sind losgefahren und lenken unterschiedlich.
+    for (const r of session.racers) {
+      expect(Math.hypot(r.x - grid[r.index]!.x, r.z - grid[r.index]!.z)).toBeGreaterThan(5);
+      expect(r.speed).toBeGreaterThan(3);
+      expect(Math.abs(r.lateral)).toBeLessThan(RACE_ROUTES.altstadt.maxLat + 2);
+    }
+  });
+
+  it('schneller Spieler gewinnt, langsamer Spieler wird Letzter mit Trostgeld', () => {
+    const fast = runSession('altstadt', 'leicht', 32);
+    expect(fast.phase).toBe('finished');
+    expect(fast.playerFinished).toBe(true);
+    const fastRes = fast.result!;
+    expect(fastRes.place).toBe(1);
+    expect(fastRes.stars).toBe(3);
+    const def = getMission('rennen-altstadt')!;
+    expect(applyMissionResult(emptyProgress(), def, { missionId: def.id, success: true, stars: fastRes.stars, place: fastRes.place, timeUsed: fastRes.timeUsed }).reward).toBe(def.reward);
+
+    const slow = runSession('hafen', 'mittel', 7, 260);
+    expect(slow.phase).toBe('finished');
+    const slowRes = slow.result!;
+    expect(slowRes.place).toBe(4);
+    expect(slowRes.stars).toBe(0);
+    const hafen = getMission('rennen-hafen')!;
+    const applied = applyMissionResult(emptyProgress(), hafen, { missionId: hafen.id, success: true, stars: slowRes.stars, place: slowRes.place, timeUsed: slowRes.timeUsed });
+    expect(applied.reward).toBe(Math.round(hafen.reward * 0.15));
+    // Alle drei Gegner sind vor dem Spieler ins Ziel gefahren.
+    expect(slow.racers.every((r) => r.finished)).toBe(true);
+  });
+
+  it('Gegner fahren Runden auf der Strecke, keine Schienen: harte Gegner sind schneller als leichte', () => {
+    const soft = runSession('altstadt', 'leicht', 0, 90);
+    const hard = runSession('altstadt', 'hart', 0, 90);
+    const bestSoft = Math.min(...soft.racers.map((r) => r.finishTime ?? Infinity));
+    const bestHard = Math.min(...hard.racers.map((r) => r.finishTime ?? Infinity));
+    expect(Number.isFinite(bestSoft)).toBe(true);
+    expect(Number.isFinite(bestHard)).toBe(true);
+    expect(bestHard).toBeLessThan(bestSoft);
+    for (const r of soft.racers) {
+      expect(r.finished).toBe(true);
+      expect(r.lap).toBe(2);
+      const proj = projectOnRoute(RACE_ROUTES.altstadt, r.x, r.z);
+      expect(Math.abs(proj.lateral)).toBeLessThan(RACE_ROUTES.altstadt.maxLat + 2.0);
+    }
+  });
+});

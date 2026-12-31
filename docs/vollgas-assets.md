@@ -221,3 +221,7 @@ Three.js-Geometrie/Shader, keine KI-Bilder und keine fremden Dateien. Details in
   ähnliche Seiten mit KI-Modellen wurden bewusst nicht genutzt).
 - Keine echten Automarken, Logos oder Texturen mit Schriftzügen.
 - Keine Hotlinks: alle Dateien liegen lokal unter `public/vollgas/`.
+
+## v1.4: Gegner-Autos
+
+Die drei Gegner nutzen vorhandene Fahrzeugmodelle (`coupe90`, `pfeil`, `sturm`) als Klone mit eigenen Lackfarben (Rot, Blau, Gelb). Keine neuen Modelle, keine Markennamen.

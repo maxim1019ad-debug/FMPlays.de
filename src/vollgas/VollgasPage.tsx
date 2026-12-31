@@ -151,6 +151,8 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     renderMs: 0,
     mission: null,
     missionTarget: null,
+    race: null,
+    raceResult: null,
     freeRideCombo: 0,
     playerX: 0,
     playerZ: 0,
@@ -359,10 +361,12 @@ export default function VollgasPage() {
             ? `${res.points ?? 0} Punkte`
             : def.type === 'stunt'
               ? `${(res.distance ?? 0).toFixed(1).replace('.', ',')} m`
-              : `${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`;
+              : def.type === 'rennen'
+                ? `${res.place ?? 4}. Platz · ${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`
+                : `${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`;
         showToast({
           kind: 'success',
-          title: `Geschafft: ${def.name}`,
+          title: def.type === 'rennen' ? `Rennen beendet: ${def.name}` : `Geschafft: ${def.name}`,
           text: `+${applied.reward} € · ${res.stars} ★ · ${value}${applied.record ? ' · Neuer Rekord!' : ''}`,
           record: applied.record,
         });
@@ -499,9 +503,13 @@ export default function VollgasPage() {
     const engine = engineRef.current;
     if (!engine) return;
     const active = snapshotRef.current.mission;
+    const race = snapshotRef.current.race;
     if (active) {
       engine.abortMission();
       showToast({ kind: 'info', title: 'Auftrag abgebrochen', text: `${active.name}: kein Geld, kein Eintrag` });
+    } else if (race) {
+      engine.abortMission();
+      showToast({ kind: 'info', title: 'Rennen abgebrochen', text: `${race.routeName}: kein Geld, kein Eintrag` });
     } else {
       engine.setMissionTarget(null);
     }
@@ -901,6 +909,8 @@ export default function VollgasPage() {
             onOpenWorkshop={handleOpenWorkshop}
             onToggleDealerTarget={handleToggleDealerTarget}
             onEndTestDrive={handleEndTestDrive}
+            onRestartRace={() => engineRef.current?.restartRace()}
+            onLeaveRace={() => engineRef.current?.abortMission()}
           />
           {touch && <TouchControls input={input} />}
         </>

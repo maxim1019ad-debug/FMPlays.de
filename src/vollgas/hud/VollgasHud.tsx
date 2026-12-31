@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Menu, Moon, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Menu, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
+import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
@@ -36,6 +37,9 @@ interface VollgasHudProps {
   onOpenWorkshop: () => void;
   onToggleDealerTarget: () => void;
   onEndTestDrive: () => void;
+  /** Rennen: nach dem Ziel neu starten oder verlassen. */
+  onRestartRace: () => void;
+  onLeaveRace: () => void;
 }
 
 interface HudButtonProps {
@@ -93,10 +97,10 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-[10px] font-black uppercase tracking-[0.16em] text-amber-200/85">
+          <p className="break-words text-[9px] font-black uppercase leading-tight tracking-[0.14em] text-amber-200/85 sm:text-[10px] sm:tracking-[0.16em]">
             {MISSION_TYPE_LABEL[hud.type]} · {hud.daily ? 'Tages-Auftrag ×2' : 'Auftrag'}
           </p>
-          <p className="truncate text-sm font-extrabold leading-tight text-white">{hud.name}</p>
+          <p className="break-words text-[13px] font-extrabold leading-tight text-white sm:text-sm">{hud.name}</p>
         </div>
         <button
           type="button"
@@ -169,6 +173,52 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
   );
 }
 
+function RacePanel({ race, onAbort }: { race: RaceHud; onAbort: () => void }) {
+  const leading = race.gapAhead === null;
+  return (
+    <div
+      data-testid="vollgas-race-hud"
+      className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/45 bg-black/60 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="break-words text-[9px] font-black uppercase leading-tight tracking-[0.14em] text-amber-200/90 sm:text-[10px] sm:tracking-[0.16em]">
+            <Flag className="mr-1 inline h-3 w-3 -translate-y-px" />
+            Rennen · Runde {race.lap}/{race.laps}
+          </p>
+          <p className="break-words text-[13px] font-extrabold leading-tight text-white sm:text-sm">{race.routeName}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onAbort}
+          aria-label="Rennen abbrechen"
+          data-testid="vollgas-race-abort"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/15"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="mt-1.5 flex items-end justify-between gap-2">
+        <span data-testid="vollgas-race-place" className="font-mono text-2xl font-black leading-none text-amber-200 sm:text-3xl">
+          {race.place}.<span className="ml-1 text-[10px] font-bold text-white/50">von {race.total}</span>
+        </span>
+        <span className="text-right font-mono text-xs leading-tight text-white/80">
+          <span data-testid="vollgas-race-gap" className="block text-base font-black text-white">
+            {leading ? 'Führung' : `${Math.round(race.gapAhead ?? 0)} m`}
+          </span>
+          <span data-testid="vollgas-race-lap" className="block text-[9px] font-bold uppercase tracking-[0.12em] text-white/45">
+            {leading ? `Runde ${race.lap}/${race.laps}` : 'zum Gegner vor dir'}
+          </span>
+        </span>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/10 pt-1.5 font-mono text-[11px] text-white/60">
+        <span data-testid="vollgas-race-time">{formatHudTime(race.elapsed)} s</span>
+        <span className="uppercase tracking-[0.12em] text-white/40">{race.finished ? 'Im Ziel' : 'Zeit'}</span>
+      </div>
+    </div>
+  );
+}
+
 function statsVisible(): boolean {
   if (import.meta.env.DEV) return true;
   if (typeof window === 'undefined') return false;
@@ -202,6 +252,8 @@ export function VollgasHud({
   onOpenWorkshop,
   onToggleDealerTarget,
   onEndTestDrive,
+  onRestartRace,
+  onLeaveRace,
 }: VollgasHudProps) {
   const ownedStats = useMemo(
     () =>
@@ -322,6 +374,85 @@ export function VollgasHud({
 
       {/* Laufender Auftrag */}
       {snapshot.mission && <MissionPanel hud={snapshot.mission} onAbort={onAbortMission} />}
+
+      {/* Rennen v1.4: Runde, Platzierung, Abstand */}
+      {snapshot.race && <RacePanel race={snapshot.race} onAbort={onAbortMission} />}
+
+      {/* Countdown 3-2-1-Start */}
+      {snapshot.race && snapshot.race.phase === 'countdown' && (
+        <div data-testid="vollgas-race-countdown" className="pointer-events-none absolute inset-0 z-30 grid place-items-center">
+          <div className="flex flex-col items-center gap-2 rounded-3xl border border-amber-300/40 bg-black/50 px-10 py-6 text-center shadow-2xl backdrop-blur-md">
+            <span className="font-mono text-7xl font-black leading-none text-amber-200 drop-shadow-[0_0_24px_rgba(251,191,36,0.55)] sm:text-8xl">
+              {Math.max(1, Math.ceil(snapshot.race.countdown))}
+            </span>
+            <span className="text-[11px] font-black uppercase tracking-[0.28em] text-white/70">Bereit machen</span>
+          </div>
+        </div>
+      )}
+      {snapshot.race && snapshot.race.phase === 'running' && snapshot.race.go > 0 && (
+        <div data-testid="vollgas-race-go" className="pointer-events-none absolute inset-0 z-30 grid place-items-center">
+          <span className="rounded-2xl border border-emerald-300/50 bg-black/45 px-8 py-4 font-display text-5xl font-extrabold italic text-emerald-300 shadow-2xl backdrop-blur-md sm:text-6xl">
+            Start!
+          </span>
+        </div>
+      )}
+
+      {/* Zielauswertung mit Platz, Preisgeld und Neustart */}
+      {snapshot.race && snapshot.race.phase === 'finished' && snapshot.raceResult && (
+        <div data-testid="vollgas-race-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center bg-black/45 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-sm rounded-3xl border border-amber-300/45 bg-gradient-to-b from-[#171a21]/97 to-[#080a0d]/98 p-5 text-center shadow-2xl">
+            <p className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-200/85">Ziel · {snapshot.race.routeName}</p>
+            <h2 data-testid="vollgas-race-result-place" className="mt-1 font-display text-5xl font-extrabold italic leading-none text-white">
+              {snapshot.raceResult.place}. <span className="text-2xl not-italic text-white/55">Platz</span>
+            </h2>
+            <p className="mt-1 text-xs font-semibold text-white/55">von {snapshot.raceResult.total} Fahrern</p>
+            <div className="mt-3 flex items-center justify-center gap-2">
+              {[1, 2, 3, 4].map((i) => (
+                <span
+                  key={i}
+                  className={`grid h-8 w-8 place-items-center rounded-lg font-mono text-xs font-black ${
+                    i === snapshot.raceResult!.place ? 'bg-amber-300 text-[#1a1206]' : 'border border-white/10 bg-white/[0.04] text-white/45'
+                  }`}
+                >
+                  {i}
+                </span>
+              ))}
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 text-left">
+              <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-white/45">Zeit</p>
+                <p data-testid="vollgas-race-result-time" className="font-mono text-lg font-black text-white">
+                  {formatHudTime(snapshot.raceResult.timeUsed)} s
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-300/35 bg-amber-300/10 px-3 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-amber-200/70">Preisgeld</p>
+                <p data-testid="vollgas-race-result-prize" className="font-mono text-lg font-black text-amber-200">
+                  +{formatMoney(snapshot.raceResult.prize)}
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={onRestartRace}
+                data-testid="vollgas-race-restart"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-300 to-orange-400 px-4 text-sm font-extrabold text-[#1a1206] hover:from-amber-200 hover:to-orange-300"
+              >
+                <RotateCcw className="h-4 w-4" /> Nochmal fahren <span className="rounded-md border border-black/15 bg-black/10 px-1.5 py-0.5 font-mono text-[10px]">R</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLeaveRace}
+                data-testid="vollgas-race-leave"
+                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.05] px-4 text-xs font-extrabold text-white/85 hover:bg-white/10"
+              >
+                Fertig · zurück zur freien Fahrt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Probefahrt beim Händler */}
       {!snapshot.mission && snapshot.testDrive && (

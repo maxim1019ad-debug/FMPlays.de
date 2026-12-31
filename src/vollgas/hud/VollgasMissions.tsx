@@ -29,6 +29,13 @@ export const MISSION_TYPE_LABEL: Record<MissionType, string> = {
   drift: 'Drift',
   delivery: 'Lieferung',
   stunt: 'Stunt-Sprung',
+  rennen: 'Rennen',
+};
+
+const RACE_TRACK_LABEL: Record<string, string> = {
+  altstadt: 'Altstadt',
+  hafen: 'Hafen',
+  stadt: 'Stadtstrecke',
 };
 
 const LEVEL_STYLE: Record<MissionLevel, string> = {
@@ -50,6 +57,8 @@ export function goalText(def: MissionDef): string {
       return `${def.destination?.name ?? 'Ziel'} in ${def.timeLimit} s, Ladung ab ${def.minCargo ?? 70} %`;
     case 'stunt':
       return `Schanze, sauber landen, ab ${def.bronze} m`;
+    case 'rennen':
+      return `${def.laps ?? 2} Runden ${RACE_TRACK_LABEL[def.raceTrack ?? ''] ?? ''} · 3 Gegner`;
   }
 }
 
@@ -57,6 +66,12 @@ export function bestText(def: MissionDef, entry: Progress['best'][string] | unde
   if (!entry) return null;
   if (def.type === 'drift') return entry.points !== undefined ? `Bestpunkte ${Math.round(entry.points).toLocaleString('de-DE')}` : null;
   if (def.type === 'stunt') return entry.distance !== undefined ? `Beste Weite ${entry.distance.toFixed(1).replace('.', ',')} m` : null;
+  if (def.type === 'rennen') {
+    const parts: string[] = [];
+    if (entry.place !== undefined) parts.push(`Bester Platz ${entry.place}`);
+    if (entry.time !== undefined) parts.push(`Bestzeit ${entry.time.toFixed(2).replace('.', ',')} s`);
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }
   return entry.time !== undefined ? `Bestzeit ${entry.time.toFixed(2).replace('.', ',')} s` : null;
 }
 

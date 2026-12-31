@@ -4,8 +4,9 @@
  * Speichern/Laden testbar sind. Die Engine zeichnet nur Ringe, Pfeile und die Schanze.
  */
 import { pointAtDistance, nearestOnTrack } from './track.ts';
+import { racePrize, raceStartPose, starsForRacePlace, type RaceLevel, type RaceRouteId } from './race.ts';
 
-export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt';
+export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt' | 'rennen';
 export type MissionLevel = 'leicht' | 'mittel' | 'hart';
 export type Medal = 'bronze' | 'silber' | 'gold';
 
@@ -42,6 +43,10 @@ export interface MissionDef {
   start?: { x: number; z: number; yaw: number };
   /** Viertel-Aufträge: Checkpoints als freie Punkte (statt Bogenlänge auf der Runde). */
   checkpoints?: ReadonlyArray<{ x: number; z: number }>;
+  /** Rennen (v1.4): Strecke, Rundenzahl und Gegnerstärke. */
+  raceTrack?: RaceRouteId;
+  laps?: number;
+  raceLevel?: RaceLevel;
 }
 
 /** Schanze am östlichen Stadtrand (auf der Geraden zwischen Nord- und Ostkurve). */
@@ -235,6 +240,60 @@ export const MISSIONS: readonly MissionDef[] = [
     bronze: 20,
   },
   {
+    id: 'rennen-altstadt',
+    name: 'Altstadt-Rennen',
+    type: 'rennen',
+    level: 'leicht',
+    reward: 800,
+    requiredStars: 0,
+    brief: 'Drei Gegner, zwei Runden durch die engen Gassen. Erst im Ziel zählt der Platz.',
+    startS: 0,
+    checkpointsS: [],
+    timeLimit: 999,
+    gold: 0,
+    silver: 0,
+    bronze: 0,
+    raceTrack: 'altstadt',
+    laps: 2,
+    raceLevel: 'leicht',
+  },
+  {
+    id: 'rennen-hafen',
+    name: 'Hafen-Rennen',
+    type: 'rennen',
+    level: 'mittel',
+    reward: 1600,
+    requiredStars: 1,
+    brief: 'Drei Runden um den Containerhof. Drei Gegner, die auf der Geraden zupacken.',
+    startS: 0,
+    checkpointsS: [],
+    timeLimit: 999,
+    gold: 0,
+    silver: 0,
+    bronze: 0,
+    raceTrack: 'hafen',
+    laps: 3,
+    raceLevel: 'mittel',
+  },
+  {
+    id: 'rennen-stadt',
+    name: 'Stadt-Rennen',
+    type: 'rennen',
+    level: 'hart',
+    reward: 2500,
+    requiredStars: 2,
+    brief: 'Zwei Runden auf der Stadtstrecke. Drei starke Gegner, jeder Fehler kostet den Sieg.',
+    startS: 0,
+    checkpointsS: [],
+    timeLimit: 999,
+    gold: 0,
+    silver: 0,
+    bronze: 0,
+    raceTrack: 'stadt',
+    laps: 2,
+    raceLevel: 'hart',
+  },
+  {
     id: 'gassen-sprint',
     name: 'Gassen-Sprint',
     type: 'race',
@@ -267,6 +326,9 @@ export const MISSIONS: readonly MissionDef[] = [
 export function getMission(id: string): MissionDef | undefined {
   return MISSIONS.find((m) => m.id === id);
 }
+
+/** Rennen: Preisgeld und Sterne nach Platz (für HUD und Tests). */
+export { racePrize, starsForRacePlace };
 
 export function totalStars(progress: Progress): number {
   let sum = 0;
@@ -339,6 +401,8 @@ export interface BestEntry {
   points?: number;
   /** Beste Weite in Metern (Stunt). */
   distance?: number;
+  /** Bester Platz im Rennen (1..4). */
+  place?: number;
   medal?: Medal;
   runs: number;
 }
@@ -369,6 +433,7 @@ export function parseProgress(raw: string | null): Progress {
         if (typeof v.time === 'number' && Number.isFinite(v.time) && v.time > 0) entry.time = v.time;
         if (typeof v.points === 'number' && Number.isFinite(v.points) && v.points > 0) entry.points = v.points;
         if (typeof v.distance === 'number' && Number.isFinite(v.distance) && v.distance > 0) entry.distance = v.distance;
+        if (typeof v.place === 'number' && Number.isFinite(v.place)) entry.place = clampInt(v.place, 1, 4);
         const medal = medalForStars(entry.stars);
         if (medal) entry.medal = medal;
         best[id] = entry;
@@ -397,6 +462,9 @@ export interface FinishPayload {
   points?: number;
   distance?: number;
   cargo?: number;
+  /** Rennen: Platz 1..4 und ausgezahltes Preisgeld. */
+  place?: number;
+  prize?: number;
   reason?: string;
   /** Auftrag war der Tages-Auftrag (zahlt doppelt). */
   daily?: boolean;
@@ -418,6 +486,41 @@ export function formatMoney(value: number): string {
 
 /** Schreibt Erfolg in den Fortschritt: Geld gutschreiben, Bestzeit/Punkte/Weite nur verbessern. */
 export function applyMissionResult(progress: Progress, mission: MissionDef, result: FinishPayload, daily = false): AppliedResult {
+  if (mission.type === 'rennen') {
+    // Rennen: jedes Ziel zahlt Preisgeld nach Platz (4. Platz = Trostgeld), Bestzeit und bester Platz werden gespeichert.
+    if (!result.success || !result.place || result.place < 1) {
+      return { progress, reward: 0, stars: 0, record: false, medal: null };
+    }
+    const place = clampInt(result.place, 1, 4);
+    const reward = racePrize(mission.reward, place, daily);
+    const prev = progress.best[mission.id];
+    const entry: BestEntry = prev ? { ...prev } : { stars: 0, runs: 0 };
+    let record = !prev;
+    if (entry.place === undefined || place < entry.place) {
+      if (entry.place !== undefined) record = true;
+      entry.place = place;
+    }
+    const time = result.timeUsed ?? 0;
+    if (time > 0 && (entry.time === undefined || time < entry.time)) {
+      if (entry.time !== undefined) record = true;
+      entry.time = time;
+    }
+    const stars = starsForRacePlace(place);
+    if (stars > entry.stars) {
+      entry.stars = stars;
+      if (prev) record = true;
+    }
+    entry.runs += 1;
+    entry.medal = medalForStars(entry.stars) ?? undefined;
+    const best = { ...progress.best, [mission.id]: entry };
+    return {
+      progress: { money: progress.money + reward, best },
+      reward,
+      stars,
+      record,
+      medal: medalForStars(stars),
+    };
+  }
   if (!result.success || result.stars <= 0) {
     return { progress, reward: 0, stars: 0, record: false, medal: null };
   }
@@ -853,6 +956,7 @@ export function checkpointPose(def: MissionDef, index: number): { x: number; z: 
 
 /** Startplatz eines Auftrags (für Teleport und Marker). */
 export function missionStartPose(def: MissionDef): { x: number; z: number; yaw: number } {
+  if (def.type === 'rennen' && def.raceTrack) return raceStartPose(def.raceTrack);
   if (def.start) return def.start;
   // Drift startet auf dem offenen Platz südlich des Brunnens (nicht im Brunnen).
   if (def.type === 'drift') return { x: -58, z: 33, yaw: 0 };

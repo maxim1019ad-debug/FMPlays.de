@@ -30,11 +30,11 @@ import {
 import { poseAtS, missionStartPose } from './missions.ts';
 
 describe('Auftragsliste', () => {
-  it('hat 9 bis 12 Aufträge mit Typen, Stufen und Belohnungen', () => {
+  it('hat 9 bis 14 Aufträge mit Typen, Stufen und Belohnungen', () => {
     expect(MISSIONS.length).toBeGreaterThanOrEqual(9);
-    expect(MISSIONS.length).toBeLessThanOrEqual(12);
+    expect(MISSIONS.length).toBeLessThanOrEqual(14);
     const types = new Set(MISSIONS.map((m) => m.type));
-    expect(types).toEqual(new Set(['race', 'duel', 'drift', 'delivery', 'stunt']));
+    expect(types).toEqual(new Set(['race', 'duel', 'drift', 'delivery', 'stunt', 'rennen']));
     for (const m of MISSIONS) {
       expect(['leicht', 'mittel', 'hart']).toContain(m.level);
       expect(m.reward).toBeGreaterThanOrEqual(300);

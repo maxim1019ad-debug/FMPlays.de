@@ -1897,7 +1897,10 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         }
       }
       if (candidates.length > 0) {
-        const pick = candidates[Math.floor(rng() * candidates.length)]!;
+        // v1.4: Leuchtfenster bevorzugt an der sichtbaren Straßenfront (sonst Seitenwand).
+        const frontCandidates = candidates.filter((c) => c.r.f === faceIndex);
+        const pool = frontCandidates.length > 0 ? frontCandidates : candidates;
+        const pick = pool[Math.floor(rng() * pool.length)]!;
         for (let k = 0; k < runLen; k += 1) {
           const c = pick.r.cols[pick.start + k]!;
           result.add(altLightKey(pick.r.f, c * 2.55, pick.r.cy));
@@ -2668,14 +2671,14 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   addBuilt(bAltGlass, altGlassMat, 'altstadt-glas', { cast: false, receive: false });
   addBuilt(bAltFar, altFarMat, 'altstadt-fenster-lod', { cast: false, receive: false });
   // Nachtlichter stecken im LOD-Fenster-Mesh (ein Draw-Call, emissiv ab Abend/Nacht).
-  const altCellMeshes: Array<{ cx: number; cz: number; meshes: THREE.Mesh[] }> = [];
+  const altCellMeshes: Array<{ cx: number; cz: number; meshes: THREE.Mesh[]; near: boolean }> = [];
   for (const cell of altCells) {
     const meshes: THREE.Mesh[] = [];
     const dm = addBuilt(cell.detail, altDetailMat, 'altstadt-fenster-detail', { cast: true, receive: true });
     if (dm) meshes.push(dm);
     const gm = addBuilt(cell.glass, altGlassMat, 'altstadt-fenster-glas', { cast: false, receive: false });
     if (gm) meshes.push(gm);
-    if (meshes.length > 0) altCellMeshes.push({ cx: cell.cx, cz: cell.cz, meshes });
+    if (meshes.length > 0) altCellMeshes.push({ cx: cell.cx, cz: cell.cz, meshes, near: true });
   }
   addBuilt(bBoats, boatMat, 'hafen-boote', { cast: true, receive: true });
   const contactMesh = addBuilt(bContact, contactMat, 'kontaktschatten', { cast: false, receive: false, order: 1 });
@@ -2813,12 +2816,19 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const update = (dt: number, playerX: number, playerZ: number): void => {
     harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
-    // Fenster-LOD: detaillierte Geometrie nur für nahe Altstadt-Zellen (bis etwa 60 m), sonst einfache Fenster.
+    // Fenster-LOD v1.4: Hysterese statt hartem Wechsel bei 60 m.
+    // Detail an, sobald man unter 50 m ist; erst über 66 m wieder auf das einfache Fenster.
+    const LOD_ENTER = 50 * 50;
+    const LOD_LEAVE = 66 * 66;
     for (const c of altCellMeshes) {
       const dx = playerX - c.cx;
       const dz = playerZ - c.cz;
-      const near = dx * dx + dz * dz <= 55 * 55;
-      for (const m of c.meshes) m.visible = near;
+      const d2 = dx * dx + dz * dz;
+      const near = c.near ? d2 <= LOD_LEAVE : d2 <= LOD_ENTER;
+      if (near !== c.near) {
+        c.near = near;
+        for (const m of c.meshes) m.visible = near;
+      }
     }
     sun.position.set(playerX + sunDir.x * 130, Math.max(8, sunDir.y * 130), playerZ + sunDir.z * 130);
     sun.target.position.set(playerX, 0, playerZ);
