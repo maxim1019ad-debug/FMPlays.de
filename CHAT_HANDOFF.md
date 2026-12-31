@@ -15,6 +15,7 @@
 - **Tests:** `npx tsc --noEmit` grün, `npx vitest run` 209/209 (20 Dateien), `npm test` 130/130, `npm run build` grün (nur bekannte Chunk-Warnung >500 kB).
 - **Screenshots (3):** `docs/screenshots/vollgas-v115-schauraum.png` (Schauraum mit 17 Chips und Auswahl), `vollgas-v115-handy-390.png`, `vollgas-v115-handy-360.png` (Spiel mit HUD v1.15).
 - **Ehrlich offen:** Altstadt-Rennen nicht beendet/gewonnen; Autobahnrunde nicht komplett (nur ca. 61 % mit echtem Spurwechsel); Drift-Mission nicht abgeschlossen (nur Punktezählung/HUD belegt); Handy nur per Viewport/Playwright, kein echtes Gerät; FPS im Cloud-Browser schwankend; kein neuer Unit-Test für Kollision/Stunt-Fix, bestehende 209 Tests grün.
+- **Live (fm-plays-de.vercel.app/vollgas, 31.12.2026):** HTML lädt `assets/main-HbwNB70s.js` (enthält v1.15, Schauraum) → `assets/VollgasPage-CNWm2kKf.js` (HTTP 200, 562.157 Bytes, 2× v1.15, „Schauraum ·“, „Stunt“, 20× Hafen). Kein Browser-Durchlauf auf der Live-Seite in dieser Runde, nur HTTP/Asset-Prüfung.
 
 ## Runde: Vollgas v1.14 (31.12.2026) – Lücken aus v1.13 ehrlich geschlossen
 
