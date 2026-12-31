@@ -66,7 +66,7 @@ export function TouchControls({ input }: TouchControlsProps) {
             testId="vollgas-touch-left"
             onDown={() => press('left', true)}
             onUp={() => press('left', false)}
-            className="grid h-16 w-16 place-items-center rounded-2xl border border-white/20 bg-black/55 text-white shadow-xl backdrop-blur-md active:border-amber-300/70 active:bg-amber-400/25"
+            className="grid h-16 w-16 place-items-center rounded-lg border border-[#2f3b34] bg-[#1a211d]/90 text-[#f3efe4] active:border-[#2f6b4b] active:bg-[#2f6b4b]"
           >
             <ChevronLeft className="h-8 w-8" />
           </HoldButton>
@@ -75,12 +75,12 @@ export function TouchControls({ input }: TouchControlsProps) {
             testId="vollgas-touch-right"
             onDown={() => press('right', true)}
             onUp={() => press('right', false)}
-            className="grid h-16 w-16 place-items-center rounded-2xl border border-white/20 bg-black/55 text-white shadow-xl backdrop-blur-md active:border-amber-300/70 active:bg-amber-400/25"
+            className="grid h-16 w-16 place-items-center rounded-lg border border-[#2f3b34] bg-[#1a211d]/90 text-[#f3efe4] active:border-[#2f6b4b] active:bg-[#2f6b4b]"
           >
             <ChevronRight className="h-8 w-8" />
           </HoldButton>
         </div>
-        <span className="text-center text-[10px] font-extrabold uppercase tracking-[0.16em] text-white/55">Lenken</span>
+        <span className="text-center text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#a8ada3]">Lenken</span>
       </div>
 
       {/* Pedale */}
@@ -90,7 +90,7 @@ export function TouchControls({ input }: TouchControlsProps) {
           testId="vollgas-touch-handbrake"
           onDown={() => press('handbrake', true)}
           onUp={() => press('handbrake', false)}
-          className="h-9 rounded-xl border border-white/20 bg-black/55 px-3.5 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-xl backdrop-blur-md active:border-rose-300/70 active:bg-rose-400/25"
+          className="h-11 rounded-md border border-[#2f3b34] bg-[#1a211d]/90 px-3.5 text-[11px] font-extrabold uppercase tracking-wider text-[#f3efe4] active:border-[#b54b3c] active:bg-[#b54b3c]/30"
         />
         <div className="flex items-end gap-2">
           <HoldButton
@@ -98,14 +98,14 @@ export function TouchControls({ input }: TouchControlsProps) {
             testId="vollgas-touch-brake"
             onDown={() => press('brake', true)}
             onUp={() => press('brake', false)}
-            className="h-16 w-16 rounded-2xl border border-white/20 bg-black/55 text-xs font-extrabold uppercase tracking-wider text-white shadow-xl backdrop-blur-md active:border-rose-300/70 active:bg-rose-400/25"
+            className="h-16 w-16 rounded-lg border border-[#2f3b34] bg-[#1a211d]/90 text-xs font-extrabold uppercase tracking-wider text-[#f3efe4] active:border-[#b54b3c] active:bg-[#b54b3c]/30"
           />
           <HoldButton
             label="Gas"
             testId="vollgas-touch-gas"
             onDown={() => press('gas', true)}
             onUp={() => press('gas', false)}
-            className="h-20 w-20 rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-300 to-amber-500 text-sm font-black uppercase tracking-wider text-[#1a1206] shadow-[0_10px_30px_rgba(245,158,11,0.35)] active:from-amber-200 active:to-amber-400"
+            className="h-20 w-20 rounded-lg border border-[#2f6b4b] bg-[#2f6b4b] text-sm font-black uppercase tracking-wider text-[#f3efe4] active:bg-[#386f52]"
           />
         </div>
       </div>

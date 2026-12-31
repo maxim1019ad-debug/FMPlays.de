@@ -232,20 +232,22 @@ interface AiStyle {
 }
 
 const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
+  // v1.7: gedrosselte Gegner. Leicht ist mit dem Startwagen schlagbar,
+  // mittel und hart verlangen saubere Linien und Tempo.
   leicht: [
-    { vmax: 26.5, accel: 8.6, brake: 14, grip: 0.92, lane: 0.55, steerGain: 1.5 },
-    { vmax: 25.2, accel: 8.1, brake: 13, grip: 0.86, lane: -0.55, steerGain: 1.45 },
-    { vmax: 23.8, accel: 7.6, brake: 12, grip: 0.8, lane: 0.1, steerGain: 1.4 },
+    { vmax: 7.6, accel: 3.8, brake: 7.5, grip: 0.92, lane: 0.55, steerGain: 1.5 },
+    { vmax: 7.2, accel: 3.6, brake: 7.2, grip: 0.86, lane: -0.55, steerGain: 1.45 },
+    { vmax: 6.8, accel: 3.4, brake: 6.8, grip: 0.8, lane: 0.1, steerGain: 1.4 },
   ],
   mittel: [
-    { vmax: 31.5, accel: 9.6, brake: 17, grip: 0.98, lane: 0.6, steerGain: 1.6 },
-    { vmax: 30.1, accel: 9.2, brake: 16, grip: 0.93, lane: -0.6, steerGain: 1.55 },
-    { vmax: 28.6, accel: 8.7, brake: 15, grip: 0.88, lane: 0.1, steerGain: 1.5 },
+    { vmax: 10.0, accel: 5.0, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
+    { vmax: 9.5, accel: 4.8, brake: 9.5, grip: 0.91, lane: -0.6, steerGain: 1.55 },
+    { vmax: 9.0, accel: 4.6, brake: 9, grip: 0.86, lane: 0.1, steerGain: 1.5 },
   ],
   hart: [
-    { vmax: 39.5, accel: 11.2, brake: 21, grip: 1.0, lane: 0.7, steerGain: 1.7 },
-    { vmax: 38.0, accel: 10.7, brake: 20, grip: 0.95, lane: -0.7, steerGain: 1.65 },
-    { vmax: 36.4, accel: 10.1, brake: 19, grip: 0.9, lane: 0.1, steerGain: 1.6 },
+    { vmax: 11.3, accel: 6.1, brake: 11, grip: 0.99, lane: 0.7, steerGain: 1.7 },
+    { vmax: 10.8, accel: 5.8, brake: 10.5, grip: 0.94, lane: -0.7, steerGain: 1.65 },
+    { vmax: 10.3, accel: 5.5, brake: 10, grip: 0.89, lane: 0.1, steerGain: 1.6 },
   ],
 };
 
@@ -317,6 +319,8 @@ const AI_COUNT = 3;
  */
 export class RaceSession {
   route: RaceRoute | null = null;
+  /** Zaehler: wie oft ein Gegner an der Wandgeometrie gebremst und zurueckgeholt wurde (v1.7). */
+  wallCorrections = 0;
   laps = 2;
   level: RaceLevel = 'leicht';
   phase: RacePhase = 'countdown';
@@ -477,7 +481,7 @@ export class RaceSession {
    * Ein Bild weiterrechnen. Der Spieler meldet seine Physik-Position.
    * Gibt 'start' zurück, wenn der Countdown gerade auf Start springt.
    */
-  update(dt: number, player: { x: number; z: number; yaw: number; speed: number }): 'start' | null {
+  update(dt: number, player: { x: number; z: number; yaw: number; speed: number }, isBlocked?: (x: number, z: number) => boolean): 'start' | null {
     const route = this.route;
     if (!route) return null;
     if (this.phase === 'countdown') {
@@ -522,7 +526,7 @@ export class RaceSession {
     this.playerProgress = this.playerLap * route.length + this.playerS;
 
     // Gegner fahren mit eigener Physik.
-    for (const r of this.racers) this.stepAi(r, dt, route);
+    for (const r of this.racers) this.stepAi(r, dt, route, isBlocked);
     return null;
   }
 
@@ -550,7 +554,7 @@ export class RaceSession {
     return touched;
   }
 
-  private stepAi(r: AiRacer, dt: number, route: RaceRoute): void {
+  private stepAi(r: AiRacer, dt: number, route: RaceRoute, isBlocked?: (x: number, z: number) => boolean): void {
     const len = route.length;
     const style = r.style;
     // Nächster Punkt auf der Strecke (für Runde und Abstand).
@@ -667,7 +671,20 @@ export class RaceSession {
     const yawRate = (nextSpeed / wheelBase) * Math.tan(r.steer);
     r.yaw = wrapAngle(r.yaw + Math.max(-2.8, Math.min(2.8, yawRate)) * dt);
     r.speed = nextSpeed;
-    r.x += Math.sin(r.yaw) * nextSpeed * dt;
-    r.z += Math.cos(r.yaw) * nextSpeed * dt;
+    const nx = r.x + Math.sin(r.yaw) * nextSpeed * dt;
+    const nz = r.z + Math.cos(r.yaw) * nextSpeed * dt;
+    // Wandkollision (v1.7): nicht nur auf der Streckenlinie bleiben, sondern gegen die echte Wandgeometrie pruefen.
+    if (isBlocked && isBlocked(nx, nz)) {
+      this.wallCorrections += 1;
+      r.targetLateral = Math.max(-route.maxLat, Math.min(route.maxLat, r.lateral * 0.25));
+      const safe = routePoseAt(route, r.s, r.targetLateral);
+      r.x = safe.x;
+      r.z = safe.z;
+      r.yaw = safe.yaw;
+      r.speed = Math.max(0, nextSpeed * 0.45);
+      return;
+    }
+    r.x = nx;
+    r.z = nz;
   }
 }

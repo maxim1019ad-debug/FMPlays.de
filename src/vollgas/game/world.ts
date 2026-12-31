@@ -2657,17 +2657,17 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   addBuilt(bConcrete, concreteMat, 'sidewalks', { cast: false, receive: true });
   addBuilt(bCurb, curbMat, 'kerb-faces', { cast: false, receive: false });
   addBuilt(bSand, sandMat, 'sand-shoulder', { cast: false, receive: true, order: -1 });
-  addBuilt(bLampMetal, lampMetalMat, 'lamp-metal', { cast: true, receive: false });
+  addBuilt(bLampMetal, lampMetalMat, 'lamp-metal', { cast: false, receive: false });
   addBuilt(bLampHeads, lampHeadMat, 'lamp-heads', { cast: false, receive: false });
   const poolsMesh = addBuilt(bLampPools, poolMat, 'lamp-pools', { cast: false, receive: false, order: 3 });
   if (poolsMesh) poolsMesh.visible = false;
   const conesMesh = addBuilt(bLampCones, coneMat, 'lamp-cones', { cast: false, receive: false, order: 4 });
   if (conesMesh) conesMesh.visible = false;
-  addBuilt(bFountain, stoneMat, 'fountain', { cast: true, receive: true });
-  addBuilt(bAltFountain, altFountainStoneMat, 'altstadt-brunnen', { cast: true, receive: true });
+  addBuilt(bFountain, stoneMat, 'fountain', { cast: false, receive: true });
+  addBuilt(bAltFountain, altFountainStoneMat, 'altstadt-brunnen', { cast: false, receive: true });
   addBuilt(bCobble, cobbleMat, 'altstadt-pflaster', { cast: false, receive: true });
-  addBuilt(bTimber, timberMat, 'fachwerk-und-schilder-pfosten', { cast: true, receive: true });
-  addBuilt(bAltDetail, altDetailMat, 'altstadt-details', { cast: true, receive: true });
+  addBuilt(bTimber, timberMat, 'fachwerk-und-schilder-pfosten', { cast: false, receive: true });
+  addBuilt(bAltDetail, altDetailMat, 'altstadt-details', { cast: false, receive: true });
   addBuilt(bAltCloth, altClothMat, 'altstadt-stoffe', { cast: false, receive: true });
   addBuilt(bAltGlass, altGlassMat, 'altstadt-glas', { cast: false, receive: false });
   addBuilt(bAltFar, altFarMat, 'altstadt-fenster-lod', { cast: false, receive: false });
@@ -2675,31 +2675,31 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const altCellMeshes: Array<{ cx: number; cz: number; meshes: THREE.Mesh[]; near: boolean }> = [];
   for (const cell of altCells) {
     const meshes: THREE.Mesh[] = [];
-    const dm = addBuilt(cell.detail, altDetailMat, 'altstadt-fenster-detail', { cast: true, receive: true });
+    const dm = addBuilt(cell.detail, altDetailMat, 'altstadt-fenster-detail', { cast: false, receive: true });
     if (dm) meshes.push(dm);
     const gm = addBuilt(cell.glass, altGlassMat, 'altstadt-fenster-glas', { cast: false, receive: false });
     if (gm) meshes.push(gm);
     if (meshes.length > 0) altCellMeshes.push({ cx: cell.cx, cz: cell.cz, meshes, near: true });
   }
-  addBuilt(bBoats, boatMat, 'hafen-boote', { cast: true, receive: true });
+  addBuilt(bBoats, boatMat, 'hafen-boote', { cast: false, receive: true });
   const contactMesh = addBuilt(bContact, contactMat, 'kontaktschatten', { cast: false, receive: false, order: 1 });
   if (contactMesh) contactMesh.renderOrder = 1;
   addBuilt(bDistrictSigns, districtSignMat, 'viertel-schilder', { cast: false, receive: true });
   addBuilt(wallB.plaster, wallMaterials.plaster, 'walls-plaster', { cast: true, receive: true });
   addBuilt(wallB.brick, wallMaterials.brick, 'walls-brick', { cast: true, receive: true });
   addBuilt(wallB.concrete, wallMaterials.concrete, 'walls-concrete', { cast: true, receive: true });
-  addBuilt(bPitchedRoofs, tileRoofMat, 'roofs-pitched', { cast: true, receive: true });
-  addBuilt(bFlatRoofs, flatRoofMat, 'roofs-flat', { cast: true, receive: true });
+  addBuilt(bPitchedRoofs, tileRoofMat, 'roofs-pitched', { cast: false, receive: true });
+  addBuilt(bFlatRoofs, flatRoofMat, 'roofs-flat', { cast: false, receive: true });
   addBuilt(bShopGlass, shopGlassMat, 'shop-glass', { cast: false, receive: false });
   const shopLitMesh = addBuilt(bShopLit, shopLitMat, 'shop-lit', { cast: false, receive: false });
   if (shopLitMesh) shopLitMesh.visible = false;
-  addBuilt(bShopTrim, trimMat, 'trim-metal', { cast: true, receive: true });
-  addBuilt(bAwnings, awningMat, 'awnings', { cast: true, receive: true });
+  addBuilt(bShopTrim, trimMat, 'trim-metal', { cast: false, receive: true });
+  addBuilt(bAwnings, awningMat, 'awnings', { cast: false, receive: true });
   addBuilt(bSigns, signMat, 'signs', { cast: false, receive: true });
-  addBuilt(bTrunks, trunkMat, 'tree-trunks', { cast: true, receive: true });
+  addBuilt(bTrunks, trunkMat, 'tree-trunks', { cast: false, receive: true });
   addBuilt(bFoliage, foliageMat, 'foliage', { cast: false, receive: false });
-  addBuilt(bBenches, benchMat, 'benches', { cast: true, receive: true });
-  addBuilt(bGuardrail, guardrailMat, 'guardrails', { cast: true, receive: false });
+  addBuilt(bBenches, benchMat, 'benches', { cast: false, receive: true });
+  addBuilt(bGuardrail, guardrailMat, 'guardrails', { cast: false, receive: false });
   addBuilt(bHillsGrass, hillGrassMat, 'hills-grass', { cast: false, receive: true });
   addBuilt(bHillSand, hillSandMat, 'hills-sand', { cast: false, receive: true });
 
@@ -2708,11 +2708,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   paintMesh.receiveShadow = true;
   group.add(paintMesh);
   const containerMesh = makeInstanced(new THREE.BoxGeometry(1, 1, 1), containerMat, harborContainerItems, 'hafen-container');
-  containerMesh.castShadow = true;
+  containerMesh.castShadow = false;
   containerMesh.receiveShadow = true;
   group.add(containerMesh);
   const bollardMesh = makeInstanced(bollardGeo, lampMetalMat, harborBollardItems, 'hafen-poller');
-  bollardMesh.castShadow = true;
+  bollardMesh.castShadow = false;
   bollardMesh.receiveShadow = true;
   group.add(bollardMesh);
   const puddleMesh = makeInstanced(puddleGeo, puddleMat, puddleItems, 'puddles');
@@ -2817,10 +2817,9 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const update = (dt: number, playerX: number, playerZ: number): void => {
     harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
-    // Fenster-LOD v1.4: Hysterese statt hartem Wechsel bei 60 m.
-    // Detail an, sobald man unter 50 m ist; erst über 66 m wieder auf das einfache Fenster.
-    const LOD_ENTER = 50 * 50;
-    const LOD_LEAVE = 66 * 66;
+    // Fenster-LOD v1.7: frueher auf die grobe Stufe (2 Dreiecke pro Fenster).
+    const LOD_ENTER = 26 * 26;
+    const LOD_LEAVE = 34 * 34;
     for (const c of altCellMeshes) {
       const dx = playerX - c.cx;
       const dz = playerZ - c.cz;

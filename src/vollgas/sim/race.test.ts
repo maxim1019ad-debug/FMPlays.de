@@ -185,8 +185,8 @@ describe('Rennen mit Countdown, Gegnern und Zielwertung', () => {
   });
 
   it('Gegner fahren Runden auf der Strecke, keine Schienen: harte Gegner sind schneller als leichte', () => {
-    const soft = runSession('altstadt', 'leicht', 0, 90);
-    const hard = runSession('altstadt', 'hart', 0, 90);
+    const soft = runSession('altstadt', 'leicht', 0, 180);
+    const hard = runSession('altstadt', 'hart', 0, 180);
     const bestSoft = Math.min(...soft.racers.map((r) => r.finishTime ?? Infinity));
     const bestHard = Math.min(...hard.racers.map((r) => r.finishTime ?? Infinity));
     expect(Number.isFinite(bestSoft)).toBe(true);
@@ -199,4 +199,27 @@ describe('Rennen mit Countdown, Gegnern und Zielwertung', () => {
       expect(Math.abs(proj.lateral)).toBeLessThan(RACE_ROUTES.altstadt.maxLat + 2.0);
     }
   });
+
+  it('Gegner werden an der Wandgeometrie gebremst und bleiben auf der Strecke', () => {
+    const route = RACE_ROUTES.altstadt;
+    const session = new RaceSession();
+    session.start({ routeId: 'altstadt', laps: 2, level: 'hart' });
+    const grid = raceGrid(route);
+    const player = { ...grid[PLAYER_GRID_SLOT]!, speed: 0 };
+    const isBlocked = (x: number, z: number) => Math.abs(projectOnRoute(route, x, z).lateral) > 1.5;
+    let started = false;
+    let maxLat = 0;
+    for (let i = 0; i < 60 * 80; i += 1) {
+      const ev = session.update(1 / 60, player, isBlocked);
+      if (ev === 'start') started = true;
+      for (const r of session.racers) {
+        const lat = Math.abs(projectOnRoute(route, r.x, r.z).lateral);
+        if (lat > maxLat) maxLat = lat;
+      }
+    }
+    expect(started).toBe(true);
+    expect(session.wallCorrections).toBeGreaterThan(0);
+    expect(maxLat).toBeLessThan(1.7);
+  });
 });
+

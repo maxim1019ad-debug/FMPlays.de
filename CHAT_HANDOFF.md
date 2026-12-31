@@ -1,5 +1,16 @@
 # CHAT-HANDOFF – FMPlays
 
+## Runde: Vollgas v1.7 (31.12.2026) – Dreiecke, gewinnbare Rennen, Handy-Touch
+
+- **Version:** v1.7 in `shared/constants.ts`, `src/data/games.ts`, `games.test.ts`, `CREDITS.md`.
+- **Dreiecke:** Weniger Schattenwerfer in `world.ts` (nur Waende werfen Schatten, Dächer/Fachwerk/Details/Möbel/Bäume/Container/Poller nicht); Fenster-LOD 26/34 m; Gegner fahren nur mit kompaktem LOD (22k statt 45k, Detailmodell entfällt); Spielerauto-LOD wird erst jenseits 15 m Kameraabstand geladen/gezeigt.
+- **Messwerte Cloud-Browser (1280x720):** freie Fahrt 463k (v1.6 527–548k), Rennen Altstadt 550k (v1.6 734k), Handy 390x844 541k (v1.6 679k), Hafen 502k, Stadt 512k.
+- **Rennen:** `AI_STYLES` gedrosselt (leicht 7,6/7,2/6,8 m/s, mittel 10/9,5/9,0, hart 11,3/10,8/10,3); Gegner mit Wandkollision über `RaceSession.update(..., isBlocked)` und `wallCorrections`-Zähler; Unit-Test mit Blocker. Rennen Stadt (hart) per synthetischem KeyboardEvent (W/A/S/D, kein devAutopilot) gefahren: Platz 1, 220,49 s, 4 Überholmanöver (3 Gegner), 0 Wandkorrekturen der Gegner.
+- **Handy:** Echte Touch-Events per CDP bei 390x844 und 360x780: Gas 0→67,6 bzw. 62,9 km/h, Links/Rechts ändern Yaw; kein Überlauf, Knöpfe 64/80 px. Vollbildschalter: Fullscreen aktiv, per Escape/exitFullscreen beendet; Bewegungssensor: Schalter an, `aria-checked=true`.
+- **Tests:** `npx tsc --noEmit`, `npx vitest run` (165), `npm test` (130), `npm run build` grün.
+- **Screenshots:** `docs/screenshots/vollgas-v17-rennen-{altstadt,hafen,stadt}-1280x720.png`, `vollgas-v17-verkehr-1280x720.png` (5 Verkehrsautos), `vollgas-v17-handy-390x844.png`, `vollgas-v17-handy-360x780.png`, `vollgas-v17-handy-390x844-einstellungen.png`.
+- **Offen:** Kein Test auf echtem Handy; Cloud-FPS sind kein Handy-Maßstab.
+
 ## Runde: Europa-Krone v0.6 / Portal V2.3 (27.12.2026) – Spieler und Kamera
 
 - **Ziel:** Baustein B (Spieler, Kamera, Kollision) in `src/europa/player/` und `controls/`, Version Europa-Krone v0.5 → v0.6, Portal V2.2 → V2.3.

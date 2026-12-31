@@ -345,6 +345,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let pedVisual: PedestrianVisuals | null = null;
   let simTime = 0;
   const visuals = new Map<VehicleId, VehicleVisual>();
+  // v1.7: grobe Spielerauto-Stufe, erst jenseits von 15 m Kameraabstand geladen und gezeigt.
+  let sceneLoader: GLTFLoader | null = null;
+  const playerLods = new Map<VehicleId, VehicleVisual>();
+  const playerLodsLoading = new Set<VehicleId>();
   const gltfRoots: THREE.Object3D[] = [];
 
   // Auftrags-Zustand: laufender Auftrag, anvisierter Startpunkt, Sprung, freie Fahrt.
@@ -591,32 +595,25 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   };
 
   const updateRaceVisuals = () => {
+    // v1.7: Gegner fahren durchgehend mit dem kompakten LOD-Modell (ca. 22k Dreiecke).
+    // Das schwere Detailmodell (ca. 130k) wird im Rennen nicht mehr gezeigt.
     for (let i = 0; i < raceOpponents.length; i += 1) {
       const entry = raceOpponents[i]!;
       const racer = raceSession ? raceSession.racers[i] : null;
-      const pose = (visual: VehicleVisual) => {
-        if (!racer) {
-          visual.root.visible = false;
-          visual.setBrake(false);
-          return;
-        }
-        visual.root.visible = true;
-        visual.root.position.set(racer.x, 0, racer.z);
-        visual.root.rotation.set(0, racer.yaw, 0);
-        visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
-        for (const wheel of visual.wheels) wheel.rotation.x += racer.speed * 0.008;
-        for (const pivot of visual.frontPivots) pivot.rotation.y = -racer.steer;
-        visual.setBrake(racer.brake > 0.35);
-        visual.setHeadlights(false);
-      };
-      pose(entry.visual);
-      // Detailmodell nur nah (unter 30 m) und nur wenn die Bildrate es hergibt; sonst LOD.
-      const useDetail = !!entry.detail && !!racer && Math.hypot(racer.x - state.x, racer.z - state.z) < 30 && fpsEma > 55;
-      entry.visual.root.visible = !!racer && !useDetail;
-      if (entry.detail) {
-        pose(entry.detail);
-        entry.detail.root.visible = useDetail;
+      const visual = entry.visual;
+      if (!racer) {
+        visual.root.visible = false;
+        visual.setBrake(false);
+        continue;
       }
+      visual.root.visible = true;
+      visual.root.position.set(racer.x, 0, racer.z);
+      visual.root.rotation.set(0, racer.yaw, 0);
+      visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
+      for (const wheel of visual.wheels) wheel.rotation.x += racer.speed * 0.008;
+      for (const pivot of visual.frontPivots) pivot.rotation.y = -racer.steer;
+      visual.setBrake(racer.brake > 0.35);
+      visual.setHeadlights(false);
     }
   };
 
@@ -798,6 +795,57 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     prevWheelie = 0;
     accelSmooth = 0;
     snapCamera = true;
+  };
+
+  const ensurePlayerLod = (id: VehicleId) => {
+    if (playerLods.has(id) || playerLodsLoading.has(id) || !sceneLoader) return;
+    const loader = sceneLoader;
+    playerLodsLoading.add(id);
+    const base = getVehicle(id);
+    loader
+      .loadAsync(vehicleModelUrl(base, true))
+      .then((gltf) => {
+        if (disposed) return;
+        gltfRoots.push(gltf.scene);
+        const lod = buildVehicleVisual({ ...base, paint: tuningFor(tuningStore, id).paint ?? base.paint ?? 0xffffff }, gltf.scene);
+        lod.root.visible = false;
+        for (const meshObj of [lod.root]) {
+          meshObj.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.castShadow = false;
+              mesh.receiveShadow = false;
+            }
+          });
+        }
+        scene.add(lod.root);
+        playerLods.set(id, lod);
+      })
+      .catch(() => undefined)
+      .finally(() => playerLodsLoading.delete(id));
+  };
+
+  /** Zeigt das grobe Spielerauto-Modell, sobald die Kamera mehr als 15 m entfernt ist. */
+  const updatePlayerLod = () => {
+    const visual = visuals.get(vehicleId);
+    if (!visual) return;
+    const far = camera.position.distanceTo(visual.root.position) > 15;
+    if (far) ensurePlayerLod(vehicleId);
+    const lod = playerLods.get(vehicleId);
+    if (far && lod) {
+      visual.root.visible = false;
+      lod.root.visible = true;
+      lod.root.position.copy(visual.root.position);
+      lod.root.rotation.copy(visual.root.rotation);
+      lod.tilt.rotation.copy(visual.tilt.rotation);
+      const wheels = Math.min(lod.wheels.length, visual.wheels.length);
+      for (let i = 0; i < wheels; i += 1) lod.wheels[i]!.rotation.copy(visual.wheels[i]!.rotation);
+      const pivots = Math.min(lod.frontPivots.length, visual.frontPivots.length);
+      for (let i = 0; i < pivots; i += 1) lod.frontPivots[i]!.rotation.copy(visual.frontPivots[i]!.rotation);
+    } else {
+      if (!visual.root.visible) visual.root.visible = true;
+      if (lod) lod.root.visible = false;
+    }
   };
 
   const updateCamera = (dt: number) => {
@@ -1213,7 +1261,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
     // Rennen v1.4: Countdown, Gegner, Platzierung und Zielauswertung.
     if (!paused && raceSession && raceDef) {
-      const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed });
+      const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed }, (bx, bz) => world!.isBlocked(bx, bz));
       if (ev === 'start') audio.blip();
       if (raceSession.resolveCollisions(state)) {
         const visualNow = visuals.get(vehicleId);
@@ -1299,6 +1347,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     particles.update(dt);
     sparks.update(dt);
     updateCamera(dt);
+    updatePlayerLod();
     audio.update(state, spec, lastDrive.throttle, paused, dt);
 
     // Motion Blur nur bei hohem Tempo und guter Bildrate (oder per ?blur=1 erzwungen).
@@ -1337,6 +1386,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
+      sceneLoader = loader;
       let loaded = 0;
       const gltfScenes = new Map<VehicleId, THREE.Group>();
       for (const vehicle of VEHICLES) {
@@ -1381,14 +1431,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         const lodVisual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, lodScene.clone(true));
         stripOpponent(lodVisual);
         scene.add(lodVisual.root);
-        let detailVisual: VehicleVisual | null = null;
-        const detailSource = gltfScenes.get(modelId);
-        if (detailSource) {
-          detailVisual = buildVehicleVisual({ ...baseSpec, paint: racePaints[i]! }, detailSource.clone(true));
-          stripOpponent(detailVisual);
-          scene.add(detailVisual.root);
-        }
-        raceOpponents.push({ visual: lodVisual, detail: detailVisual, model: modelId });
+        raceOpponents.push({ visual: lodVisual, detail: null, model: modelId });
       }
 
       world = buildWorld(scene, assets, { shadowMapSize: 1024 });
@@ -1480,7 +1523,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             hafenPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-hafen-quay').length : 0,
             altstadtPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-altstadt-markt').length : 0,
           },
-          race: raceSession ? { hud: raceSession.hud(), route: raceSession.route ? { id: raceSession.route.id, length: Math.round(raceSession.route.length * 10) / 10, points: raceSession.route.points, cornerSpeed: raceSession.route.cornerSpeed } : null, racers: raceSession.racers.map((r) => ({ x: Math.round(r.x * 10) / 10, z: Math.round(r.z * 10) / 10, yaw: Math.round(r.yaw * 100) / 100, speed: Math.round(r.speed * 10) / 10, s: Math.round(r.s * 10) / 10, lap: r.lap, lateral: Math.round(r.lateral * 100) / 100, finished: r.finished, finishTime: r.finishTime })) } : null,
+          race: raceSession ? { hud: raceSession.hud(), wallCorrections: raceSession.wallCorrections, route: raceSession.route ? { id: raceSession.route.id, length: Math.round(raceSession.route.length * 10) / 10, points: raceSession.route.points, cornerSpeed: raceSession.route.cornerSpeed } : null, racers: raceSession.racers.map((r) => ({ x: Math.round(r.x * 10) / 10, z: Math.round(r.z * 10) / 10, yaw: Math.round(r.yaw * 100) / 100, speed: Math.round(r.speed * 10) / 10, s: Math.round(r.s * 10) / 10, lap: r.lap, lateral: Math.round(r.lateral * 100) / 100, finished: r.finished, finishTime: r.finishTime })) } : null,
           mission: {
             running: missionRun.status === 'running' ? missionRun.def?.id ?? null : null,
             status: missionRun.status,
@@ -1669,6 +1712,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       raceOpponents.length = 0;
       for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
       if (missionRoot) disposeObject(missionRoot);
+      for (const lod of playerLods.values()) lod.dispose();
+      playerLods.clear();
       for (const visual of visuals.values()) visual.dispose();
       for (const root of gltfRoots) disposeObject(root);
       visuals.clear();
