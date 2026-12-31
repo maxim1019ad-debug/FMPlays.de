@@ -64,10 +64,32 @@ import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
 import { createParkedVisuals, type ParkedVisuals } from './parkedVisual.ts';
 import { createHighwayVisuals, type HighwayVisuals } from './highwayVisual.ts';
 import { createLandscape } from './landscape.ts';
+import { createFuelVisuals, type FuelVisuals } from './fuelVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
 import { districtAt } from '../sim/districts.ts';
+import {
+  FUEL_STORAGE_KEY,
+  KM_REWARD_EURO,
+  KM_REWARD_METERS,
+  addFuelKm,
+  emptyFuelStore,
+  fuelEntry,
+  fuelPercent,
+  fuelProfile,
+  fuelUsedLiters,
+  isFuelEmpty,
+  isFuelLow,
+  parseFuelStore,
+  rangeKm,
+  serializeFuelStore,
+  setFuelLiters,
+  stationNear,
+  withFuelEntry,
+  type FuelStore,
+  type StationNearInfo,
+} from '../sim/fuel.ts';
 import {
   headlightsOn,
   isWetMood,
@@ -129,6 +151,22 @@ export interface VollgasSnapshot {
   race: RaceHud | null;
   /** Auswertung nach dem Zieleinlauf (bis Neustart oder Verlassen). */
   raceResult: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null;
+  /** Tank, Reichweite und Gesamtstrecke des aktiven Fahrzeugs (v1.10). */
+  fuel: FuelHud;
+  /** Nächste Tankstelle in der Nähe (für das Tanken-Panel). */
+  station: StationNearInfo | null;
+}
+
+export interface FuelHud {
+  liters: number;
+  capacity: number;
+  percent: number;
+  rangeKm: number;
+  baseConsumption: number;
+  low: boolean;
+  empty: boolean;
+  kmTotal: number;
+  kmRewardMeters: number;
 }
 
 export interface DealerInfo {
@@ -168,6 +206,8 @@ export interface VollgasEngineOptions {
   onCameraChange?: (mode: CameraMode) => void;
   onMissionFinished?: (result: FinishPayload) => void;
   onFreeRideBank?: (amount: number) => void;
+  /** Kilometer-Prämie (v1.10): Betrag in Euro und Kilometer. */
+  onKmReward?: (amount: number, km: number) => void;
   onTestDriveEnd?: (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => void;
 }
 
@@ -183,6 +223,8 @@ export interface VollgasEngine {
   setCameraMode(mode: CameraMode): void;
   cycleCamera(): CameraMode;
   resetVehicle(): void;
+  /** Tankt die angegebene Menge Liter (auf den Tank begrenzt) und speichert den Tankstand. */
+  refuel(liters: number): void;
   /** Startet das letzte Rennen neu (nach dem Ziel, ohne Neuladen). */
   restartRace(): void;
   startAudio(): void;
@@ -290,6 +332,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setCameraMode: noop,
       cycleCamera: () => 'chase',
       resetVehicle: noop,
+      refuel: noop,
       restartRace: noop,
       startAudio: noop,
       setMuted: noop,
@@ -348,7 +391,44 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let trafficVisual: TrafficVisuals | null = null;
   let parkedVisual: ParkedVisuals | null = null;
   let highwayVisual: HighwayVisuals | null = null;
-  let landscapeVisual: { dispose(): void } | null = null;
+  let fuelVisual: FuelVisuals | null = null;
+  let landscapeVisual: { update?(dt: number): void; dispose(): void } | null = null;
+  // v1.10: Tankstand und Kilometer je Fahrzeug (localStorage), Kilometer-Prämie.
+  const loadFuelStore = (): FuelStore => {
+    if (typeof window === 'undefined') return emptyFuelStore();
+    try {
+      return parseFuelStore(window.localStorage.getItem(FUEL_STORAGE_KEY));
+    } catch {
+      return emptyFuelStore();
+    }
+  };
+  let fuelStore: FuelStore = loadFuelStore();
+  let fuelRewardMeters = 0;
+  let fuelSaveTimer = 0;
+  const saveFuelStore = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(FUEL_STORAGE_KEY, serializeFuelStore(fuelStore));
+    } catch {
+      // Speichern ist optional.
+    }
+  };
+  const fuelHud = (): FuelHud => {
+    const entry = fuelEntry(fuelStore, spec);
+    const prof = fuelProfile(spec);
+    const pct = fuelPercent(spec, entry.liters);
+    return {
+      liters: Math.round(entry.liters * 10) / 10,
+      capacity: prof.capacity,
+      percent: Math.round(pct * 10) / 10,
+      rangeKm: Math.round(rangeKm(spec, entry.liters)),
+      baseConsumption: prof.base,
+      low: isFuelLow(spec, entry.liters),
+      empty: isFuelEmpty(entry.liters),
+      kmTotal: Math.round((entry.kmMeters / 1000) * 100) / 100,
+      kmRewardMeters: Math.round(fuelRewardMeters),
+    };
+  };
   let peds: PedestrianSystem | null = null;
   let pedVisual: PedestrianVisuals | null = null;
   let simTime = 0;
@@ -483,6 +563,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
       race: raceSession ? raceSession.hud() : null,
       raceResult: raceOutcome,
+      fuel: fuelHud(),
+      station: stationNear(state.x, state.z, simTime),
       dynamic,
       timeOfDay: Math.round(phase * 1000) / 1000,
       rain,
@@ -1133,6 +1215,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     } else if (devAutopilot && raceSession) {
       lastDrive = paused ? makeInput() : autoRaceInput(raceSession, state.speed, dt);
     }
+    // v1.10: Leerer Tank -> Motor nimmt kein Gas mehr an (Auto rollt aus).
+    if (!paused && isFuelEmpty(fuelEntry(fuelStore, spec).liters)) {
+      lastDrive.throttle = 0;
+    }
+    const fuelPrevX = state.x;
+    const fuelPrevZ = state.z;
     const speedBefore = state.speed;
     if (!paused) {
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
@@ -1149,6 +1237,36 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           const excess = pj.lateral - Math.sign(pj.lateral) * limit;
           state.x += excess * pj.tz;
           state.z -= excess * pj.tx;
+        }
+      }
+    }
+    // v1.10: Verbrauch nach Tempo und Gas, gefahrene Kilometer und Kilometer-Prämie.
+    if (!paused) {
+      const entry = fuelEntry(fuelStore, spec);
+      if (isFuelEmpty(entry.liters)) {
+        if (entry.liters !== 0) fuelStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: 0 });
+      } else {
+        const burnThrottle = Math.max(0, lastDrive.throttle) + (state.speed < -0.5 ? 0.4 : 0);
+        const used = fuelUsedLiters(spec, Math.abs(state.speed), burnThrottle, dt);
+        let nextStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: Math.max(0, entry.liters - used) });
+        // Nur vorwärts selbst gefahrene Strecke zählt für Kilometer und Prämie.
+        const dx = state.x - fuelPrevX;
+        const dz = state.z - fuelPrevZ;
+        const moved = Math.hypot(dx, dz);
+        const forward = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
+        if (moved > 0.0001 && moved < 8 && state.speed > 1.0 && forward > moved * 0.5) {
+          nextStore = addFuelKm(nextStore, spec, moved);
+          fuelRewardMeters += moved;
+          while (fuelRewardMeters >= KM_REWARD_METERS) {
+            fuelRewardMeters -= KM_REWARD_METERS;
+            options.onKmReward?.(KM_REWARD_EURO, KM_REWARD_METERS / 1000);
+          }
+        }
+        fuelStore = nextStore;
+        fuelSaveTimer -= dt;
+        if (fuelSaveTimer <= 0) {
+          fuelSaveTimer = 1.5;
+          saveFuelStore();
         }
       }
     }
@@ -1236,6 +1354,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     rainSys?.update(dt, state.x, state.z);
     trafficVisual?.update(simTime, state.x, state.z);
     highwayVisual?.update(dt);
+    landscapeVisual?.update?.(dt);
+    fuelVisual?.update(dt);
     parkedVisual?.update(state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
@@ -1455,6 +1575,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       for (const c of dealerVisual.colliders) world.colliders.push(c);
       landscapeVisual = createLandscape(scene, assets);
       highwayVisual = createHighwayVisuals(scene, assets);
+      fuelVisual = createFuelVisuals(scene, assets);
+      for (const c of fuelVisual.colliders) world.colliders.push(c);
       buildMissionVisuals();
       particles = createParticles(200);
       scene.add(particles.points);
@@ -1503,6 +1625,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         w.__vollgasSetRender = (on: boolean) => {
           devSkipRender = !on;
         };
+        w.__vollgasSetFuel = (liters: number) => {
+          const entry = fuelEntry(fuelStore, spec);
+          fuelStore = setFuelLiters(fuelStore, spec, liters);
+          if (entry.kmMeters > 0) fuelStore = withFuelEntry(fuelStore, spec.id, { liters: Math.min(fuelProfile(spec).capacity, Math.max(0, liters)), kmMeters: entry.kmMeters });
+          saveFuelStore();
+          pushSnapshot();
+        };
+        w.__vollgasBlocked = (x: number, z: number) => (world ? world.isBlocked(x, z) : true);
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
           player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
@@ -1515,6 +1645,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           peds: peds!.debug(),
           render: { drawCalls: lastDrawCalls, triangles: lastTriangles, fps: Math.round(fpsEma) },
           highway: highwayVisual ? highwayVisual.debug() : null,
+          fuel: fuelHud(),
+          station: stationNear(state.x, state.z, simTime),
           audio: audio.debug(),
           physics: {
             speed: Math.round(state.speed * 100) / 100,
@@ -1587,6 +1719,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       applyVisual(0, 'road');
       trafficVisual.update(simTime, state.x, state.z);
       highwayVisual?.update(0);
+      fuelVisual?.update(0);
       parkedVisual?.update(state.x, state.z);
       pedVisual?.update(0, simTime, state.x, state.z);
 
@@ -1656,6 +1789,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         return;
       }
       resetVehicleInternal();
+      pushSnapshot();
+    },
+    refuel: (liters: number) => {
+      if (!Number.isFinite(liters) || liters <= 0) return;
+      const entry = fuelEntry(fuelStore, spec);
+      fuelStore = setFuelLiters(fuelStore, spec, entry.liters + liters);
+      saveFuelStore();
       pushSnapshot();
     },
     restartRace: () => {
@@ -1729,6 +1869,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trafficVisual?.dispose();
       highwayVisual?.dispose();
       landscapeVisual?.dispose();
+      fuelVisual?.dispose();
       parkedVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();

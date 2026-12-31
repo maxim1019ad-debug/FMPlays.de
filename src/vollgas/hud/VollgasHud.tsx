@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Menu, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
@@ -7,6 +7,7 @@ import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } fro
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
+import { formatPrice, refuelPlan } from '../sim/fuel.ts';
 import { moodLabel as weatherMoodLabel } from '../sim/weather.ts';
 
 interface VollgasHudProps {
@@ -40,6 +41,10 @@ interface VollgasHudProps {
   /** Rennen: nach dem Ziel neu starten oder verlassen. */
   onRestartRace: () => void;
   onLeaveRace: () => void;
+  /** Tanken: Liter und Preis pro Liter (Seite zieht Geld ab und füllt den Tank). */
+  onRefuel: (liters: number, price: number) => void;
+  /** Kurz aufgeblendete Kilometer-Prämie. */
+  kmReward: { id: number; amount: number; km: number } | null;
 }
 
 interface HudButtonProps {
@@ -93,7 +98,7 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
   return (
     <div
       data-testid="vollgas-mission-hud"
-      className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+      className="pointer-events-auto absolute right-3 top-[18.8rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -178,7 +183,7 @@ function RacePanel({ race, onAbort }: { race: RaceHud; onAbort: () => void }) {
   return (
     <div
       data-testid="vollgas-race-hud"
-      className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#1a211d]/95 p-3 sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2"
+      className="pointer-events-auto absolute right-3 top-[18.8rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#1a211d]/95 p-3 sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -254,6 +259,8 @@ export function VollgasHud({
   onEndTestDrive,
   onRestartRace,
   onLeaveRace,
+  onRefuel,
+  kmReward,
 }: VollgasHudProps) {
   const ownedStats = useMemo(
     () =>
@@ -277,6 +284,28 @@ export function VollgasHud({
   const rpm = Math.round(snapshot.rpmNorm * 100);
   const combo = snapshot.freeRideCombo;
   const comboPay = freeRoamPayout(combo);
+  const fuel = snapshot.fuel;
+  const fuelPct = Math.round(fuel.percent);
+  const station = snapshot.station;
+  const fuelVehicle = getVehicle(snapshot.vehicleId);
+  const fillPlan = station ? refuelPlan(fuelVehicle, fuel.liters, station.price) : null;
+  const [dismissedStation, setDismissedStation] = useState<string | null>(null);
+  const [fuelNote, setFuelNote] = useState(false);
+  const wasLow = useRef(false);
+  useEffect(() => {
+    if (!station?.near) setDismissedStation(null);
+  }, [station?.near, station?.id]);
+  useEffect(() => {
+    if (fuel.low && !fuel.empty && !wasLow.current) {
+      setFuelNote(true);
+      wasLow.current = true;
+      const t = window.setTimeout(() => setFuelNote(false), 5000);
+      return () => window.clearTimeout(t);
+    }
+    if (!fuel.low) wasLow.current = false;
+    return undefined;
+  }, [fuel.low, fuel.empty]);
+  const showFuelPanel = !!station?.near && dismissedStation !== station.id && !snapshot.mission && !snapshot.testDrive && !snapshot.race;
   const mapTarget = snapshot.dealer.target
     ? { x: 36, z: 188.5 }
     : snapshot.mission
@@ -456,7 +485,7 @@ export function VollgasHud({
       {!snapshot.mission && snapshot.testDrive && (
         <div
           data-testid="vollgas-testdrive"
-          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[18.8rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -488,7 +517,7 @@ export function VollgasHud({
       {!snapshot.mission && !snapshot.testDrive && snapshot.dealer.target && (
         <div
           data-testid="vollgas-dealer-panel"
-          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[18.8rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -531,6 +560,96 @@ export function VollgasHud({
         </button>
       )}
 
+      {/* Tanken-Panel: öffnet sich beim Anfahren an eine Tankstelle */}
+      {showFuelPanel && station && fillPlan && (
+        <div
+          data-testid="vollgas-fuel-panel"
+          className="pointer-events-auto absolute right-3 top-[18.8rem] z-40 w-[min(16.5rem,calc(100vw-1.5rem))] rounded-lg border border-[#2f3b34] bg-[#101513]/95 p-3 shadow-xl sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#c6a15b]">
+                <Fuel className="h-3.5 w-3.5" /> Tankstelle
+              </p>
+              <p className="truncate text-sm font-extrabold leading-tight text-[#f3efe4]">{station.name}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedStation(station.id)}
+              data-testid="vollgas-fuel-close"
+              aria-label="Tanken abbrechen"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-[#2f3b34] bg-[#101513] text-[#f3efe4] hover:bg-[#2f3b34]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-lg border border-[#2f3b34] bg-[#101513] px-2 py-2 text-center">
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Liter</p>
+              <p data-testid="vollgas-fuel-liters" className="font-mono text-sm font-black text-[#f3efe4]">{fillPlan.liters.toFixed(1).replace('.', ',')} L</p>
+            </div>
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Preis / Liter</p>
+              <p data-testid="vollgas-fuel-price" className="font-mono text-sm font-black text-[#f3efe4]">{formatPrice(station.price)} €</p>
+            </div>
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Kosten</p>
+              <p data-testid="vollgas-fuel-cost" className="font-mono text-sm font-black text-[#c6a15b]">{fillPlan.cost} €</p>
+            </div>
+          </div>
+          <p className="mt-1.5 text-[9px] font-semibold text-[#a8ada3]">
+            Tank: {fuel.liters.toFixed(1).replace('.', ',')} von {fuel.capacity} L · Reichweite {fuel.rangeKm} km · Geld {formatMoney(money)}
+          </p>
+          {station.near && fillPlan.liters <= 0.04 && (
+            <p className="mt-1 text-[10px] font-bold text-[#2f8f64]">Tank ist voll.</p>
+          )}
+          {fillPlan.liters > 0.04 && money < fillPlan.cost && (
+            <p data-testid="vollgas-fuel-nomoney" className="mt-1 text-[10px] font-bold text-[#b54b3c]">Nicht genug Geld für eine volle Tankfüllung.</p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              data-testid="vollgas-fuel-confirm"
+              disabled={fillPlan.liters <= 0.04 || money < fillPlan.cost}
+              onClick={() => onRefuel(fillPlan.liters, station.price)}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-md border border-[#2f6b4b] bg-[#2f6b4b] px-3 text-xs font-extrabold text-[#f3efe4] hover:bg-[#386f52] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Fuel className="h-4 w-4" /> Tanken
+            </button>
+            <button
+              type="button"
+              data-testid="vollgas-fuel-cancel"
+              onClick={() => setDismissedStation(station.id)}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2f3b34] bg-[#101513] px-3 text-[10px] font-extrabold uppercase tracking-wider text-[#f3efe4] hover:border-[#a8ada3]"
+            >
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Kurz aufgeblendete Kilometer-Prämie (+100 € / 1,0 km) */}
+      {kmReward && (
+        <div
+          key={kmReward.id}
+          data-testid="vollgas-km-reward"
+          className="pointer-events-none absolute bottom-[10.5rem] right-3 z-40 flex items-center gap-2 rounded-lg border border-[#c6a15b]/70 bg-[#101513]/95 px-3 py-2 text-xs font-black text-[#c6a15b] shadow-xl sm:bottom-8 sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
+        >
+          <span className="font-mono text-sm">+{kmReward.amount} €</span>
+          <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#f3efe4]">/ {kmReward.km.toFixed(1).replace('.', ',')} km</span>
+        </div>
+      )}
+
+      {/* Kurze Tankwarnung bei 15 % */}
+      {fuelNote && !fuel.empty && (
+        <div
+          data-testid="vollgas-fuel-note"
+          className="pointer-events-none absolute bottom-[10.5rem] right-3 z-40 rounded-lg border border-[#c6a15b]/70 bg-[#101513]/95 px-3 py-2 text-[11px] font-extrabold text-[#c6a15b] shadow-xl sm:bottom-8 sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
+        >
+          Tank fast leer – noch {fuel.rangeKm} km
+        </div>
+      )}
+
       {/* Karte mit Händler-Symbol */}
       <div className="absolute bottom-[9.5rem] left-3 z-20 sm:bottom-12">
         <VollgasMinimap
@@ -547,7 +666,7 @@ export function VollgasHud({
       {!snapshot.mission && !snapshot.testDrive && !snapshot.dealer.target && snapshot.missionTarget && (
         <div
           data-testid="vollgas-mission-target"
-          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[18.8rem] z-30 w-[min(13.5rem,52vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/90 p-2.5   sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -641,6 +760,50 @@ export function VollgasHud({
                 background: snapshot.rpmNorm > 0.86 ? '#b54b3c' : '#2f6b4b',
               }}
             />
+          </div>
+
+          {/* Tankbalken mit Reichweite und Warnleuchte (v1.10) */}
+          <div className="mt-2.5 border-t border-[#2f3b34] pt-2">
+            <div className="flex items-center gap-2">
+              <span className={`text-[8px] font-black uppercase tracking-[0.14em] ${fuel.empty ? 'text-[#b54b3c]' : fuel.low ? 'text-[#c6a15b]' : 'text-[#a8ada3]'}`}>Tank</span>
+              <div
+                data-testid="vollgas-fuel-bar"
+                data-percent={fuelPct}
+                className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#2f3b34]"
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-200"
+                  style={{
+                    width: `${Math.max(2, Math.min(100, fuel.percent))}%`,
+                    background: fuel.empty ? '#b54b3c' : fuel.low ? '#c6a15b' : '#2f6b4b',
+                  }}
+                />
+              </div>
+              <span data-testid="vollgas-fuel-range" className="font-mono text-[9px] font-bold leading-none text-[#f3efe4] tabular-nums">
+                {fuel.rangeKm} km
+              </span>
+              {(fuel.low || fuel.empty) && (
+                <span
+                  data-testid="vollgas-fuel-low"
+                  className={`animate-pulse rounded px-1 py-0.5 text-[7px] font-black uppercase tracking-wider ${
+                    fuel.empty ? 'bg-[#b54b3c] text-white' : 'bg-[#c6a15b] text-[#101513]'
+                  }`}
+                >
+                  {fuel.empty ? 'Leer' : 'Reserve'}
+                </span>
+              )}
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[8px] font-semibold text-[#a8ada3]">
+              <span data-testid="vollgas-fuel-liters-hud" className="font-mono whitespace-nowrap">
+                {fuel.liters.toFixed(1).replace('.', ',')}/{fuel.capacity} L
+              </span>
+              <span
+                data-testid={fuel.empty ? 'vollgas-fuel-empty' : 'vollgas-fuel-km-total'}
+                className={`truncate ${fuel.empty ? 'font-bold text-[#b54b3c]' : fuel.low ? 'font-bold text-[#c6a15b]' : ''}`}
+              >
+                {fuel.empty ? 'Motor aus – tanken' : fuel.low ? 'Fast leer' : `Gesamt ${fuel.kmTotal.toFixed(1).replace('.', ',')} km`}
+              </span>
+            </div>
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#2f3b34] pt-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#a8ada3]">

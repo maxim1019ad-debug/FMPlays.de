@@ -1,5 +1,13 @@
 # Credits – FMPlays
 
+## Vollgas v1.10 – Tank, Tankstellen und Dorf/See
+
+Eigene Umsetzung ohne fremde Marken: Tankbalken mit Reichweite, Verbrauch je Fahrzeug,
+fünf Tankstellen mit Dach, Zapfsäulen, Shop und Preisschild, Kilometer-Prämie (100 €/km)
+sowie überarbeitetes Dorf (Fassaden, Dächer, Zäune, Höfe) und See (Sandstrand, Schilf,
+Steg, Uferweg). Alle Texturen stammen weiter aus den gemeinfreien CC0-Beständen
+(Poly Haven: Asphalt, Beton, Sand, Gras, Putz, Dachziegel) bzw. werden prozedural erzeugt.
+
 ## Vollgas v1.9 – Autobahn und Landschaft
 
 - Autobahnring, Anschlussstellen, Schilder, Brücken und Autobahn-Verkehr sind eigene prozedurale 3D-Geometrie (keine Fremdmodelle).

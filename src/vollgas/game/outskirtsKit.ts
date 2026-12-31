@@ -195,7 +195,7 @@ export function createOutskirtMaterials(assets: VollgasAssets): OutskirtMaterial
   const paintYellow = mat(new THREE.MeshStandardMaterial({ color: 0xd8b75c, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide }));
   const concrete = mat(new THREE.MeshStandardMaterial({ map: t('concrete'), color: 0xe2ded4, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.55, side: THREE.DoubleSide }));
   const sand = mat(new THREE.MeshStandardMaterial({ map: t('sand'), color: 0xfff2d8, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.65, side: THREE.DoubleSide }));
-  const dirt = mat(new THREE.MeshStandardMaterial({ map: t('sand'), color: 0xfff0d0, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.65, side: THREE.DoubleSide }));
+  const dirt = mat(new THREE.MeshStandardMaterial({ map: t('sand'), color: 0xe9e4d8, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.65, side: THREE.DoubleSide }));
   const grass = mat(new THREE.MeshStandardMaterial({ map: t('grass'), color: 0xc2d09c, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.55, side: THREE.DoubleSide }));
   const water = mat(new THREE.MeshStandardMaterial({ color: 0x2c505b, roughness: 0.24, metalness: 0.12, envMapIntensity: 0.45, transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
   const metal = mat(new THREE.MeshStandardMaterial({ color: 0xa9aeb2, roughness: 0.45, metalness: 0.7, envMapIntensity: 0.9, side: THREE.DoubleSide }));

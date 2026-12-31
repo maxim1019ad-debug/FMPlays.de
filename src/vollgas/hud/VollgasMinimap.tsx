@@ -3,6 +3,7 @@ import { DEALER, PLAZA, TRACK_PATH } from '../sim/track.ts';
 import { ALTSTADT_SQUARE, DISTRICTS, HAFEN_WATER } from '../sim/districts.ts';
 import { HW_RADIUS, HW_ROADS } from '../sim/highway.ts';
 import { LAKE, VILLAGE } from '../game/landscape.ts';
+import { FUEL_STATIONS } from '../sim/fuel.ts';
 import { WORLD_RADIUS } from '../shared/constants.ts';
 
 interface VollgasMinimapProps {
@@ -103,6 +104,24 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       }
       ctx.fillStyle = '#8a5a44';
       for (const [ox, oz] of [[-3, -1], [3, 0], [0, 1]]) ctx.fillRect(vx + ox - 1, vz + oz - 1, 2.2, 1.1);
+    }
+
+    // Tankstellen als kleine Symbole.
+    for (const st of FUEL_STATIONS) {
+      const [sx, sz] = toMap(st.x, st.z);
+      ctx.fillStyle = '#2b2a26';
+      ctx.beginPath();
+      ctx.roundRect(sx - 3.1, sz - 3.1, 6.2, 6.2, 1.4);
+      ctx.fill();
+      ctx.fillStyle = '#e0a83f';
+      ctx.beginPath();
+      ctx.roundRect(sx - 2.4, sz - 2.4, 4.8, 4.8, 1);
+      ctx.fill();
+      ctx.fillStyle = '#2b2015';
+      ctx.font = '900 4.6px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('T', sx, sz + 0.3);
     }
 
     // Neue Viertel als eigene Flächen mit Farbe und Namen.
