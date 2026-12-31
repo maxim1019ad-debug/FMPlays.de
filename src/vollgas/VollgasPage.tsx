@@ -168,6 +168,7 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     testDrive: null,
     fuel: { liters: fuelProfile(vehicle).capacity, capacity: fuelProfile(vehicle).capacity, percent: 100, rangeKm: Math.round(rangeKm(vehicle, fuelProfile(vehicle).capacity)), baseConsumption: fuelProfile(vehicle).base, low: false, empty: false, kmTotal: 0, kmRewardMeters: 0 },
     station: null,
+    police: { level: 0, maxLevel: 5, heat: 0, heatPercent: 0, chaseUnits: 0, totalUnits: 0, helicopter: false, seen: false, unseen: 0, grace: 0, bust: 0, message: null, messageKey: 0, sirenDistance: null },
   };
 }
 
@@ -265,6 +266,7 @@ export default function VollgasPage() {
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [toast, setToast] = useState<GameToast | null>(null);
   const [kmReward, setKmReward] = useState<{ id: number; amount: number; km: number } | null>(null);
+  const [caughtFine, setCaughtFine] = useState<{ id: number; fine: number; level: number } | null>(null);
   const dailyId = useMemo(() => dailyMissionFor(dateKey(new Date())).id, []);
   const [error, setError] = useState<string | null>(null);
   // Kein Startbildschirm: nach dem Laden sitzt Max direkt im Auto und kann fahren.
@@ -362,6 +364,12 @@ export default function VollgasPage() {
     return () => window.clearTimeout(timer);
   }, [kmReward]);
 
+  useEffect(() => {
+    if (!caughtFine) return;
+    const timer = window.setTimeout(() => setCaughtFine(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [caughtFine]);
+
   const commitSave = useCallback((next: Progress) => {
     progressRef.current = next;
     setSave(next);
@@ -419,6 +427,15 @@ export default function VollgasPage() {
     [commitSave],
   );
 
+  const handleCaught = useCallback(
+    (fine: number, level: number) => {
+      const current = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...current, money: Math.max(0, current.money - Math.max(0, fine)) });
+      setCaughtFine({ id: Date.now() + Math.random(), fine, level });
+    },
+    [commitSave],
+  );
+
   const handleRefuel = useCallback(
     (liters: number, price: number) => {
       const current = progressRef.current ?? { money: 0, best: {} };
@@ -448,8 +465,8 @@ export default function VollgasPage() {
     [showToast],
   );
 
-  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward });
-  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward };
+  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught });
+  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -913,6 +930,7 @@ export default function VollgasPage() {
         onMissionFinished: (result) => engineCbRef.current.finished(result),
         onFreeRideBank: (amount) => engineCbRef.current.freeBank(amount),
         onKmReward: (amount, km) => engineCbRef.current.kmReward(amount, km),
+        onCaught: (fine, level) => engineCbRef.current.caught(fine, level),
         onTestDriveEnd: (info) => engineCbRef.current.testEnd(info),
       });
     } catch (err) {
@@ -1012,6 +1030,7 @@ export default function VollgasPage() {
             onLeaveRace={() => engineRef.current?.abortMission()}
             onRefuel={handleRefuel}
             kmReward={kmReward}
+            caughtFine={caughtFine}
           />
           {touch && <TouchControls input={input} />}
         </>

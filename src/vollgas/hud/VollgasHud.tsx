@@ -45,6 +45,8 @@ interface VollgasHudProps {
   onRefuel: (liters: number, price: number) => void;
   /** Kurz aufgeblendete Kilometer-Prämie. */
   kmReward: { id: number; amount: number; km: number } | null;
+  /** Erwischt worden (v1.11): kurze Schwarzblende mit Strafe. */
+  caughtFine: { id: number; fine: number; level: number } | null;
 }
 
 interface HudButtonProps {
@@ -261,6 +263,7 @@ export function VollgasHud({
   onLeaveRace,
   onRefuel,
   kmReward,
+  caughtFine,
 }: VollgasHudProps) {
   const ownedStats = useMemo(
     () =>
@@ -314,8 +317,31 @@ export function VollgasHud({
         ? { x: 36, z: 188.5 }
         : null;
 
+  const police = snapshot.police;
+  const wantedStars = [1, 2, 3, 4, 5];
+
   return (
     <div className="vg-ui vg-hud pointer-events-none absolute inset-0 z-20 select-none">
+      {/* Erwischt (v1.11): kurze Schwarzblende mit Strafe, kein Spielstand-Reset */}
+      {caughtFine && (
+        <div
+          key={caughtFine.id}
+          data-testid="vollgas-busted"
+          className="pointer-events-none absolute inset-0 z-[70] grid place-items-center bg-black/95 px-6 text-center"
+        >
+          <div>
+            <p
+              data-testid="vollgas-busted-text"
+              className="font-display text-3xl font-extrabold italic leading-tight text-[#f3efe4] sm:text-5xl"
+            >
+              Erwischt – Strafe {caughtFine.fine} €
+            </p>
+            <p className="mt-3 text-xs font-bold uppercase tracking-[0.16em] text-[#a8ada3]">
+              Fahndung beendet · du bist wieder frei
+            </p>
+          </div>
+        </div>
+      )}
       {/* Regen: leichter Schleier und ein paar Tropfen auf der Linse */}
       {snapshot.rain && (
         <div
@@ -398,6 +424,70 @@ export function VollgasHud({
           </HudButton>
         </div>
       </div>
+
+      {/* Polizei-Fahndung (v1.11): Stufe 1–5 als Balken, Status und kurze Meldung */}
+      {police.level > 0 && (
+        <div
+          data-testid="vollgas-wanted"
+          data-level={police.level}
+          className="pointer-events-none absolute right-3 top-[18.75rem] z-30 w-[min(11.25rem,43vw)] rounded-lg border border-[#2f3b34] bg-[#101513]/92 p-2.5 sm:left-3 sm:right-auto sm:top-[4.35rem] sm:w-[13.75rem] sm:p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className={`text-[9px] font-black uppercase tracking-[0.16em] ${police.level >= 4 ? 'text-[#c6594a]' : 'text-[#c6a15b]'}`}>
+              Fahndung
+            </span>
+            <span data-testid="vollgas-wanted-level" className="font-mono text-[11px] font-black leading-none text-[#f3efe4]">
+              Stufe {police.level}/{police.maxLevel}
+            </span>
+          </div>
+          <div className="mt-2 flex gap-1" data-testid="vollgas-wanted-stars" aria-hidden="true">
+            {wantedStars.map((n) => (
+              <span
+                key={n}
+                data-testid={`vollgas-wanted-star-${n}`}
+                data-on={n <= police.level ? '1' : '0'}
+                className="h-1.5 flex-1 rounded-full"
+                style={{
+                  background: n <= police.level ? (police.level >= 4 ? '#c6594a' : police.level >= 2 ? '#c6a15b' : '#8fa66c') : '#2f3b34',
+                  boxShadow: n <= police.level ? '0 0 6px rgba(198,161,91,0.35)' : 'none',
+                }}
+              />
+            ))}
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[8px] font-bold leading-tight text-[#a8ada3]">
+            <span data-testid="vollgas-wanted-status" className={police.seen ? 'text-[#f3efe4]' : 'text-[#8fa66c]'}>
+              {police.helicopter
+                ? police.seen
+                  ? 'Hubschrauber im Licht'
+                  : 'Aus dem Licht – weiter weg!'
+                : police.seen
+                  ? 'In Sicht – weg fahren!'
+                  : `Außer Sicht – noch ${Math.max(0, Math.ceil(police.grace - police.unseen))} s`}
+            </span>
+            <span data-testid="vollgas-wanted-units" className="whitespace-nowrap font-mono">
+              {police.chaseUnits} Verfolger{police.helicopter ? ' + Heli' : ''}
+            </span>
+          </div>
+          <div
+            data-testid="vollgas-wanted-progress"
+            data-seen={police.seen ? '1' : '0'}
+            className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#2f3b34]"
+          >
+            <div
+              className="h-full rounded-full transition-[width] duration-200"
+              style={{
+                width: `${police.seen ? 100 : Math.min(100, Math.max(0, (police.unseen / Math.max(0.1, police.grace)) * 100))}%`,
+                background: police.seen ? '#c6594a' : '#8fa66c',
+              }}
+            />
+          </div>
+          {police.message && (
+            <p data-testid="vollgas-wanted-message" className="mt-1.5 text-[9px] font-extrabold leading-tight text-[#c6a15b]">
+              {police.message}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Laufender Auftrag */}
       {snapshot.mission && <MissionPanel hud={snapshot.mission} onAbort={onAbortMission} />}

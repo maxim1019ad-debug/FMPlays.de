@@ -1,5 +1,13 @@
 # Credits – FMPlays
 
+## Vollgas v1.11 – Polizei mit Fahndungsstufen
+
+Eigene Umsetzung ohne fremde Marken: Polizeistreifen in Stadt, auf der Autobahn und im Dorf,
+Fahndungsstufen 1–5 mit Verfolgern, Straßensperren, Nagelbändern und Hubschrauber mit
+Scheinwerfer, Flucht durch Wegfahren, Strafen und Sirene per WebAudio (ohne Tondatei).
+Alle Texturen stammen weiter aus den gemeinfreien CC0-Beständen (Poly Haven) bzw. werden
+prozedural erzeugt.
+
 ## Vollgas v1.10 – Tank, Tankstellen und Dorf/See
 
 Eigene Umsetzung ohne fremde Marken: Tankbalken mit Reichweite, Verbrauch je Fahrzeug,

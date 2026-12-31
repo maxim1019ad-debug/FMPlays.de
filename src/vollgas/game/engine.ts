@@ -45,6 +45,9 @@ import {
   type MissionType,
 } from '../sim/missions.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
+import { onHighway } from '../sim/highway.ts';
+import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
+import { createPoliceVisuals, type PoliceVisuals } from './policeVisual.ts';
 import { RaceSession, projectOnRoute, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
 import {
   VEHICLES,
@@ -155,7 +158,26 @@ export interface VollgasSnapshot {
   fuel: FuelHud;
   /** Nächste Tankstelle in der Nähe (für das Tanken-Panel). */
   station: StationNearInfo | null;
+  /** Polizei und Fahndungsstufe (v1.11). */
+  police: PoliceHud;
 }
+
+const EMPTY_POLICE_HUD: PoliceHud = {
+  level: 0,
+  maxLevel: 5,
+  heat: 0,
+  heatPercent: 0,
+  chaseUnits: 0,
+  totalUnits: 0,
+  helicopter: false,
+  seen: false,
+  unseen: 0,
+  grace: 0,
+  bust: 0,
+  message: null,
+  messageKey: 0,
+  sirenDistance: null,
+};
 
 export interface FuelHud {
   liters: number;
@@ -208,6 +230,8 @@ export interface VollgasEngineOptions {
   onFreeRideBank?: (amount: number) => void;
   /** Kilometer-Prämie (v1.10): Betrag in Euro und Kilometer. */
   onKmReward?: (amount: number, km: number) => void;
+  /** Polizei hat erwischt (v1.11): Strafe in Euro und Fahndungsstufe. */
+  onCaught?: (fine: number, level: number) => void;
   onTestDriveEnd?: (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => void;
 }
 
@@ -392,6 +416,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let parkedVisual: ParkedVisuals | null = null;
   let highwayVisual: HighwayVisuals | null = null;
   let fuelVisual: FuelVisuals | null = null;
+  let police: PoliceSystem | null = null;
+  let policeVisual: PoliceVisuals | null = null;
   let landscapeVisual: { update?(dt: number): void; dispose(): void } | null = null;
   // v1.10: Tankstand und Kilometer je Fahrzeug (localStorage), Kilometer-Prämie.
   const loadFuelStore = (): FuelStore => {
@@ -565,6 +591,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       raceResult: raceOutcome,
       fuel: fuelHud(),
       station: stationNear(state.x, state.z, simTime),
+      police: police ? police.hud() : EMPTY_POLICE_HUD,
       dynamic,
       timeOfDay: Math.round(phase * 1000) / 1000,
       rain,
@@ -1226,7 +1253,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
         wet: isWetMood(mood),
-        isBlocked: (bx, bz) => world!.isBlocked(bx, bz),
+        isBlocked: (bx, bz) => world!.isBlocked(bx, bz) || (police ? police.blocksAt(bx, bz) : false),
       }));
       if (devAutopilot && raceSession?.route) {
         // Nur Test-Autopilot: weiche Leitplanke, damit der Wagen in engen Gassen nicht in der Wand hängt.
@@ -1361,6 +1388,79 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
     // Harter Crash in diesem Bild (für Aufträge und freie Fahrt).
     const crashedNow = !paused && state.collision && Math.abs(speedBefore) > 2.2;
+
+    // v1.11: Polizei – Vergehen melden, Fahndung, Verfolgung, Sperren, Hubschrauber.
+    if (police && !paused) {
+      const onHw = onHighway(state.x, state.z);
+      const speeding = onHw ? speedKmhNow > 135 : lastSurface === 'road' ? speedKmhNow > 88 : speedKmhNow > 78;
+      let redLight = false;
+      if (network && speedNow > 4 && state.speed > 0) {
+        for (const j of network.junctions) {
+          const prevD = Math.hypot(fuelPrevX - j.x, fuelPrevZ - j.z);
+          const curD = Math.hypot(state.x - j.x, state.z - j.z);
+          if (prevD > 11 && curD <= 11) {
+            const dx = state.x - j.x;
+            const dz = state.z - j.z;
+            const alongRing = Math.abs(dx * j.tx + dz * j.tz) >= Math.abs(dx * j.nx + dz * j.nz);
+            const c = signalAt(network, j.index, simTime);
+            const sig = alongRing ? c.ring : c.side;
+            if (sig !== 'green') redLight = true;
+            break;
+          }
+        }
+      }
+      let nearPolice = false;
+      let nearTraffic = false;
+      if (crashedNow || speedNow > 5) {
+        for (const car of police.cars) {
+          if (car.mode === 'idle') continue;
+          if (Math.hypot(car.x - state.x, car.z - state.z) < 5.6) {
+            nearPolice = true;
+            break;
+          }
+        }
+        if (traffic && !nearPolice) {
+          for (const bot of traffic.bots) {
+            const d = Math.hypot(bot.x - state.x, bot.z - state.z);
+            if (d < (crashedNow ? 5.2 : 3.3)) {
+              nearTraffic = true;
+              break;
+            }
+          }
+        }
+      }
+      const pvx = (state.x - fuelPrevX) / Math.max(0.001, dt);
+      const pvz = (state.z - fuelPrevZ) / Math.max(0.001, dt);
+      const pev = police.update({
+        x: state.x,
+        z: state.z,
+        yaw: state.yaw,
+        speed: state.speed,
+        vx: pvx,
+        vz: pvz,
+        dt,
+        time: simTime,
+        infractions: {
+          speeding,
+          crash: crashedNow && !nearPolice && !nearTraffic,
+          hitPolice: crashedNow && nearPolice,
+          hitTraffic: crashedNow ? nearTraffic : nearTraffic && speedNow > 5,
+          redLight,
+        },
+        isBlocked: (bx, bz) => world!.isBlocked(bx, bz),
+      });
+      for (const ev of pev) {
+        if (ev.type === 'spike') {
+          state.speed *= SPIKE_SLOW_FACTOR;
+          trauma = Math.min(1, trauma + 0.25);
+          audio.bump(0.8);
+        } else if (ev.type === 'caught') {
+          options.onCaught?.(ev.fine ?? 0, ev.level);
+        }
+      }
+    }
+    policeVisual?.update(dt, state.x, state.z);
+    audio.setSiren(!!police && police.level > 0 && police.sirenDistance !== null, police?.sirenDistance ?? null, paused, dt);
 
     // Schanze: Auffahrt startet den Sprung, Landung wird für den Stunt-Auftrag gewertet.
     if (!paused) {
@@ -1602,6 +1702,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       network = createTrafficNetwork();
       traffic = new TrafficSystem(network, { x: state.x, z: state.z });
       trafficVisual = await createTrafficVisuals(scene, network, traffic);
+      police = new PoliceSystem({ routes: defaultPatrolRoutes(), mobile: coarse });
+      policeVisual = createPoliceVisuals(scene, police);
       parkedVisual = await createParkedVisuals(scene);
       peds = new PedestrianSystem(network);
       options.onProgress?.(0.94);
@@ -1633,6 +1735,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           pushSnapshot();
         };
         w.__vollgasBlocked = (x: number, z: number) => (world ? world.isBlocked(x, z) : true);
+        w.__vollgasPoliceAddHeat = (amount: number) => {
+          police?.devAddHeat(Number.isFinite(amount) ? amount : 10);
+          pushSnapshot();
+        };
+        w.__vollgasPoliceSetLevel = (level: number) => {
+          police?.devSetLevel(Number.isFinite(level) ? level : 1);
+          pushSnapshot();
+        };
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
           player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
@@ -1647,6 +1757,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           highway: highwayVisual ? highwayVisual.debug() : null,
           fuel: fuelHud(),
           station: stationNear(state.x, state.z, simTime),
+          police: police
+            ? {
+                ...police.debug(),
+                heliPos: { x: Math.round(police.heli.x * 10) / 10, z: Math.round(police.heli.z * 10) / 10, y: Math.round(police.heli.y * 10) / 10 },
+                light: { x: Math.round(police.heli.lightX * 10) / 10, z: Math.round(police.heli.lightZ * 10) / 10 },
+                lastKnown: { x: Math.round(police.lastKnownX * 10) / 10, z: Math.round(police.lastKnownZ * 10) / 10 },
+              }
+            : null,
           audio: audio.debug(),
           physics: {
             speed: Math.round(state.speed * 100) / 100,
@@ -1720,6 +1838,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trafficVisual.update(simTime, state.x, state.z);
       highwayVisual?.update(0);
       fuelVisual?.update(0);
+      policeVisual?.update(0, state.x, state.z);
       parkedVisual?.update(state.x, state.z);
       pedVisual?.update(0, simTime, state.x, state.z);
 
@@ -1870,6 +1989,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       highwayVisual?.dispose();
       landscapeVisual?.dispose();
       fuelVisual?.dispose();
+      policeVisual?.dispose();
       parkedVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();

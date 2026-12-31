@@ -70,6 +70,8 @@ export const AUDIO_LEVEL = {
   rain: 0.1,
   rainRoadBoost: 1.3,
   peelMax: 0.22,
+  /** Sirene der Polizei (WebAudio, keine Datei); leiser mit Abstand. */
+  siren: 0.36,
 } as const;
 
 /** Wiedergaberate = Drehzahl / Schleifendrehzahl, hart begrenzt auf 0,80 bis 1,25. */
@@ -177,6 +179,7 @@ export interface AudioDebugInfo {
   squeal: number;
   drift: number;
   city: number;
+  siren: number;
   backfires: number;
 }
 
@@ -218,6 +221,10 @@ export class VollgasAudio {
   private cityGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private rainOn = false;
+  private sirenGain: GainNode | null = null;
+  private sirenOsc: OscillatorNode[] = [];
+  private sirenPhase = 0;
+  private sirenLevel = 0;
 
   private muted = false;
   private volume = 1;
@@ -277,6 +284,33 @@ export class VollgasAudio {
       mix.gain.value = 1;
       mix.connect(master);
       this.mix = mix;
+
+      // Polizeisirene: zwei Wechseltöne über Tiefpass, Lautstärke folgt dem Abstand.
+      const sirenGain = ctx.createGain();
+      sirenGain.gain.value = 0;
+      sirenGain.connect(mix);
+      const sirenFilter = ctx.createBiquadFilter();
+      sirenFilter.type = 'lowpass';
+      sirenFilter.frequency.value = 1900;
+      sirenFilter.connect(sirenGain);
+      const oscA = ctx.createOscillator();
+      oscA.type = 'sawtooth';
+      oscA.frequency.value = 640;
+      const oscB = ctx.createOscillator();
+      oscB.type = 'triangle';
+      oscB.frequency.value = 960;
+      const gainA = ctx.createGain();
+      gainA.gain.value = 0.5;
+      const gainB = ctx.createGain();
+      gainB.gain.value = 0.42;
+      oscA.connect(gainA);
+      oscB.connect(gainB);
+      gainA.connect(sirenFilter);
+      gainB.connect(sirenFilter);
+      oscA.start();
+      oscB.start();
+      this.sirenGain = sirenGain;
+      this.sirenOsc = [oscA, oscB];
 
       // Kleiner Hall (0,12 Anteil): kurzer selbst erzeugter Impuls aus abklingendem Rauschen.
       const irLen = Math.floor(ctx.sampleRate * 1.4);
@@ -722,6 +756,27 @@ export class VollgasAudio {
     this.prevGear = state.gear;
   }
 
+  /** Steuert die Polizeisirene: nur in der Nähe hörbar, leiser mit Abstand. */
+  setSiren(active: boolean, distance: number | null, paused: boolean, dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.started || this.disposed || !this.sirenGain) return;
+    this.sirenPhase += dt;
+    let target = 0;
+    if (active && distance !== null && !paused) {
+      const near = Math.max(0, Math.min(1, 1 - distance / 230));
+      target = AUDIO_LEVEL.siren * Math.pow(near, 1.45);
+    }
+    this.sirenLevel += (target - this.sirenLevel) * Math.min(1, dt * 6);
+    const now = ctx.currentTime;
+    this.sirenGain.gain.setTargetAtTime(Math.max(0.0001, this.sirenLevel), now, 0.06);
+    if (this.sirenOsc.length >= 2) {
+      // Auf- und abschwellender Zweiklang.
+      const wail = 0.5 + 0.5 * Math.sin(this.sirenPhase * 5.6);
+      this.sirenOsc[0]!.frequency.setTargetAtTime(560 + wail * 190, now, 0.05);
+      this.sirenOsc[1]!.frequency.setTargetAtTime(860 + wail * 220, now, 0.05);
+    }
+  }
+
   /** Messwerte für die Entwicklungsanzeige; ohne AudioContext alles null/0. */
   debug(): AudioDebugInfo {
     const ctx = this.ctx;
@@ -747,6 +802,7 @@ export class VollgasAudio {
       squeal: Math.round(this.last.squeal * 1000) / 1000,
       drift: Math.round(this.last.drift * 1000) / 1000,
       city: ctx && this.built && ctx.state === 'running' ? AUDIO_LEVEL.city : 0,
+      siren: Math.round(this.sirenLevel * 1000) / 1000,
       backfires: this.backfireCount,
     };
   }
@@ -764,6 +820,14 @@ export class VollgasAudio {
           }
         }
       }
+      for (const osc of this.sirenOsc) {
+        try {
+          osc.stop();
+        } catch {
+          // lief nicht.
+        }
+      }
+      this.sirenOsc = [];
       const ctx = this.ctx;
       if (ctx) {
         const p = ctx.close() as Promise<void> | undefined;
