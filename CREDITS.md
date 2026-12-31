@@ -1,6 +1,6 @@
 # Credits – FMPlays
 
-## Vollgas v1.7 – Fahrzeugmodelle
+## Vollgas v1.8 – Fahrzeugmodelle
 
 Alle Modelle wurden für das Spiel bearbeitet („edited“): Texturen auf höchstens 1024 Pixel
 verkleinert und als WebP gespeichert, Geometrie mit Meshopt komprimiert; für Gegner und

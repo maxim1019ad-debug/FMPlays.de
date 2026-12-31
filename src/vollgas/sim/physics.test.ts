@@ -47,18 +47,27 @@ describe('Fahrphysik', () => {
     expect(state.gear).toBe(spec.gears);
   });
 
-  it('bremst aus Tempo herunter und fährt erst im Stand rückwärts', () => {
+  it('bremst aus Tempo herunter, bleibt im Stand stehen und fährt mit R und Gas rückwärts', () => {
     const spec = getVehicle('coupe90');
     const state = movingState(30);
     run(state, makeInput({ brake: 1 }), 1.2, spec);
     expect(state.speed).toBeLessThan(18);
     expect(state.speed).toBeGreaterThan(0);
     expect(state.gear).toBeGreaterThan(0);
-    run(state, makeInput({ brake: 1 }), 2.5, spec);
+    run(state, makeInput({ brake: 1 }), 4, spec);
+    // Bremse im Stand wählt keinen Rückwärtsgang mehr.
+    expect(Math.abs(state.speed)).toBeLessThan(0.2);
+    expect(state.gear).toBeGreaterThan(0);
+    run(state, makeInput({ gearSelector: -1, brake: 1 }), 0.3, spec);
+    expect(state.gear).toBe(-1);
+    run(state, makeInput({ gearSelector: -1, brake: 0, throttle: 1 }), 2.5, spec);
     expect(state.speed).toBeLessThan(-1);
     expect(state.gear).toBe(-1);
     expect(state.rpm).toBeGreaterThan(spec.idleRpm);
     expect(state.speed).toBeGreaterThanOrEqual(-spec.reverseSpeed - 0.01);
+    // D wählt wieder den Vorwärtsgang.
+    run(state, makeInput({ gearSelector: 'D' }), 0.4, spec);
+    expect(state.gear).toBeGreaterThan(0);
   });
 
   it('rollt ohne Gas und Bremse langsam aus', () => {

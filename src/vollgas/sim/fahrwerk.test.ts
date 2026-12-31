@@ -327,7 +327,7 @@ describe('Fahrverhalten (Messwerte aus der Sim)', () => {
     expect(top.gear).toBe(spec.gears);
   });
 
-  it('bremst aus 100 km/h in 25 bis 45 m zum Stand und fährt erst danach rückwärts', () => {
+  it('bremst aus 100 km/h in 25 bis 45 m zum Stand und fährt mit R und Gas rückwärts', () => {
     const spec = getVehicle('rally');
     const s = movingState(100 / 3.6);
     const startX = s.x;
@@ -343,11 +343,15 @@ describe('Fahrverhalten (Messwerte aus der Sim)', () => {
     expect(dist).toBeLessThan(45);
     expect(gearWhileFast).toBe(1);
     run(s, makeInput({ brake: 1 }), 3, spec);
+    expect(Math.abs(s.speed)).toBeLessThan(0.2);
+    expect(s.gear).toBeGreaterThan(0);
+    run(s, makeInput({ gearSelector: -1, brake: 1 }), 0.3, spec);
+    run(s, makeInput({ gearSelector: -1, brake: 0, throttle: 1 }), 3, spec);
     expect(s.speed).toBeLessThan(-1);
     expect(s.gear).toBe(-1);
     expect(s.speed).toBeGreaterThanOrEqual(-spec.reverseSpeed - 0.01);
     // Rückwärts nur bis zur Rückwärts-Höchstgeschwindigkeit.
-    run(s, makeInput({ brake: 1 }), 4, spec);
+    run(s, makeInput({ gearSelector: -1, brake: 0, throttle: 1 }), 4, spec);
     expect(s.speed).toBeGreaterThanOrEqual(-spec.reverseSpeed - 0.01);
   });
 

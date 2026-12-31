@@ -2,11 +2,11 @@ import type { VehicleKind } from './vehicles.ts';
 
 export type CameraMode = 'chase' | 'hood' | 'cockpit';
 
-export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'hood', 'cockpit'];
+export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cockpit', 'hood'];
 
-/** Autos haben kein Innenraum-Modell, deshalb dort nur Verfolger und Motorhaube. */
-export function cameraModesFor(kind: VehicleKind): CameraMode[] {
-  return kind === 'motorcycle' ? ['chase', 'hood', 'cockpit'] : ['chase', 'hood'];
+/** Aussen (Verfolger), Cockpit mit Innenraum und Motorhaube; alle Fahrzeugarten koennen alle Modi. */
+export function cameraModesFor(_kind: VehicleKind): CameraMode[] {
+  return ['chase', 'cockpit', 'hood'];
 }
 
 export function nextCameraMode(mode: CameraMode): CameraMode {

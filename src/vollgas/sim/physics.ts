@@ -10,6 +10,8 @@ export interface VehicleInput {
   brake: number;
   steer: number;
   handbrake: boolean;
+  /** Gangwahl: 'D' = Automatik vorwaerts, -1 = R, 0 = N (Leerlauf), 1..6 = fester manueller Gang. */
+  gearSelector?: number | 'D';
 }
 
 export interface VehiclePose {
@@ -86,7 +88,7 @@ const moveToward = (current: number, target: number, maxDelta: number): number =
 };
 
 export function makeInput(partial: Partial<VehicleInput> = {}): VehicleInput {
-  return { throttle: 0, brake: 0, steer: 0, handbrake: false, ...partial };
+  return { throttle: 0, brake: 0, steer: 0, handbrake: false, gearSelector: 'D', ...partial };
 }
 
 export function createVehicleState(pose: VehiclePose = { x: 0, z: 0, yaw: 0 }): VehicleState {
@@ -165,6 +167,7 @@ function perRpm(spec: VehicleSpec): number {
  */
 export function totalRatioForGear(gear: number, spec: VehicleSpec): number {
   const unit = perRpm(spec);
+  if (gear === 0) return 1;
   if (gear < 0) return (0.55 * spec.redline * unit) / Math.max(spec.reverseSpeed, 0.5);
   const safeGear = clamp(Math.floor(gear), 1, spec.gears);
   const upper = Math.pow(safeGear / spec.gears, GEAR_EXP) * spec.maxSpeed;
@@ -184,6 +187,7 @@ export function torqueFactor(rpmNorm: number): number {
 export function rpmFor(speed: number, gear: number, spec: VehicleSpec, throttle = 0): number {
   const idle = spec.idleRpm;
   const redline = spec.redline;
+  if (gear === 0) return idle + clamp(throttle, 0, 1) * 0.35 * (redline - idle);
   if (gear < 0) {
     const frac = clamp(Math.abs(speed) / Math.max(spec.reverseSpeed, 0.1), 0, 1);
     return idle + (redline * 0.55 - idle) * frac;
@@ -236,6 +240,10 @@ export function stepVehicle(
   const g = GRAVITY;
   const mass = spec.mass;
   const tire = spec.tire;
+  // Handling pro Klasse: Kleinwagen stabil und gutmuetig, staerkere Klassen mehr Grip und stabileres Heck.
+  const cls = spec.vehicleClass;
+  const classGrip = spec.kind === 'motorcycle' ? 1.0 : cls === 'Kleinwagen' ? 1.02 : cls === 'Limousine' ? 1.07 : cls === 'Sportwagen' ? 1.14 : cls === 'SUV' || cls === 'Geländewagen' ? 1.06 : 1.03;
+  const stability = spec.kind === 'motorcycle' ? 0.7 : cls === 'Kleinwagen' ? 1.7 : cls === 'Limousine' ? 1.45 : cls === 'Sportwagen' ? 1.35 : cls === 'SUV' || cls === 'Geländewagen' ? 1.5 : 1.3;
 
   const fx = Math.sin(state.yaw);
   const fz = Math.cos(state.yaw);
@@ -257,28 +265,37 @@ export function stepVehicle(
 
   // ---------- Wheelie (nur Motorrad) ----------
   let wheelieTarget = 0;
-  if (spec.wheeliePower > 0 && !handbrake && throttle > 0.5 && vf > 0.5 && brake < 0.1) {
+  if (spec.wheeliePower > 0 && (state.gear === 1 || (state.wheelie > 0.2 && state.gear > 0)) && !handbrake && throttle > 0.5 && vf > 0.5 && brake < 0.1) {
     const band = clamp(1 - vf / (spec.maxSpeed * 0.45), 0, 1);
-    wheelieTarget = clamp(spec.wheeliePower * throttle * band, 0, 1);
+    // Uebermaessiges Gas hebt das Vorderrad weiter, bis das Motorrad ueberschlaegt.
+    const over = state.wheelie > 0.68 && throttle > 0.88 ? 0.28 : 0;
+    wheelieTarget = clamp(spec.wheeliePower * throttle * band + over, 0, 1);
   }
   state.wheelie = moveToward(state.wheelie, wheelieTarget, (wheelieTarget > state.wheelie ? 1.5 : 2.2) * step);
+  // Balance: Bei zu viel Gas kippt das Motorrad ueber den Kipppunkt, Vorderrad knallt runter.
+  if (state.wheelie >= 0.995 && throttle > 0.9 && vf > 3) {
+    state.wheelie = Math.max(0.08, state.wheelie - 3.2 * step);
+    state.pitchVel -= 1.4 * step;
+  }
 
   // ---------- Gang: Automatik, Rückwärtsgang erst bei Stillstand ----------
   const prevGear = state.gear;
+  const selector = input.gearSelector ?? 'D';
   let gear: number;
-  if (state.gear < 0) {
-    if (vf > 0.2 || throttle > 0.1) gear = shiftGear(Math.max(vf, 0), 1, spec);
-    else gear = -1;
-  } else if (vf < -0.4) {
-    gear = -1;
-  } else if (brake > 0.5 && throttle < 0.05 && Math.abs(vf) < 0.4) {
-    gear = -1;
+  if (selector === 'D') {
+    // Automatik vorwaerts. R wird nur ueber die R-Taste gewaehlt, nie durch Bremsen.
+    gear = shiftGear(Math.max(vf, 0), state.gear > 0 ? state.gear : 1, spec);
+    if (state.gear < 0 && vf > 0.3) gear = 0;
+  } else if (selector === 0) {
+    gear = 0;
+  } else if (selector < 0) {
+    // Rueckwaertsgang erst, wenn das Auto fast steht; sonst neutral bremsen lassen.
+    gear = vf > 0.6 ? 0 : -1;
   } else {
-    gear = shiftGear(Math.max(vf, 0), state.gear, spec);
+    gear = clamp(Math.floor(selector), 1, spec.gears);
   }
   if (gear !== state.gear) {
     state.gear = gear;
-    // Zugkraftunterbrechung beim Schalten zwischen Vorwärtsgängen, etwas länger in/aus R.
     const duration = gear > 0 && prevGear > 0 ? SHIFT_TIME : REVERSE_SHIFT_TIME;
     state.shiftTimer = Math.max(state.shiftTimer, duration);
   }
@@ -289,41 +306,43 @@ export function stepVehicle(
   state.frontLoad = load.front;
   state.rearLoad = load.rear;
   const surfaceMu = (surface === 'offroad' ? 0.62 : surface === 'kerb' ? 0.93 : 1) * gripFactor(options.wet === true);
-  const mu = tire.mu * surfaceMu;
+  const mu = tire.mu * classGrip * surfaceMu;
   const frontGrip = 1 - state.wheelie * 0.88;
   const Df = mu * load.front * frontGrip;
-  const Dr = mu * load.rear * (handbrake ? 0.5 : 1);
+  // ABS-artig: hinten bleibt beim Bremsen mindestens 30 % Last fuer stabile Seitenfuehrung.
+  const rearSafe = Math.max(load.rear, load.total * 0.3);
+  const Dr = mu * rearSafe * (handbrake ? 0.5 : 1);
   const aDist = spec.wheelBase * (1 - spec.frontWeight);
   const bDist = spec.wheelBase * spec.frontWeight;
   const Iz = Math.max(1, mass * aDist * bDist);
 
   // ---------- Antrieb und Bremsen ----------
   const rpmNorm = clamp((state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm), 0, 1);
-  const gearRatio = state.gear < 0 ? totalRatioForGear(-1, spec) : totalRatioForGear(Math.max(gear, 1), spec);
+  const gearRatio = state.gear === 0 ? 1 : state.gear < 0 ? totalRatioForGear(-1, spec) : totalRatioForGear(Math.max(gear, 1), spec);
   const engineForce = (spec.torquePeak * torqueFactor(rpmNorm) * DRIVE_EFFICIENCY * gearRatio) / spec.wheelRadius;
   let driveForce = 0;
   let brakeFront = 0;
   let brakeRear = 0;
   const brakeMax = mu * load.total * (spec.brakeBoost ?? 1);
   if (state.gear < 0) {
-    // Rückwärts fährt mit der Bremstaste, Gas bremst die Rückwärtsfahrt ab.
-    if (brake > 0.01 && state.shiftTimer <= 0 && vf > -spec.reverseSpeed * 0.98) driveForce = -brake * engineForce;
-    if (throttle > 0.01 && state.shiftTimer <= 0) driveForce += throttle * brakeMax * 0.7;
-  } else {
+    // Rueckwaertsgang: Gas faehrt rueckwaerts, Bremse bremst.
+    if (throttle > 0.01 && state.shiftTimer <= 0 && vf > -spec.reverseSpeed * 0.98) driveForce = -throttle * Math.min(engineForce, brakeMax * 0.85);
+  } else if (state.gear > 0) {
     if (throttle > 0.01 && state.shiftTimer <= 0) {
       driveForce = throttle * engineForce;
-      // Einfache Traktionsregelung: nie mehr Antrieb als etwa 95 % der Haftung.
       driveForce = Math.min(driveForce, brakeMax * 0.95);
       const top = spec.maxSpeed * (surface === 'offroad' ? spec.offroadFactor : 1);
       if (vf > top) driveForce *= clamp(1 - (vf - top) / 2, 0, 1);
     }
-    if (brake > 0.01 && dirVf > 0) {
-      const demand = brake * brakeMax * 1.5;
-      brakeFront = demand * spec.brakeBias;
-      brakeRear = demand * (1 - spec.brakeBias);
-    }
   }
-  if (handbrake) brakeRear = Math.max(brakeRear, brakeMax * 1.5);
+  // ABS: Bremse nie ueber die Haftgrenze treiben, damit die Raeder nicht blockieren und das Auto gerade bleibt.
+  if (brake > 0.01 && Math.abs(vf) > 0.05) {
+    const demand = brake * brakeMax * 1.35;
+    const boost = spec.brakeBoost ?? 1;
+    brakeFront = Math.min(demand * spec.brakeBias, Df * Math.min(0.995, 0.9 * boost));
+    brakeRear = Math.min(demand * (1 - spec.brakeBias), Dr * Math.min(0.95, 0.84 * boost));
+  }
+  if (handbrake) brakeRear = Math.max(brakeRear, brakeMax * 1.2);
 
   const frontDemand = driveForce * spec.driveBias - dirVf * brakeFront;
   const rearDemand = driveForce * (1 - spec.driveBias) - dirVf * brakeRear;
@@ -369,6 +388,16 @@ export function stepVehicle(
   state.yawRate += (yawTorque / Iz) * step;
   vf += (F_long / mass - vlat * state.yawRate) * step;
   vlat += (F_lat / mass + vf * state.yawRate) * step;
+  // Stabilitaetsregelung: Bremen geradeaus darf nicht auskeilen, Heck bleibt pro Klasse ruhiger.
+  if (!handbrake && absVf > 1) {
+    const brakeStab = brake * (1 - Math.min(0.85, Math.abs(steerIn) * 0.8));
+    const damp = (0.35 + (stability - 1) * 0.9) * step;
+    state.yawRate *= Math.exp(-damp);
+    if (brakeStab > 0) {
+      state.yawRate *= Math.exp(-stability * 3.2 * brakeStab * step);
+      vlat *= Math.exp(-(stability > 1.4 ? 2.6 : 1.6) * brakeStab * step);
+    }
+  }
 
   // Bei Schrittgeschwindigkeit kinematisch lenken (Parken, Rangieren) und Gieren beruhigen.
   if (absVf < 3) {
@@ -448,9 +477,9 @@ export function stepVehicle(
     state.rollVel = 0;
     const dive = clamp(-aLongNow * 0.009, 0, 0.11) * (vf > 1 ? 1 : 0);
     const squat = clamp(aLongNow * 0.002, 0, 0.02);
-    const pitchTarget = state.wheelie * 0.42 - dive + squat;
+    const pitchTarget = state.wheelie * 0.58 - dive + squat;
     const res = springStep(state.pitch, state.pitchVel, pitchTarget, step, SUSPENSION.omegaPitch, SUSPENSION.damping);
-    state.pitch = clamp(res.value, -0.14, 0.5);
+    state.pitch = clamp(res.value, -0.14, 0.62);
     state.pitchVel = res.velocity;
   } else {
     const halfTrack = Math.max(0.5, spec.trackWidth / 2);

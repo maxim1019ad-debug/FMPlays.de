@@ -42,14 +42,14 @@ export interface VehicleSoundProfile {
 }
 
 export const CLASS_SOUND: Record<VehicleClass, VehicleSoundProfile> = {
-  Kleinwagen: { set: 'car', pitch: 0.94, brightness: 0.92 },
-  Limousine: { set: 'car', pitch: 0.9, brightness: 0.86 },
-  Sportwagen: { set: 'car', pitch: 1.14, brightness: 1.1 },
-  SUV: { set: 'car', pitch: 0.88, brightness: 0.84 },
-  Geländewagen: { set: 'car', pitch: 0.82, brightness: 0.78 },
-  Van: { set: 'car', pitch: 0.86, brightness: 0.8 },
-  Pickup: { set: 'car', pitch: 0.86, brightness: 0.8 },
-  Motorrad: { set: 'motorcycle', pitch: 1.0, brightness: 1.0 },
+  Kleinwagen: { set: 'car', pitch: 0.82, brightness: 0.6 },
+  Limousine: { set: 'car', pitch: 0.8, brightness: 0.58 },
+  Sportwagen: { set: 'car', pitch: 1.0, brightness: 0.8 },
+  SUV: { set: 'car', pitch: 0.78, brightness: 0.56 },
+  Geländewagen: { set: 'car', pitch: 0.72, brightness: 0.52 },
+  Van: { set: 'car', pitch: 0.78, brightness: 0.56 },
+  Pickup: { set: 'car', pitch: 0.74, brightness: 0.53 },
+  Motorrad: { set: 'motorcycle', pitch: 0.92, brightness: 0.7 },
 };
 
 export interface VehicleSpec {

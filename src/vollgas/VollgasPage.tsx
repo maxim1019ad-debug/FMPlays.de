@@ -50,6 +50,7 @@ import { TouchControls } from './hud/TouchControls.tsx';
 import './vollgas.css';
 import { SpeedLines } from './hud/SpeedLines.tsx';
 import type { CameraMode } from './sim/camera.ts';
+import { loadBindings, saveBindings, type ControlBindings } from './controls/input.ts';
 import {
   DEFAULT_VEHICLE_ID,
   getVehicle,
@@ -63,23 +64,25 @@ interface StoredVollgasState {
   vehicleId: VehicleId;
   mood: MoodId;
   muted: boolean;
+  volume: number;
   dynamic: boolean;
   reduced: boolean;
 }
 
 function readStoredState(): StoredVollgasState {
   // Abendlicht ist die Standard-Stimmung; ein alter Speicherstand mit "day" bleibt gültig.
-  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, dynamic: false, reduced: false };
+  const fallback: StoredVollgasState = { vehicleId: DEFAULT_VEHICLE_ID, mood: 'evening', muted: false, volume: 0.8, dynamic: false, reduced: false };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(VOLLGAS_STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; dynamic?: boolean; reduced?: boolean };
+    const parsed = JSON.parse(raw) as { vehicleId?: string; mood?: string; muted?: boolean; volume?: number; dynamic?: boolean; reduced?: boolean };
     const weather = parseWeatherFields(parsed, 'evening');
     return {
       vehicleId: parseVehicleId(parsed.vehicleId),
       mood: parseMoodId(parsed.mood, weather.mood),
       muted: parsed.muted === true,
+      volume: typeof parsed.volume === 'number' && Number.isFinite(parsed.volume) ? Math.min(1, Math.max(0, parsed.volume)) : 0.8,
       dynamic: weather.dynamic,
       reduced: parsed.reduced === true,
     };
@@ -260,9 +263,12 @@ export default function VollgasPage() {
   const [toast, setToast] = useState<GameToast | null>(null);
   const dailyId = useMemo(() => dailyMissionFor(dateKey(new Date())).id, []);
   const [error, setError] = useState<string | null>(null);
-  const [menuMode, setMenuMode] = useState<VollgasMenuMode | null>('start');
+  // Kein Startbildschirm: nach dem Laden sitzt Max direkt im Auto und kann fahren.
+  const [menuMode, setMenuMode] = useState<VollgasMenuMode | null>(null);
   const [garageOpen, setGarageOpen] = useState(false);
   const [muted, setMuted] = useState(initial.muted);
+  const [volume, setVolume] = useState(initial.volume);
+  const [bindings, setBindings] = useState<ControlBindings>(() => loadBindings());
   const [touch, setTouch] = useState<boolean>(() => detectTouch());
   const [tiltOn, setTiltOn] = useState(false);
   const [tiltPossible, setTiltPossible] = useState(false);
@@ -293,6 +299,10 @@ export default function VollgasPage() {
   garageOpenRef.current = garageOpen;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
   const touchRef = useRef(touch);
   touchRef.current = touch;
 
@@ -303,11 +313,11 @@ export default function VollgasPage() {
   useEffect(() => {
     try {
       // Stimmung, Wetter (Regen) und Dynamisch-Schalter bleiben nach Neuladen erhalten.
-      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, reduced, ...weatherToStorage({ mood, dynamic }) }));
+      window.localStorage.setItem(VOLLGAS_STORAGE_KEY, JSON.stringify({ vehicleId, muted, volume, reduced, ...weatherToStorage({ mood, dynamic }) }));
     } catch {
       // Speichern ist optional.
     }
-  }, [vehicleId, mood, muted, dynamic, reduced]);
+  }, [vehicleId, mood, muted, volume, dynamic, reduced]);
 
   // Geld und Bestzeiten in localStorage sichern.
   useEffect(() => {
@@ -750,6 +760,19 @@ export default function VollgasPage() {
     engineRef.current?.startAudio();
   }, []);
 
+  const handleVolume = useCallback((next: number) => {
+    const clamped = Math.min(1, Math.max(0, next));
+    setVolume(clamped);
+    engineRef.current?.setVolume(clamped);
+    engineRef.current?.startAudio();
+  }, []);
+
+  const handleBindings = useCallback((next: ControlBindings) => {
+    setBindings(next);
+    input.setBindings(next);
+    saveBindings(next);
+  }, [input]);
+
   const handleToggleTilt = useCallback(async () => {
     if (input.tiltEnabled) {
       input.tiltEnabled = false;
@@ -862,6 +885,14 @@ export default function VollgasPage() {
     engineRef.current = engine;
     // Gemerkte Ton-Einstellung gleich beim Start anwenden.
     engine.setMuted(mutedRef.current);
+    engine.setVolume(volumeRef.current);
+    input.setBindings(bindingsRef.current);
+    // Ohne Startseite: direkt fahrbereit. Ton startet bei der ersten Eingabe (Browser erlaubt Audio erst nach Bedienung).
+    engine.setPaused(false);
+    const wakeAudio = () => engineRef.current?.startAudio();
+    window.addEventListener('pointerdown', wakeAudio, { passive: true });
+    window.addEventListener('keydown', wakeAudio);
+    window.addEventListener('touchstart', wakeAudio, { passive: true });
 
     const detachKeys = attachDriveKeyboard(input, {
       onToggleMenu: () => actionsRef.current.toggleMenu(),
@@ -877,6 +908,9 @@ export default function VollgasPage() {
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      window.removeEventListener('pointerdown', wakeAudio);
+      window.removeEventListener('keydown', wakeAudio);
+      window.removeEventListener('touchstart', wakeAudio);
       document.removeEventListener('visibilitychange', handleVisibility);
       detachTilt();
       detachKeys();
@@ -955,6 +989,10 @@ export default function VollgasPage() {
           fullscreenSupported={fullscreenSupported}
           reduced={reduced}
           muted={muted}
+          volume={volume}
+          bindings={bindings}
+          onVolumeChange={handleVolume}
+          onBindingsChange={handleBindings}
           onSelectVehicle={handleSelectVehicle}
           onSelectMood={handleSelectMood}
           onToggleDynamic={handleToggleDynamic}

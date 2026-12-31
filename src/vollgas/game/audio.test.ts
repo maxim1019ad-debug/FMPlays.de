@@ -77,17 +77,17 @@ describe('Rate-Grenzen', () => {
 });
 
 describe('Wind-Kurve', () => {
-  it('ist bis 80 km/h null und folgt darüber 0,38 * ((v-80)/120)^1,5', () => {
+  it('ist bis 80 km/h null und folgt darüber 0,22 * ((v-80)/120)^1,5', () => {
     expect(windLevel(0)).toBe(0);
     expect(windLevel(60)).toBe(0);
     expect(windLevel(80)).toBe(0);
-    expect(windLevel(120)).toBeCloseTo(0.38 * Math.pow(40 / 120, 1.5), 6);
-    expect(windLevel(120)).toBeCloseTo(0.073, 3);
-    expect(windLevel(160)).toBeCloseTo(0.38 * Math.pow(80 / 120, 1.5), 6);
-    expect(windLevel(160)).toBeCloseTo(0.207, 3);
-    expect(windLevel(200)).toBeCloseTo(0.38, 6);
+    expect(windLevel(120)).toBeCloseTo(0.22 * Math.pow(40 / 120, 1.5), 6);
+    expect(windLevel(120)).toBeCloseTo(0.042, 3);
+    expect(windLevel(160)).toBeCloseTo(0.22 * Math.pow(80 / 120, 1.5), 6);
+    expect(windLevel(160)).toBeCloseTo(0.12, 3);
+    expect(windLevel(200)).toBeCloseTo(0.22, 6);
     // Über 200 km/h nicht weiter steigen.
-    expect(windLevel(260)).toBeCloseTo(0.38, 6);
+    expect(windLevel(260)).toBeCloseTo(0.22, 6);
     // Monoton steigend.
     let prev = -1;
     for (let v = 0; v <= 260; v += 10) {
@@ -123,11 +123,11 @@ describe('Motorschichten', () => {
     }
   });
 
-  it('setzt Motorpegel (0,14 / 1,0 / 0,65) und Tiefpass (6,2 bis 8 kHz / 1,9 kHz)', () => {
+  it('setzt Motorpegel (0,14 / 0,58 / 0,40) und Tiefpass (6,2 bis 8 kHz / 1,9 kHz)', () => {
     expect(engineLevel(0, 0)).toBeCloseTo(0.14, 6);
-    expect(engineLevel(0, 1)).toBeCloseTo(0.65, 6);
-    expect(engineLevel(1, 0)).toBe(1);
-    expect(engineLevel(1, 0.8)).toBe(1);
+    expect(engineLevel(0, 1)).toBeCloseTo(0.4, 6);
+    expect(engineLevel(1, 0)).toBeCloseTo(0.58, 6);
+    expect(engineLevel(1, 0.8)).toBeCloseTo(0.58, 6);
     expect(engineCutoff(1, 0)).toBeCloseTo(6200, 6);
     expect(engineCutoff(1, 1)).toBeCloseTo(8000, 6);
     expect(engineCutoff(0.5, 0.5)).toBeCloseTo(7100, 6);
@@ -137,27 +137,27 @@ describe('Motorschichten', () => {
 });
 
 describe('Fahrgeräusche', () => {
-  it('Reifenquietschen: ab 18 % Schlupf, voll ab 55 %, erst ab 10 km/h, max 0,38', () => {
+  it('Reifenquietschen: ab 18 % Schlupf, voll ab 55 %, erst ab 10 km/h, max 0,24', () => {
     expect(squealLevel(0.9, 5)).toBe(0);
     expect(squealLevel(0.1, 80)).toBe(0);
     expect(squealLevel(0.18, 80)).toBeCloseTo(0, 6);
-    expect(squealLevel(0.55, 80)).toBeCloseTo(0.38, 6);
-    expect(squealLevel(1, 80)).toBeCloseTo(0.38, 6);
-    expect(squealLevel(0.365, 50)).toBeCloseTo(0.19, 3);
-    expect(squealLevel(1, 10)).toBeCloseTo(0.38, 6);
+    expect(squealLevel(0.55, 80)).toBeCloseTo(0.24, 6);
+    expect(squealLevel(1, 80)).toBeCloseTo(0.24, 6);
+    expect(squealLevel(0.365, 50)).toBeCloseTo(0.12, 3);
+    expect(squealLevel(1, 10)).toBeCloseTo(0.24, 6);
     expect(squealLevel(1, 9.9)).toBe(0);
   });
 
-  it('Drift: ab 40 km/h, max 0,30; Asphalt max 0,12 bei 160 km/h', () => {
+  it('Drift: ab 40 km/h, max 0,20; Asphalt max 0,08 bei 160 km/h', () => {
     expect(driftLevel(0.9, 39)).toBe(0);
-    expect(driftLevel(0.9, 40)).toBeCloseTo(0.3, 6);
+    expect(driftLevel(0.9, 40)).toBeCloseTo(0.2, 6);
     expect(driftLevel(0.2, 80)).toBe(0);
-    expect(driftLevel(1, 120)).toBeCloseTo(0.3, 6);
+    expect(driftLevel(1, 120)).toBeCloseTo(0.2, 6);
     expect(roadLevel(0)).toBe(0);
-    expect(roadLevel(80)).toBeCloseTo(0.06, 6);
-    expect(roadLevel(160)).toBeCloseTo(0.12, 6);
-    expect(roadLevel(300)).toBeCloseTo(0.12, 6);
-    expect(AUDIO_LEVEL.master).toBe(0.75);
+    expect(roadLevel(80)).toBeCloseTo(0.04, 6);
+    expect(roadLevel(160)).toBeCloseTo(0.08, 6);
+    expect(roadLevel(300)).toBeCloseTo(0.08, 6);
+    expect(AUDIO_LEVEL.master).toBe(0.34);
     expect(AUDIO_LEVEL.reverb).toBe(0.12);
     expect(AUDIO_LEVEL.city).toBeLessThanOrEqual(0.1);
   });

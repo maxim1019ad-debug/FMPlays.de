@@ -18,6 +18,10 @@ export interface VehicleVisual {
   setHeadlights(on: boolean): void;
   setBrake(on: boolean): void;
   setPaint(color: number | null): void;
+  /** Cockpit-Innenraum zeigen und das Aussenmodell ausblenden. */
+  setCockpit(on: boolean): void;
+  /** Lenkrad im Cockpit drehen. */
+  setSteer(angle: number): void;
   dispose(): void;
 }
 
@@ -263,6 +267,84 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
     }
   };
 
+  // ---------- Cockpit-Innenraum (Lenkrad, Armaturenbrett, Anzeigen) ----------
+  const cockpit = new THREE.Group();
+  cockpit.name = 'cockpit-interior';
+  cockpit.visible = false;
+  tilt.add(cockpit);
+  let cockpitWheel: THREE.Group | null = null;
+  if (isCar) {
+    const cc = spec.cockpitCamera;
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.85, metalness: 0.08 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.6, metalness: 0.25 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb24a });
+    const glowCool = new THREE.MeshBasicMaterial({ color: 0x7fd6ff });
+    const needleMat = new THREE.MeshBasicMaterial({ color: 0xff5a3a });
+    ownMaterials.push(dashMat, trimMat, glowMat, glowCool, needleMat);
+    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      ownGeometries.push(g);
+      const m = new THREE.Mesh(g, mat);
+      m.position.set(x, y, z);
+      cockpit.add(m);
+      return m;
+    };
+    const dashY = cc[1] - 0.24;
+    const dashZ = cc[2] + 0.78;
+    addBox(1.42, 0.2, 0.34, -0.05, dashY, dashZ, dashMat); // Armaturentafel
+    addBox(1.5, 0.045, 0.42, -0.05, dashY + 0.11, dashZ, trimMat); // Oberkante
+    addBox(0.22, 0.46, 0.16, -0.56, cc[1] - 0.56, dashZ - 0.3, dashMat); // Mittelkonsole
+    addBox(0.86, 0.012, 0.012, 0.05, dashY + 0.05, dashZ - 0.172, trimMat); // Zierleiste
+    // Tacho und Drehzahlmesser (leuchtende Rundinstrumente, ueber dem Lenkrad sichtbar).
+    for (const [dx, color] of [[cc[0] - 0.12, glowMat], [cc[0] + 0.12, glowCool]] as Array<[number, THREE.Material]>) {
+      const dial = new THREE.Mesh(new THREE.CircleGeometry(0.062, 24), color);
+      ownGeometries.push(dial.geometry);
+      dial.position.set(dx, cc[1] - 0.02, dashZ - 0.171);
+      dial.rotation.y = Math.PI;
+      cockpit.add(dial);
+      const inner = new THREE.Mesh(new THREE.CircleGeometry(0.05, 24), dashMat);
+      ownGeometries.push(inner.geometry);
+      inner.position.set(dx, cc[1] - 0.02, dashZ - 0.174);
+      inner.rotation.y = Math.PI;
+      cockpit.add(inner);
+      const needle = addBox(0.008, 0.044, 0.006, dx, cc[1] - 0.006, dashZ - 0.178, needleMat);
+      needle.rotation.z = dx < cc[0] ? 0.6 : -0.8;
+    }
+    // Kleiner mittiger Info-Streifen zwischen den Instrumenten.
+    addBox(0.08, 0.03, 0.01, cc[0], cc[1] - 0.025, dashZ - 0.176, glowCool);
+    // Lenkrad: Kranz, Speichen, Nabe.
+    cockpitWheel = new THREE.Group();
+    cockpitWheel.position.set(cc[0], cc[1] - 0.15, cc[2] + 0.47);
+    cockpitWheel.rotation.x = -0.34;
+    const rimGeo = new THREE.TorusGeometry(0.15, 0.02, 10, 28);
+    ownGeometries.push(rimGeo);
+    const rim = new THREE.Mesh(rimGeo, trimMat);
+    cockpitWheel.add(rim);
+    const spokeGeo = new THREE.BoxGeometry(0.02, 0.13, 0.018);
+    ownGeometries.push(spokeGeo);
+    for (const ang of [0, Math.PI * 0.66, Math.PI * 1.34]) {
+      const sp = new THREE.Mesh(spokeGeo, trimMat);
+      sp.position.set(Math.sin(ang) * 0.065, -Math.cos(ang) * 0.065, 0);
+      sp.rotation.z = -ang;
+      cockpitWheel.add(sp);
+    }
+    const hubGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.03, 16);
+    hubGeo.rotateX(Math.PI / 2);
+    ownGeometries.push(hubGeo);
+    cockpitWheel.add(new THREE.Mesh(hubGeo, dashMat));
+    cockpit.add(cockpitWheel);
+    // Sonnenblende oben, damit der Blick wie durch die Windschutzscheibe wirkt.
+    addBox(1.4, 0.06, 0.04, -0.05, cc[1] + 0.3, cc[2] + 0.62, dashMat);
+  }
+  const setCockpit = (on: boolean) => {
+    const show = on && isCar;
+    cockpit.visible = show;
+    model.visible = !show;
+  };
+  const setSteer = (angle: number) => {
+    if (cockpitWheel) cockpitWheel.rotation.z = -angle * 2.2;
+  };
+
   void boxH;
   return {
     id: spec.id,
@@ -277,6 +359,8 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
     setHeadlights,
     setBrake,
     setPaint,
+    setCockpit,
+    setSteer,
     dispose: () => {
       for (const geo of ownGeometries) geo.dispose();
       for (const mat of ownMaterials) mat.dispose();

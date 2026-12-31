@@ -16,6 +16,7 @@ import {
 } from '../sim/vehicles.ts';
 import { VollgasAutohaus } from './VollgasAutohaus.tsx';
 import { VollgasSettings } from './VollgasSettings.tsx';
+import type { ControlBindings } from '../controls/input.ts';
 
 export type VollgasMenuMode = 'start' | 'pause';
 type MenuTab = 'autohaus' | 'garage' | 'fahren' | 'einstellungen';
@@ -32,6 +33,10 @@ interface VollgasMenuProps {
   fullscreenSupported: boolean;
   reduced: boolean;
   muted: boolean;
+  volume: number;
+  bindings: ControlBindings;
+  onVolumeChange: (volume: number) => void;
+  onBindingsChange: (bindings: ControlBindings) => void;
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMood: (mood: MoodId) => void;
   onToggleDynamic: () => void;
@@ -78,6 +83,10 @@ export function VollgasMenu({
   fullscreenSupported,
   reduced,
   muted,
+  volume,
+  bindings,
+  onVolumeChange,
+  onBindingsChange,
   onSelectVehicle,
   onSelectMood,
   onToggleDynamic,
@@ -317,6 +326,10 @@ export function VollgasMenu({
           {tab === 'einstellungen' && (
             <VollgasSettings
               muted={muted}
+              volume={volume}
+              bindings={bindings}
+              onVolumeChange={onVolumeChange}
+              onBindingsChange={onBindingsChange}
               dynamic={dynamic}
               reduced={reduced}
               tiltOn={tiltOn}

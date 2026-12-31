@@ -61,6 +61,7 @@ import { VollgasAudio } from './audio.ts';
 import { createParticles, type ParticleSystem } from './particles.ts';
 import { createPedestrianVisuals, type PedestrianVisuals } from './pedestrianVisual.ts';
 import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
+import { createParkedVisuals, type ParkedVisuals } from './parkedVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
@@ -184,6 +185,7 @@ export interface VollgasEngine {
   restartRace(): void;
   startAudio(): void;
   setMuted(muted: boolean): void;
+  setVolume(volume: number): void;
   /** Startet einen Auftrag sofort am Startpunkt (Teleport). */
   startMission(id: string, daily?: boolean): void;
   /** Markiert den Startpunkt eines Auftrags, damit Max hinfahren kann. */
@@ -289,6 +291,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       restartRace: noop,
       startAudio: noop,
       setMuted: noop,
+      setVolume: noop,
       startMission: noop,
       setMissionTarget: noop,
       abortMission: noop,
@@ -341,6 +344,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let network: TrafficNetwork | null = null;
   let traffic: TrafficSystem | null = null;
   let trafficVisual: TrafficVisuals | null = null;
+  let parkedVisual: ParkedVisuals | null = null;
   let peds: PedestrianSystem | null = null;
   let pedVisual: PedestrianVisuals | null = null;
   let simTime = 0;
@@ -436,6 +440,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const offset = cameraMode === 'cockpit' ? spec.cockpitCamera : spec.hoodCamera;
     camMount.position.set(offset[0], offset[1], offset[2]);
     camLook.position.set(offset[0], offset[1] - 0.05, offset[2] + 16);
+    visuals.get(vehicleId)?.setCockpit(cameraMode === 'cockpit');
   };
 
   const pushSnapshot = () => {
@@ -533,8 +538,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     vehicleId = id;
     spec = specFor(id);
     if (cameraMode === 'cockpit' && spec.kind !== 'motorcycle') {
-      // Autos haben keinen Innenraum: zurück auf die Verfolgerkamera.
-      cameraMode = 'chase';
+      // Autos haben jetzt einen eigenen Cockpit-Innenraum.
     }
     resetVehicleState(state, { x: state.x, z: state.z, yaw: state.yaw }, spec);
     if (world && world.isBlocked(state.x, state.z)) {
@@ -550,6 +554,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     nextVisual.tilt.rotation.set(0, 0, 0);
     scene.add(nextVisual.root);
     nextVisual.tilt.add(camMount, camLook);
+    nextVisual.setCockpit(cameraMode === 'cockpit');
     nextVisual.setPaint(tuningFor(tuningStore, id).paint);
     nextVisual.setHeadlights(headlightsOn(mood));
     updateCameraMount();
@@ -917,6 +922,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     for (const wheel of visual.wheels) wheel.rotation.x = state.wheelSpin;
     for (const pivot of visual.frontPivots) pivot.rotation.y = -state.steerAngle;
     if (visual.steerNode) visual.steerNode.quaternion.setFromAxisAngle(visual.steerAxis, -state.steerAngle * 0.8);
+    visual.setSteer(state.steerAngle);
     const braking =
       !paused &&
       Math.abs(state.speed) > 0.4 &&
@@ -1111,6 +1117,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     lastNow = now;
     shakeTime += dt;
 
+    input.speedKmh = Math.abs(state.speed) * 3.6;
     lastDrive = paused ? makeInput() : input.read(dt);
     if (raceSession && raceSession.phase !== 'running') {
       // Vor dem Start und nach dem Ziel: kein Gas, Handbremse hält das Auto auf dem Startplatz.
@@ -1222,6 +1229,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     }
     rainSys?.update(dt, state.x, state.z);
     trafficVisual?.update(simTime, state.x, state.z);
+    parkedVisual?.update(state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
     // Harter Crash in diesem Bild (für Aufträge und freie Fahrt).
@@ -1463,6 +1471,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       network = createTrafficNetwork();
       traffic = new TrafficSystem(network, { x: state.x, z: state.z });
       trafficVisual = await createTrafficVisuals(scene, network, traffic);
+      parkedVisual = await createParkedVisuals(scene);
       peds = new PedestrianSystem(network);
       options.onProgress?.(0.94);
       pedVisual = await createPedestrianVisuals(scene, peds);
@@ -1565,6 +1574,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       updateCamera(0);
       applyVisual(0, 'road');
       trafficVisual.update(simTime, state.x, state.z);
+      parkedVisual?.update(state.x, state.z);
       pedVisual?.update(0, simTime, state.x, state.z);
 
       options.onProgress?.(1);
@@ -1640,6 +1650,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     startAudio: () => audio.start(),
     setMuted: (muted: boolean) => audio.setMuted(muted),
+    setVolume: (volume: number) => audio.setVolume(volume),
     startMission: (id: string, daily = false) => {
       const def = getMission(id);
       if (!def || missionRun.status === 'running') return;
@@ -1703,6 +1714,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       sparks?.dispose();
       rainSys?.dispose();
       trafficVisual?.dispose();
+      parkedVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();
       for (const entry of raceOpponents) {

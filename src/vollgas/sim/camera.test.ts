@@ -12,16 +12,16 @@ import {
 } from './camera.ts';
 
 describe('Kamera', () => {
-  it('schaltet in fester Reihenfolge um', () => {
-    expect(CAMERA_MODES).toEqual(['chase', 'hood', 'cockpit']);
-    expect(nextCameraMode('chase')).toBe('hood');
-    expect(nextCameraMode('hood')).toBe('cockpit');
-    expect(nextCameraMode('cockpit')).toBe('chase');
+  it('schaltet in fester Reihenfolge um: aussen, Cockpit, Motorhaube', () => {
+    expect(CAMERA_MODES).toEqual(['chase', 'cockpit', 'hood']);
+    expect(nextCameraMode('chase')).toBe('cockpit');
+    expect(nextCameraMode('cockpit')).toBe('hood');
+    expect(nextCameraMode('hood')).toBe('chase');
   });
 
-  it('bietet das Cockpit nur beim Motorrad an', () => {
-    expect(cameraModesFor('car')).toEqual(['chase', 'hood']);
-    expect(cameraModesFor('motorcycle')).toEqual(['chase', 'hood', 'cockpit']);
+  it('bietet das Cockpit fuer Autos und Motorrad an', () => {
+    expect(cameraModesFor('car')).toEqual(['chase', 'cockpit', 'hood']);
+    expect(cameraModesFor('motorcycle')).toEqual(['chase', 'cockpit', 'hood']);
     expect(CAMERA_MODES).toHaveLength(3);
   });
 

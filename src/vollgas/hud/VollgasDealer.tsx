@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { VollgasAutohaus } from './VollgasAutohaus.tsx';
+import { VollgasShowroom } from './VollgasShowroom.tsx';
 import type { Garage } from '../sim/garage.ts';
 import type { TuningStore } from '../sim/tuning.ts';
 import type { VehicleId } from '../sim/vehicles.ts';
@@ -19,6 +21,25 @@ interface VollgasDealerProps {
 
 /** Autohaus Kurvenwerk am Hof: derselbe Showroom wie im Menü, als Overlay über der Szene. */
 export function VollgasDealer({ money, garage, tuning, testDrive, notice, onClose, onBuy, onTestDrive, onEndTestDrive, onDrive, onOpenWorkshop }: VollgasDealerProps) {
+  // Standard ist der begehbare Schauraum; die Liste bleibt als Umschalter erhalten.
+  const [showList, setShowList] = useState(false);
+  if (!showList) {
+    return (
+      <div data-testid="vollgas-dealer" className="vg-ui absolute inset-0 z-[46]">
+        <VollgasShowroom
+          money={money}
+          garage={garage}
+          testDrive={testDrive}
+          notice={notice}
+          onBuy={onBuy}
+          onTestDrive={onTestDrive}
+          onDrive={onDrive}
+          onShowList={() => setShowList(true)}
+          onClose={onClose}
+        />
+      </div>
+    );
+  }
   return (
     <div
       data-testid="vollgas-dealer"
@@ -31,6 +52,7 @@ export function VollgasDealer({ money, garage, tuning, testDrive, notice, onClos
       }}
     >
       <div className="mx-auto w-full max-w-6xl">
+        <button type="button" onClick={() => setShowList(false)} data-testid="vollgas-showroom-back" className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs font-bold text-white/90">← Zurück in den Schauraum</button>
         <VollgasAutohaus
           money={money}
           garage={garage}

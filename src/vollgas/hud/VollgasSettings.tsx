@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { VOLLGAS_VERSION } from '../shared/constants.ts';
+import { controllerLabel, keyLabel, type ControlBindings, type ControllerAction, type KeyboardAction } from '../controls/input.ts';
 
 export type SettingsTab = 'fahren' | 'audio' | 'steuerung' | 'barrierefreiheit' | 'ueber';
 
@@ -12,6 +13,10 @@ interface VollgasSettingsProps {
   fullscreen: boolean;
   fullscreenSupported: boolean;
   onToggleMute: () => void;
+  volume: number;
+  onVolumeChange: (volume: number) => void;
+  bindings: ControlBindings;
+  onBindingsChange: (bindings: ControlBindings) => void;
   onToggleDynamic: () => void;
   onToggleReduced: () => void;
   onToggleTilt: () => void;
@@ -19,6 +24,9 @@ interface VollgasSettingsProps {
   onReset: () => void;
   onDone: () => void;
 }
+
+const KEY_CHOICES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyQ', 'KeyE', 'KeyR', 'KeyT', 'KeyX', 'KeyZ', 'KeyN', 'KeyC', 'KeyV', 'KeyB', 'KeyG', 'KeyP', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const PAD_CHOICES = ['0', '1', '2', '3', '4', '5', '6', '7', '12', '13'];
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'fahren', label: 'Fahren' },
@@ -68,6 +76,10 @@ export function VollgasSettings({
   fullscreen,
   fullscreenSupported,
   onToggleMute,
+  volume,
+  onVolumeChange,
+  bindings,
+  onBindingsChange,
   onToggleDynamic,
   onToggleReduced,
   onToggleTilt,
@@ -115,6 +127,28 @@ export function VollgasSettings({
               checked={!muted}
               onChange={onToggleMute}
             />
+            <div className="vg-row">
+              <div className="min-w-0">
+                <p className="text-[15px] font-semibold leading-tight">Lautstärke</p>
+                <p className="mt-1 max-w-[60ch] text-[13px]" style={{ color: '#a8ada3' }}>
+                  Motorsound und Fahrgeräusche insgesamt. Standard ist bewusst leise (80 %). Der Regler speichert sofort.
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(volume * 100)}
+                  aria-label="Lautstärke"
+                  data-testid="vollgas-setting-volume"
+                  onChange={(e) => onVolumeChange(Number(e.target.value) / 100)}
+                  style={{ width: 130, accentColor: '#e8a33d' }}
+                />
+                <span className="w-9 text-right font-mono text-xs" data-testid="vollgas-setting-volume-value">{Math.round(volume * 100)} %</span>
+              </div>
+            </div>
           </div>
         )}
 
@@ -137,8 +171,46 @@ export function VollgasSettings({
               onChange={onToggleFullscreen}
             />
             <p className="mt-3 max-w-[60ch] text-[13px]" style={{ color: '#a8ada3' }}>
-              Tastatur am PC: W fährt, S bremst, A und D lenken, Leertaste zieht die Handbremse, R setzt am Startpunkt zurück, C wechselt die Kamera.
+              Gas und Bremse sind getrennte Tasten und wählen keinen Gang. Gang wählen: R = Rückwärts, N = Leerlauf, D = Fahrstufe (bei Stillstand; F geht immer), 1 bis 6 = fester Gang. X schaltet hoch, Z runter. Leertaste ist Handbremse, T setzt am Startpunkt zurück, C wechselt die Ansicht (Außen, Cockpit, Motorhaube).
             </p>
+            <div className="mt-5" data-testid="vollgas-bindings">
+              <p className="vg-label" style={{ color: '#c6a15b' }}>Tastenbelegung Tastatur</p>
+              <p className="mt-1 max-w-[60ch] text-[12px]" style={{ color: '#a8ada3' }}>Hier änderst du jede Taste selbst. Die Auswahl wird sofort in localStorage gespeichert.</p>
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {(Object.keys(bindings.keyboard) as KeyboardAction[]).map((action) => (
+                  <label key={action} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px]">
+                    <span>{{ gas: 'Gas', brake: 'Bremse', left: 'Links lenken', right: 'Rechts lenken', handbrake: 'Handbremse', shiftUp: 'Hochschalten', shiftDown: 'Runterschalten', reverse: 'Rückwärtsgang R', neutral: 'Leerlauf N', drive: 'Fahrstufe D', reset: 'Zurücksetzen', camera: 'Kamera' }[action]}</span>
+                    <select
+                      aria-label={`Taste für ${{ gas: 'Gas', brake: 'Bremse', left: 'Links lenken', right: 'Rechts lenken', handbrake: 'Handbremse', shiftUp: 'Hochschalten', shiftDown: 'Runterschalten', reverse: 'Rückwärtsgang', neutral: 'Leerlauf', drive: 'Fahrstufe', reset: 'Zurücksetzen', camera: 'Kamera' }[action]}`}
+                      data-testid={`vollgas-binding-kb-${action}`}
+                      value={bindings.keyboard[action]}
+                      onChange={(e) => onBindingsChange({ keyboard: { ...bindings.keyboard, [action]: e.target.value }, controller: bindings.controller })}
+                      className="rounded-md border border-white/15 bg-[#121813] px-2 py-1 text-xs text-white"
+                    >
+                      {KEY_CHOICES.map((code) => <option key={code} value={code}>{keyLabel(code)}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <p className="vg-label mt-4" style={{ color: '#c6a15b' }}>Tastenbelegung Controller</p>
+              <p className="mt-1 max-w-[60ch] text-[12px]" style={{ color: '#a8ada3' }}>Standard: RT Gas, LT Bremse, linker Stick lenkt, LB/RB schalten, B wählt R, Steuerkreuz hoch wählt D.</p>
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {(['shiftDown', 'shiftUp', 'reverse', 'drive'] as ControllerAction[]).map((action) => (
+                  <label key={action} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px]">
+                    <span>{{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang R', drive: 'Fahrstufe D' }[action]}</span>
+                    <select
+                      aria-label={`Controller-Taste für ${{ shiftDown: 'Runterschalten', shiftUp: 'Hochschalten', reverse: 'Rückwärtsgang', drive: 'Fahrstufe' }[action]}`}
+                      data-testid={`vollgas-binding-pad-${action}`}
+                      value={bindings.controller[action]}
+                      onChange={(e) => onBindingsChange({ keyboard: bindings.keyboard, controller: { ...bindings.controller, [action]: e.target.value } })}
+                      className="rounded-md border border-white/15 bg-[#121813] px-2 py-1 text-xs text-white"
+                    >
+                      {PAD_CHOICES.map((code) => <option key={code} value={code}>{controllerLabel(code)}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 

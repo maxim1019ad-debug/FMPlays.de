@@ -36,11 +36,11 @@ export const AUDIO_FILES = {
 } as const;
 
 export const AUDIO_LEVEL = {
-  master: 0.75,
+  master: 0.34,
   reverb: 0.12,
   engineIdle: 0.14,
-  engineFull: 1.0,
-  engineCoast: 0.65,
+  engineFull: 0.58,
+  engineCoast: 0.4,
   shiftLevel: 0.15,
   shiftCutoff: 1400,
   shiftMs: 70,
@@ -56,20 +56,20 @@ export const AUDIO_LEVEL = {
   squealMinSkid: 0.18,
   squealFullSkid: 0.55,
   squealMinKmh: 10,
-  squealMax: 0.38,
+  squealMax: 0.24,
   driftMinKmh: 40,
   driftMinSkid: 0.3,
-  driftMax: 0.3,
-  roadMax: 0.12,
+  driftMax: 0.2,
+  roadMax: 0.08,
   roadAtKmh: 160,
   windFromKmh: 80,
   windSpanKmh: 120,
-  windMax: 0.38,
-  city: 0.08,
+  windMax: 0.22,
+  city: 0.05,
   /** Regenrauschen (WebAudio-Rauschen, keine Datei) und nassere Reifen. */
-  rain: 0.16,
+  rain: 0.1,
   rainRoadBoost: 1.3,
-  peelMax: 0.34,
+  peelMax: 0.22,
 } as const;
 
 /** Wiedergaberate = Drehzahl / Schleifendrehzahl, hart begrenzt auf 0,80 bis 1,25. */
@@ -220,6 +220,7 @@ export class VollgasAudio {
   private rainOn = false;
 
   private muted = false;
+  private volume = 1;
   private started = false;
   private disposed = false;
   private built = false;
@@ -268,7 +269,7 @@ export class VollgasAudio {
       this.resumeContext();
 
       const master = ctx.createGain();
-      master.gain.value = this.muted ? 0 : AUDIO_LEVEL.master;
+      master.gain.value = this.muted ? 0 : AUDIO_LEVEL.master * this.volume;
       master.connect(ctx.destination);
       this.master = master;
 
@@ -593,7 +594,16 @@ export class VollgasAudio {
     this.muted = muted;
     const ctx = this.ctx;
     if (ctx && this.master) {
-      this.master.gain.setTargetAtTime(muted ? 0 : AUDIO_LEVEL.master, ctx.currentTime, 0.03);
+      this.master.gain.setTargetAtTime(muted ? 0 : AUDIO_LEVEL.master * this.volume, ctx.currentTime, 0.03);
+    }
+  }
+
+  /** Lautstaerke 0..1, wirkt sofort und wird in den Einstellungen gespeichert. */
+  setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+    const ctx = this.ctx;
+    if (ctx && this.master) {
+      this.master.gain.setTargetAtTime(this.muted ? 0 : AUDIO_LEVEL.master * this.volume, ctx.currentTime, 0.03);
     }
   }
 
@@ -629,7 +639,8 @@ export class VollgasAudio {
       high: loopRate(state.rpm, loopRpm.high) * profile.pitch,
     };
     const level = paused ? 0 : engineLevel(throttle, rpmNorm);
-    const cutoff = Math.min(12000, engineCutoff(throttle, rpmNorm) * profile.brightness);
+    // Weicher mischen: Tiefpass deckeln, damit hohe Drehzahlen nicht kreischen.
+    const cutoff = Math.min(6500, engineCutoff(throttle, rpmNorm) * profile.brightness);
     const wind = paused ? 0 : windLevel(kmh);
     const road = paused ? 0 : roadLevel(kmh);
     const squeal = paused ? 0 : squealLevel(state.skid, kmh);
