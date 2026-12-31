@@ -14,6 +14,7 @@
 - **Nicht im Browser geprüft:** Tank leer *fahren* (nur per `__vollgasSetFuel(0)` gesetzt), Tanken an den anderen 4 Stationen (nur Nähe/Preis für Dorfrast und Blockade für Süd/Nord geprüft), Rückwärtsfahren ohne km-Gutschrift im Browser (Engine-Bedingung, nicht separat gefahren), v1.8/v1.9-Funktionen (ABS, Getriebe, Autohaus, Wheelie, Sichtwahl, Rennen, Aufträge, Werkstatt, Autobahn, Karte) in v1.10 nicht erneut im Browser durchgespielt (bestehende Tests grün), kein echtes Handy.
 - **Tests:** `npx vitest run` 181 grün (17 Dateien, inkl. 10 neue in `sim/fuel.test.ts`), `npm test` 130 grün, `npx tsc --noEmit` grün, `npm run build` grün.
 - **Screenshots:** `docs/screenshots/vollgas-v110-tankstelle-aussen.png`, `vollgas-v110-tanken-panel.png`, `vollgas-v110-hud-km-reward.png`, `vollgas-v110-dorfstrasse.png`, `vollgas-v110-see-strand.png`, `vollgas-v110-handy-390.png`, `vollgas-v110-handy-360.png`, `vollgas-v110-handy-390-panel.png`.
+- **Live (fm-plays-de.vercel.app/vollgas):** HTML lädt `main-Dki4FAGq.js` → `VollgasPage-DOEDjz0z.js` mit v1.10, Rast Nord, Dorfrast, `vollgas-fuel-panel`, `vollgas-km-reward` und „Motor aus“; Browser mit `?spawn=128,152,0`: Titel „Vollgas v1.10 – FMPlays“, HUD „v1.10“, Tank 45,0/45 L, Reichweite 693 km, Tanken-Panel „Rast Nord“ offen (`docs/screenshots/vollgas-v110-live.png`). Live-Preis 1,706 €/L.
 
 ## Runde: Vollgas v1.9 (31.12.2026) – Autobahn und Landschaft
 
