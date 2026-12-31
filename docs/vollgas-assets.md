@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.9) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v1.2) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -33,6 +33,7 @@ Ambient Occlusion (`_ao`). Download-Muster:
 | `textures/plaster_*` | `painted_plaster_wall` | <https://polyhaven.com/a/painted_plaster_wall> | CC0 | Fassaden von Häusern und Blöcken |
 | `textures/brick_*` | `brick_wall_001` | <https://polyhaven.com/a/brick_wall_001> | CC0 | Ziegelfassaden, Dächer |
 | `textures/cobble_*` | `cobblestone_floor_08` | <https://polyhaven.com/a/cobblestone_floor_08> | CC0 | Kopfsteinpflaster der Altstadt (v1.0) |
+| `textures/roof_*` | `roof_tiles_14` | <https://polyhaven.com/a/roof_tiles_14> | CC0 | Dachziegel der Altstadtdächer (v1.2) |
 
 ## 3. Fahrzeugmodelle (Grab3D, CC0)
 
@@ -167,6 +168,16 @@ Poly Haven (`cobblestone_floor_08`, CC0 1.0), geladen von
 Container, Kräne, Boote, Poller, Geländer, Schilder, Fachwerkbalken und Kontaktschatten sind
 im Code aus Grundkörpern und Canvas-Texturen gebaut, keine fremden Dateien. Details in
 `docs/vollgas-viertel.md`.
+
+## 3j. Altstadt-Fenster, Dächer und HUD (v1.2)
+
+Neu ist nur das Dachziegel-Set `public/vollgas/textures/roof_{diff,nor,rough,ao}.jpg` von
+Poly Haven (`roof_tiles_14`, CC0 1.0), geladen von
+`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/roof_tiles_14/`. Die Verwitterung der
+Altstadtwände (Schmutzrand unten, Putzablösung mit durchscheinendem Backstein) nutzt im
+Wand-Shader die vorhandene CC0-Backsteintextur `brick_wall_001`. Fenster, Sprossen, Läden,
+Vorhänge, Sohlbänke, Fallrohre und Maueranker sind Three.js-Geometrie im Code, keine fremden
+Dateien und keine KI-Bilder. Details in `docs/vollgas-viertel.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

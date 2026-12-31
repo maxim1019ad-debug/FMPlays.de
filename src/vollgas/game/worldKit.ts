@@ -128,6 +128,8 @@ export interface WallMeta {
   height: number;
   /** Lokale u-Position einer Haustür, unter der das Erdgeschoss-Fenster im Shader frei bleibt. */
   doorU?: number;
+  /** 1 = keine Fenster im Shader (Altstadt hat echte Fenstergeometrie) + Verwitterung. */
+  plain?: number;
 }
 
 /** Wie Builder, zusätzlich mit Attributen für den Fenster-Shader. */
@@ -141,6 +143,7 @@ export class WallBuilder {
   skip: number[] = [];
   dim: number[] = [];
   door: number[] = [];
+  plain: number[] = [];
 
   get count(): number {
     return this.pos.length / 3;
@@ -175,6 +178,7 @@ export class WallBuilder {
       this.skip.push(meta.skipGround);
       this.dim.push(meta.halfW, meta.height);
       this.door.push(meta.doorU ?? 999);
+      this.plain.push(meta.plain ?? 0);
     }
   }
 
@@ -189,6 +193,7 @@ export class WallBuilder {
     geo.setAttribute('aSkip', new THREE.Float32BufferAttribute(this.skip, 1));
     geo.setAttribute('aDim', new THREE.Float32BufferAttribute(this.dim, 2));
     geo.setAttribute('aDoor', new THREE.Float32BufferAttribute(this.door, 1));
+    geo.setAttribute('aPlain', new THREE.Float32BufferAttribute(this.plain, 1));
     geo.computeBoundingSphere();
     return geo;
   }
@@ -300,7 +305,12 @@ export function makeInstanced(geometry: THREE.BufferGeometry, material: THREE.Ma
 }
 
 /** Wandmaterial mit Fenster-Shader: Raster im Shader, Hash entscheidet über Licht, Rahmen und Spiegelung. */
-export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number }): THREE.MeshStandardMaterial {
+export function createWallMaterial(
+  pbr: PbrSet,
+  nightUniform: { value: number },
+  brickPbr?: PbrSet,
+): THREE.MeshStandardMaterial {
+  const brickUniform = { value: (brickPbr ?? pbr).map };
   const tile = 3.4;
   const mat = new THREE.MeshStandardMaterial({
     map: repeatOf(pbr.map, 1 / tile),
@@ -317,6 +327,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform;
+    shader.uniforms.uBrickMap = brickUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -326,12 +337,14 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         attribute float aSkip;
         attribute vec2 aDim;
         attribute float aDoor;
+        attribute float aPlain;
         varying vec2 vFac;
         varying float vSeed;
         varying float vKind;
         varying float vSkip;
         varying vec2 vDim;
-        varying float vDoor;`,
+        varying float vDoor;
+        varying float vPlain;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -341,19 +354,22 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         vKind = aKind;
         vSkip = aSkip;
         vDim = aDim;
-        vDoor = aDoor;`,
+        vDoor = aDoor;
+        vPlain = aPlain;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uNight;
+        uniform sampler2D uBrickMap;
         varying vec2 vFac;
         varying float vSeed;
         varying float vKind;
         varying float vSkip;
         varying vec2 vDim;
         varying float vDoor;
+        varying float vPlain;
         float vgHash(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
@@ -380,6 +396,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         float vgDy = abs(vgV - vgCy);
         float vgIn = step(abs(vgCol), vgUsable) * step(-0.5 + vSkip, vgRow) * step(vgCy + vgWinH * 0.5 + 0.22, vDim.y - 0.22);
         vgIn *= 1.0 - step(abs(vgU - vDoor), 0.82) * (1.0 - step(0.5, vgRow));
+        vgIn *= 1.0 - step(0.5, vPlain);
         float vgWinM = step(vgDx, vgWinW * 0.5) * step(vgDy, vgWinH * 0.5) * vgIn;
         float vgFrameM = step(vgDx, vgWinW * 0.5 + 0.13) * step(vgDy, vgWinH * 0.5 + 0.15) * vgIn;
         vgWinM *= 1.0 - step(vgDx, 0.05) * step(0.5, vKind);
@@ -402,13 +419,31 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         vec3 vgGlassCol = vec3(0.035, 0.045, 0.06) * vgShade;
         diffuseColor.rgb = mix(diffuseColor.rgb, vgGlassCol, vgGlass);
         diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 1.1, vgV));
-        float vgWin = vgGlass;`,
+        float vgWin = vgGlass;
+        float vgPlainM = step(0.5, vPlain);
+        float vgH = max(vDim.y, 1.0);
+        // Verwitterung der Altstadt: Schmutzrand unten, Putzablösung mit Backstein darunter.
+        float vgDirtBand = smoothstep(1.9, 0.0, vgV) * (0.62 + 0.38 * vgHash(vec2(vgU * 2.7, vgV * 0.9 + fract(vSeed * 0.011))));
+        vec3 vgDirty = diffuseColor.rgb * vec3(0.42, 0.38, 0.31);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vgDirty, vgPlainM * vgDirtBand * 0.7);
+        vec2 vgPp = vec2(vgU, vgV) * 1.15 + vec2(fract(vSeed * 0.0137) * 37.0, fract(vSeed * 0.0071) * 29.0);
+        float vgPatchBase = vgHash(floor(vgPp) + 7.3);
+        float vgPatchFine = vgHash(floor(vgPp * 2.7) + vec2(3.1, 9.7));
+        float vgPatch = smoothstep(0.60, 0.76, vgPatchBase * 0.62 + vgPatchFine * 0.52);
+        vgPatch *= smoothstep(0.25, 1.5, vgV) * (1.0 - smoothstep(vgH * 0.56, vgH * 0.84, vgV));
+        vgPatch *= vgPlainM * 0.82;
+        vec3 vgBrickCol = texture2D(uBrickMap, vFac * 0.58).rgb * vec3(1.12, 0.9, 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vgBrickCol, vgPatch);
+        // Helle Putzkante um abgeplatzte Stellen.
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.12, vgPatch * (1.0 - vgPatch) * 2.0);`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
         `#include <metalnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.16, vgWin);
-        metalnessFactor = mix(metalnessFactor, 0.5, vgWin);`,
+        metalnessFactor = mix(metalnessFactor, 0.5, vgWin);
+        roughnessFactor = mix(roughnessFactor, 0.94, vgPatch * 0.8);
+        metalnessFactor = mix(metalnessFactor, 0.0, vgPatch);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -416,7 +451,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         totalEmissiveRadiance += vgLit;`,
       );
   };
-  mat.customProgramCacheKey = () => 'vollgas-wall-v3';
+  mat.customProgramCacheKey = () => 'vollgas-wall-v4';
   return mat;
 }
 

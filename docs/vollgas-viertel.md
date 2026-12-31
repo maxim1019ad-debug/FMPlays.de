@@ -64,6 +64,27 @@ Kartenanzeige in `src/vollgas/hud/VollgasMinimap.tsx`.
   Brunnenwasser der Altstadt; Bloom im Abendlicht erst über 1,06. Der helle Fleck vor dem
   Brunnen ist weg.
 
+## v1.2: Grafik-Pass 3, Altstadt und HUD
+
+- **Echte Altstadt-Fenster:** Die Altstadtwände haben im Shader keine gemalten Fenster mehr
+  (`aPlain`), stattdessen stehen Fenster als Geometrie in der Wand: dunkle, matte Holzrahmen
+  (Pfosten, Sturz), Sohlbänke, ein Fensterkreuz aus echten Sprossen. Das Glas sitzt 2–4 cm
+  hinter der Rahmenfront und ist dunkelblau-grau, leicht spiegelnd (Rauheit 0,19, Metallanteil
+  0,35, Umgebungskarte 1,15), kein Vollweiß. Dazu kommen Vorhänge, flache und halb geöffnete
+  Klappläden, Blumenkästen. Nur rund 20 % der Fenster leuchten nachts warm (eigenes Mesh,
+  das bei Tag aus ist).
+- **Seitenwände:** Jede freie Seitenfassade (Ecken, Gassen, Platz) bekommt dieselben echten
+  Fenster, Sohlbänke, Traufe und ein Fallrohr sowie eine dunklere, verwitterte Materialvariante.
+- **Dächer und Putz:** Die Dächer nutzen die CC0-Dachziegeltextur `roof_tiles_14` (Poly Haven)
+  mit sichtbaren Ziegelreihen; sechs muted Terrakotta-/Grautöne variieren die Dächer. Der
+  Wand-Shader der Altstadt zeichnet Schmutzränder unten, Putzablösung mit Backstein darunter
+  (Textur `brick_wall_001`) und eine rauere Oberfläche an abgeplatzten Stellen.
+- **HUD am Handy:** Die Kopfzeile ist auf schmalen Displays kompakter (kleinere Knöpfe,
+  gekürzte Fahrzeugzeile). Die Tempoanzeige sitzt mobil unter der Kopfzeile
+  (`top: 5,75rem`), Entwicklungsdaten darunter, Auftrags-/Ziel-Panels weiter unten rechts.
+  Auf 360 px und 390 px überlappt nichts mehr.
+- **Version:** `VOLLGAS_VERSION = 'v1.2'`, sichtbar im Menü, im HUD und in der Spieleliste.
+
 ## Performance
 
 Alles Wiederholte ist verschmolzen oder instanced: Container und Poller als InstancedMesh,

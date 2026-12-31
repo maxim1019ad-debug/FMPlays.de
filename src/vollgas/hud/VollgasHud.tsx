@@ -54,7 +54,7 @@ function HudButton({ label, onClick, active, children, testId }: HudButtonProps)
       aria-label={label}
       title={label}
       data-testid={testId}
-      className={`pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] backdrop-blur-md transition-colors ${
+      className={`pointer-events-auto inline-flex h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] backdrop-blur-md transition-colors sm:gap-1.5 sm:px-2.5 ${
         active
           ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
           : 'border-white/10 bg-black/35 text-white/80 hover:border-white/20 hover:bg-black/55 hover:text-white'
@@ -89,7 +89,7 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
   return (
     <div
       data-testid="vollgas-mission-hud"
-      className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/35 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+      className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/35 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -282,7 +282,7 @@ export function VollgasHud({
               {snapshot.version}
             </span>
           </div>
-          <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55">
+          <span className="max-w-[9.25rem] truncate pl-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55 sm:max-w-none">
             {snapshot.vehicleName} · {moodLabel}
           </span>
           <div className="flex items-center gap-1.5 pl-1">
@@ -301,7 +301,7 @@ export function VollgasHud({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <HudButton label="Aufträge" onClick={onOpenMissions} testId="vollgas-missions-btn">
             <ClipboardList className="h-4 w-4" />
           </HudButton>
@@ -327,7 +327,7 @@ export function VollgasHud({
       {!snapshot.mission && snapshot.testDrive && (
         <div
           data-testid="vollgas-testdrive"
-          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-sky-300/50 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-sky-300/50 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -359,7 +359,7 @@ export function VollgasHud({
       {!snapshot.mission && !snapshot.testDrive && snapshot.dealer.target && (
         <div
           data-testid="vollgas-dealer-panel"
-          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/45 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-amber-300/45 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -418,7 +418,7 @@ export function VollgasHud({
       {!snapshot.mission && !snapshot.testDrive && !snapshot.dealer.target && snapshot.missionTarget && (
         <div
           data-testid="vollgas-mission-target"
-          className="pointer-events-auto absolute right-3 top-[4.35rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-emerald-300/40 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
+          className="pointer-events-auto absolute right-3 top-[15.9rem] z-30 w-[min(13.5rem,52vw)] rounded-2xl border border-emerald-300/40 bg-black/55 p-2.5 shadow-lg backdrop-blur-md sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -476,7 +476,7 @@ export function VollgasHud({
       )}
 
       {/* Tacho: am Handy oben links, am PC unten rechts */}
-      <div className="absolute left-3 top-[4.35rem] sm:bottom-5 sm:left-auto sm:right-4 sm:top-auto">
+      <div className="absolute left-3 top-[5.75rem] sm:bottom-5 sm:left-auto sm:right-4 sm:top-auto">
         <div
           data-testid="vollgas-speedo"
           className="relative min-w-[10.5rem] overflow-hidden rounded-[24px] border border-white/10 bg-gradient-to-br from-white/[0.09] via-black/45 to-black/65 px-4 pb-3 pt-4 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:min-w-[15.5rem] sm:px-5 sm:pb-4 sm:pt-5"
@@ -530,7 +530,7 @@ export function VollgasHud({
       {showStats && (
         <div
           data-testid="vollgas-devstats"
-          className="absolute left-3 top-[12.6rem] rounded-lg border border-white/10 bg-black/55 px-2.5 py-1.5 font-mono text-[10px] leading-tight text-white/70 backdrop-blur-sm sm:bottom-2 sm:top-auto"
+          className="absolute left-3 top-[13.7rem] rounded-lg border border-white/10 bg-black/55 px-2.5 py-1.5 font-mono text-[10px] leading-tight text-white/70 backdrop-blur-sm sm:bottom-2 sm:top-auto"
         >
           <span data-testid="vollgas-devstats-calls">{snapshot.drawCalls}</span> calls ·{' '}
           <span data-testid="vollgas-devstats-tris">{Math.round(snapshot.triangles / 1000)}k</span> tris ·{' '}
@@ -542,7 +542,7 @@ export function VollgasHud({
       {garageOpen && (
         <div
           data-testid="vollgas-garage"
-          className="pointer-events-auto absolute right-3 top-[4.2rem] z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-white/10 bg-[#0a0c10]/95 p-3 shadow-2xl backdrop-blur-xl"
+          className="pointer-events-auto absolute right-3 top-[5.75rem] z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-white/10 bg-[#0a0c10]/95 p-3 shadow-2xl backdrop-blur-xl sm:top-[4.2rem]"
         >
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-200/85">Garage</p>
