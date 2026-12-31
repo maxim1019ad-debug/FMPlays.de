@@ -13,7 +13,7 @@
 - **Tests:** `npx tsc --noEmit` grün, `npx vitest run` 209/209 (20 Dateien), `npm test` 130/130, `npm run build` grün (nur bekannte Chunk-Warnung >500 kB).
 - **Screenshots (4):** `docs/screenshots/vollgas-v114-tankstelle.png` (Rast Nord, Tankpanel, HUD v1.14), `vollgas-v114-npc.png` (Erich-Dialog, HUD v1.14), `vollgas-v114-handy-390.png`, `vollgas-v114-handy-360.png` (Touch-UI, Dialog, HUD v1.14).
 - **Ehrlich offen:** Sirene nicht gehört; Rennen lief mit DEV-Autopilot statt manuell; Wandkollision nur im Verfolgungsbetrieb beobachtet, kein sauberer Frontal-Anprall; Performance-Messung im Cloud-Browser mit temporärem Teleport-/Profil-Hook (vor Commit entfernt), fps stark schwankend; Handy nur emuliert; für die Flucht wurde `?spawn=36,-224,3.14159` als Startpunkt genutzt und die Stufe natürlich durch Wand-Crashes erzeugt. Die frühere Flucht-/Performance-Screenshots `vollgas-v114-sperre.png` (v1.13-HUD) wurde entfernt.
-- **Live (fm-plays-de.vercel.app/vollgas, 31.12.2026):** wird nach dem Push geprüft und hier ergänzt.
+- **Live (fm-plays-de.vercel.app/vollgas, 31.12.2026):** HTML lädt `assets/main-B40NLTUc.js` (enthält v1.14). Browser: Titel „Vollgas v1.14 – FMPlays“, Seite zeigt „VOLLGAS v1.14“, `vollgas-version` vorhanden; DEV-Hook `__vollgasDebug` im Produktions-Bundle nicht vorhanden (`undefined`).
 
 ## Runde: Vollgas v1.13 (31.12.2026) – Elektroautos als eigene Klasse
 
