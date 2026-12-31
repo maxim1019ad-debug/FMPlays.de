@@ -192,7 +192,7 @@ export const MISSIONS: readonly MissionDef[] = [
     type: 'race',
     level: 'mittel',
     reward: 1300,
-    requiredStars: 2,
+    requiredStars: 1,
     brief: 'Sieben Ringe zwischen den Containern im Hafen. Enge Kurven am Kai, kein Platz zum Trödeln.',
     startS: 0,
     start: { x: 296, z: 88, yaw: Math.PI / 2 },
@@ -215,9 +215,9 @@ export const MISSIONS: readonly MissionDef[] = [
     id: 'kai-zeitrennen',
     name: 'Zeitrennen am Kai',
     type: 'race',
-    level: 'mittel',
-    reward: 1000,
-    requiredStars: 2,
+    level: 'leicht',
+    reward: 750,
+    requiredStars: 0,
     brief: 'Fünf Ringe am Wasser entlang: erst am Kai nach Norden, dann oben zurück. Die Uhr läuft am Hafen.',
     startS: 0,
     start: { x: 276, z: 170, yaw: Math.PI / 2 },
@@ -240,7 +240,7 @@ export const MISSIONS: readonly MissionDef[] = [
     type: 'race',
     level: 'hart',
     reward: 1900,
-    requiredStars: 5,
+    requiredStars: 2,
     brief: 'Zehn Ringe durch die Altstadt: enge Gassen, Kopfsteinpflaster und der Brunnen mitten im Weg.',
     startS: 0,
     start: { x: -294, z: 64, yaw: Math.PI },
@@ -274,9 +274,19 @@ export function totalStars(progress: Progress): number {
   return sum;
 }
 
-/** Aufträge, die bei diesem Sternestand sichtbar sind. */
+/** Ist der Auftrag bei diesem Sternestand schon freigeschaltet? */
+export function isMissionUnlocked(def: MissionDef, stars: number): boolean {
+  return stars >= def.requiredStars;
+}
+
+/** Aufträge, die bei diesem Sternestand freigeschaltet sind. */
 export function visibleMissions(stars: number): MissionDef[] {
-  return MISSIONS.filter((m) => stars >= m.requiredStars);
+  return MISSIONS.filter((m) => isMissionUnlocked(m, stars));
+}
+
+/** Aufträge, die bei diesem Sternestand noch gesperrt sind. */
+export function lockedMissions(stars: number): MissionDef[] {
+  return MISSIONS.filter((m) => !isMissionUnlocked(m, stars));
 }
 
 /** Nächste Stufe: wie viele Sterne fehlen bis zum nächsten versteckten Auftrag. */

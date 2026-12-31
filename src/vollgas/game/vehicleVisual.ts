@@ -438,13 +438,15 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
   headlight.castShadow = false;
   tilt.add(headlight);
   tilt.add(headlight.target);
-  const beamIntensity = isCar ? 1700 : 1150;
+  // Weiches, realistisches Scheinwerferlicht: der Fake-Kegel am Boden trägt den Großteil,
+  // der SpotLight soll helle Steine und Wasser im Abendlicht nicht ausblenden.
+  const beamIntensity = isCar ? 430 : 300;
 
   const lightPoolMat = new THREE.MeshBasicMaterial({
     map: getLightPoolTex(),
     color: 0xfff0d0,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.46,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: true,

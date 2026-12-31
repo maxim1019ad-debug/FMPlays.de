@@ -300,6 +300,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   );
   const ringMat = keep(new THREE.MeshStandardMaterial({ color: 0x7d796f, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.3 }));
   const stoneMat = keep(new THREE.MeshStandardMaterial({ color: 0x8c877d, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.3 }));
+  // Altstadt-Brunnen: mattes, dunkleres Gestein, das im Scheinwerferlicht nicht ausblendet.
+  const altFountainStoneMat = keep(new THREE.MeshStandardMaterial({ color: 0x6f675b, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.12 }));
   const waterMat = keep(
     new THREE.MeshPhysicalMaterial({
       color: 0x122c38,
@@ -345,12 +347,12 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const harborWaterUniforms = { uTime: { value: 0 }, uRain: { value: 0 } };
   const harborWaterMat = keep(
     new THREE.MeshPhysicalMaterial({
-      color: 0x1b5a70,
-      roughness: 0.16,
-      metalness: 0.15,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.0,
+      color: 0x15495c,
+      roughness: 0.3,
+      metalness: 0.0,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.35,
+      envMapIntensity: 0.55,
     }),
   );
   harborWaterMat.onBeforeCompile = (shader) => {
@@ -381,21 +383,21 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         '#include <color_fragment>',
         `#include <color_fragment>
         float wvSlope = sin(vWaterPos.x * 0.9 + uTime * 1.4) * 0.22 + sin(vWaterPos.z * 1.15 - uTime * 1.05) * 0.18 + sin((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.08;
-        diffuseColor.rgb *= mix(0.88, 1.0, smoothstep(-0.4, 0.4, wvSlope));
+        diffuseColor.rgb *= mix(0.8, 1.05, smoothstep(-0.4, 0.4, wvSlope));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.19, 0.25), uRain * 0.4);`,
       )
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
-        float wvDx = cos(vWaterPos.x * 0.9 + uTime * 1.4) * 0.075 + cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.045;
-        float wvDz = cos(vWaterPos.z * 1.15 - uTime * 1.05) * 0.075 - cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.045;
+        float wvDx = cos(vWaterPos.x * 0.9 + uTime * 1.4) * 0.095 + cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.055;
+        float wvDz = cos(vWaterPos.z * 1.15 - uTime * 1.05) * 0.095 - cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.055;
         vec3 wvN = normalize(vec3(wvDx, 1.0, wvDz));
         normal = normalize(normal + (viewMatrix * vec4(wvN - vec3(0.0, 1.0, 0.0), 0.0)).xyz);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.16, uRain * 0.7);`,
+        roughnessFactor = mix(roughnessFactor, 0.22, uRain * 0.7);`,
       );
   };
   harborWaterMat.customProgramCacheKey = () => 'vollgas-harbor-water-v1';
@@ -404,6 +406,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.26, envMapIntensity: 0.5 }),
   );
   const timberMat = keep(new THREE.MeshStandardMaterial({ color: 0x4b3323, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.25 }));
+  // Altstadt-Details (Fensterrahmen, Sohlbänke, Läden, Türen, Stühle) und Stoffe (Markisen, Wäsche, Blumen).
+  const altDetailMat = keep(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.25 }),
+  );
+  const altClothMat = keep(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.2 }),
+  );
   const boatMat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12, envMapIntensity: 0.5 }));
   const contactTex = keep(createContactShadowTexture());
   const contactMat = keep(
@@ -421,10 +430,10 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   // Brunnenwasser der Altstadt: dunkles, leicht raues Wasser ohne grelle Spiegelung im Abendlicht.
   const altFountainMat = keep(
     new THREE.MeshStandardMaterial({
-      color: 0x173b45,
-      roughness: 0.22,
-      metalness: 0.15,
-      envMapIntensity: 0.55,
+      color: 0x10262d,
+      roughness: 0.65,
+      metalness: 0.0,
+      envMapIntensity: 0.2,
     }),
   );
   const districtSignTex = keep(createDistrictSignTexture());
@@ -671,6 +680,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const bLampPools = new Builder();
   const bLampCones = new Builder();
   const bFountain = new Builder();
+  const bAltFountain = new Builder();
   const wallB: Record<WallKind, WallBuilder> = { plaster: new WallBuilder(), brick: new WallBuilder(), concrete: new WallBuilder() };
   const bPitchedRoofs = new Builder();
   const bFlatRoofs = new Builder();
@@ -689,6 +699,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const bHillsGrass = new Builder();
   const bHillSand = new Builder();
   const bCobble = new Builder();
+  const bAltDetail = new Builder();
+  const bAltCloth = new Builder();
   const bTimber = new Builder();
   const bHarborSteel = new Builder();
   const bBoats = new Builder();
@@ -1085,6 +1097,45 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const p3: [number, number] = [seg.x2 - rx * ww, seg.z2 - rz * ww];
       const tile = 2.2;
       bCobble.groundQuad(p0, p1, p2, p3, 0.012, [[0, 0], [(2 * ww) / tile, 0], [(2 * ww) / tile, len / tile], [0, len / tile]]);
+      // Rinnsteine an beiden Fahrbahnrändern und hohe Bordsteine zum Gehweg (geben der Gasse Tiefe).
+      const cx = (seg.x1 + seg.x2) / 2;
+      const cz = (seg.z1 + seg.z2) / 2;
+      const segYaw = Math.atan2(-uz, ux);
+      for (const side of [-1, 1]) {
+        const gx = cx + rx * side * (seg.halfWidth - 0.25);
+        const gz = cz + rz * side * (seg.halfWidth - 0.25);
+        bAltDetail.addBox(len - 0.2, 0.034, 0.44, gx, 0.024, gz, segYaw, rgb(0x7d786f));
+        const kx = cx + rx * side * (seg.halfWidth + seg.sidewalk - 0.1);
+        const kz = cz + rz * side * (seg.halfWidth + seg.sidewalk - 0.1);
+        bAltDetail.addBox(len - 0.2, 0.08, 0.18, kx, 0.04, kz, segYaw, rgb(0x9c988e));
+      }
+    }
+    // Wäscheleinen über einigen Gassen (Kleinkram für den Altstadt-Look).
+    const addLaundry = (x: number, z: number, y: number, alongX: boolean, rl: () => number) => {
+      const half = 5.5;
+      const w = alongX ? half * 2 : 0.028;
+      const d = alongX ? 0.028 : half * 2;
+      bAltDetail.addBox(w, 0.03, d, x, y, z, 0, rgb(0x3a3631));
+      const clothCols = [0xe9e2d2, 0xdcd3c0, 0xa8382f, 0x4f6480, 0xc9b36a, 0x7d9a86];
+      const n = 4;
+      for (let i = 0; i < n; i += 1) {
+        const off = -half + 1.6 + i * 2.2 + (rl() - 0.5) * 0.3;
+        const cw = 0.5 + rl() * 0.25;
+        const ch = 0.62 + rl() * 0.32;
+        const col = rgb(clothCols[Math.floor(rl() * clothCols.length)]!);
+        if (alongX) bAltCloth.addBox(cw, ch, 0.025, x + off, y - ch / 2 - 0.02, z, 0, col);
+        else bAltCloth.addBox(0.025, ch, cw, x, y - ch / 2 - 0.02, z + off, 0, col);
+      }
+    };
+    {
+      const lr2 = mulberry32(4411);
+      addLaundry(-370, 32, 4.55, false, lr2);
+      addLaundry(-370, -34, 4.7, false, lr2);
+      addLaundry(-332, 46, 4.6, false, lr2);
+      addLaundry(-294, 34, 4.55, false, lr2);
+      addLaundry(-294, -26, 4.75, false, lr2);
+      addLaundry(-350, 66, 4.6, true, lr2);
+      addLaundry(-312, -48, 4.65, true, lr2);
     }
     // Kleiner Platz mit Brunnen.
     const squareGeo = keep(new THREE.CircleGeometry(ALTSTADT_SQUARE.radius + 0.7, 40));
@@ -1099,7 +1150,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     const fbCyl = (rt: number, rb: number, h: number, y: number, segments = 18) => {
       const g = new THREE.CylinderGeometry(rt, rb, h, segments);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(fx, y, fz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
-      bFountain.addGeometry(g, m);
+      bAltFountain.addGeometry(g, m);
       g.dispose();
     };
     fbCyl(2.28, 2.46, 0.78, 0.39, 24);
@@ -1388,8 +1439,12 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   // 5) Altstadt: warm verputzte Bürgerhäuser und Fachwerkhäuser an engen Gassen.
   {
     const hrng = mulberry32(991177);
-    const warmPlaster = [0xf2ddb8, 0xeac89c, 0xdbaa7b, 0xe8c3a4, 0xcb9366, 0xe5d2a4, 0xd9b78f, 0xf0e1c4];
-    const warmBrick = [0xd8b19b, 0xc99782, 0xc7a58f];
+    // Drei verschiedene Material-Paletten, damit jede Gasse eigene Putz- und Backsteintöne zeigt.
+    const lanePalettes: Array<{ plaster: number[]; brick: number[] }> = [
+      { plaster: [0xf1ddb4, 0xe6c48f, 0xdcb27a, 0xefd9b0], brick: [0xd2a08a, 0xc58f79, 0xbc8a76] },
+      { plaster: [0xe9c9ae, 0xdfb596, 0xf0d8bd, 0xe3bfa6], brick: [0xd8b19b, 0xc99782, 0xb98571] },
+      { plaster: [0xefe6ce, 0xf4e9d2, 0xe7d9bb, 0xdcc9a6], brick: [0xc9927c, 0xb97d68, 0xd0a08a] },
+    ];
     const altRoad = DISTRICT_ROADS.find((r) => r.id === 'altstadt')!;
     const altSegs = DISTRICT_SEGMENTS.filter((s) => s.district === 'altstadt');
     const segDist = (px: number, pz: number, seg: { x1: number; z1: number; x2: number; z2: number }): number => {
@@ -1399,7 +1454,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const t = Math.min(1, Math.max(0, ((px - seg.x1) * dx + (pz - seg.z1) * dz) / len2));
       return Math.hypot(px - (seg.x1 + dx * t), pz - (seg.z1 + dz * t));
     };
-    const tryAltHouse = (x: number, z: number, w: number, d: number): boolean => {
+    const tryAltHouse = (x: number, z: number, w: number, d: number, palette: { plaster: number[]; brick: number[] }): boolean => {
       const hx = w / 2;
       const hz = d / 2;
       // Ecken müssen im Viertel liegen und außerhalb von Gassen, Platz und Zufahrt bleiben.
@@ -1424,36 +1479,44 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       for (const col of colliders) {
         if (x + hx + 0.25 > col.minX && x - hx - 0.25 < col.maxX && z + hz + 0.25 > col.minZ && z - hz - 0.25 < col.maxZ) return false;
       }
-      const useBrick = hrng() < 0.32;
+      const useBrick = hrng() < 0.36;
       const wall: WallKind = useBrick ? 'brick' : 'plaster';
-      const palette = useBrick ? warmBrick : warmPlaster;
-      const tint = rgb(palette[Math.floor(hrng() * palette.length)]!);
-      const h = 7.5 + hrng() * 3.0;
-      const fachwerk = !useBrick && hrng() < 0.72;
+      const colors = useBrick ? palette.brick : palette.plaster;
+      const tint = rgb(colors[Math.floor(hrng() * colors.length)]!);
+      // Zwei bis drei Geschosse, unterschiedlich hoch, damit keine gleichförmige Reihe entsteht.
+      const twoStorey = hrng() < 0.3;
+      const h = twoStorey ? 6.3 + hrng() * 1.0 : 8.1 + hrng() * 2.9;
+      const fachwerk = !useBrick && hrng() < 0.6;
       const seed = Math.floor(hrng() * 1e9);
       addBuildingDef({ x, z, w, d, h, rot: 0, kind: 'town', wall, tint, seed, district: 'altstadt', fachwerk });
       addContactRect(x, z, w, d, 0, 0.85, 0.0205);
       return true;
     };
-    // Häuser an den drei senkrechten Gassen.
-    for (const laneX of [-370, -332, -294]) {
+    // Häuser an den drei senkrechten Gassen (leicht versetzte Fassaden, verschiedene Breiten).
+    for (let li = 0; li < 3; li += 1) {
+      const laneX = [-370, -332, -294][li]!;
+      const palette = lanePalettes[li]!;
       for (const side of [-1, 1]) {
-        for (let zc = -62; zc <= 82; zc += 11.6) {
-          const w = 6.7 + hrng() * 1.3;
-          const d = 8.5 + hrng() * 1.7;
-          const x = laneX + side * (4.2 + w / 2 + 0.45);
-          tryAltHouse(x, zc + (hrng() - 0.5) * 1.0, w, d);
+        for (let zc = -62; zc <= 82; zc += 11.4) {
+          const w = 6.8 + hrng() * 1.7;
+          const d = 8.4 + hrng() * 1.8;
+          const set = 0.05 + hrng() * 0.75;
+          const x = laneX + side * (4.2 + 0.35 + set + w / 2);
+          tryAltHouse(x, zc + (hrng() - 0.5) * 1.4, w, d, palette);
         }
       }
     }
     // Häuser an den drei waagerechten Gassen.
-    for (const laneZ of [-48, 8, 66]) {
+    for (let li = 0; li < 3; li += 1) {
+      const laneZ = [-48, 8, 66][li]!;
+      const palette = lanePalettes[(li + 1) % 3]!;
       for (const side of [-1, 1]) {
-        for (let xc = -376; xc <= -260; xc += 11.6) {
-          const w = 8.5 + hrng() * 1.7;
-          const d = 6.7 + hrng() * 1.3;
-          const z = laneZ + side * (4.2 + d / 2 + 0.45);
-          tryAltHouse(xc + (hrng() - 0.5) * 1.0, z, w, d);
+        for (let xc = -376; xc <= -260; xc += 11.4) {
+          const w = 8.4 + hrng() * 1.5;
+          const d = 6.8 + hrng() * 2.1;
+          const set = 0.05 + hrng() * 0.75;
+          const z = laneZ + side * (4.2 + 0.35 + set + d / 2);
+          tryAltHouse(xc + (hrng() - 0.5) * 1.4, z, w, d, palette);
         }
       }
     }
@@ -1574,6 +1637,136 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     bTimber.addGeometry(timberUnitGeo, m, [1, 1, 1]);
   };
 
+  // Haustür-Position der Altstadt: an der äußersten Fensterspalte, damit der Shader dort Platz lässt.
+  const altDoorUFor = (halfW: number, seed: number): number => {
+    const usable = Math.floor(Math.max(0, (halfW - 1.05) / 2.55));
+    if (usable < 1) return 0;
+    return (Math.floor(seed / 7) % 2 === 0 ? 1 : -1) * usable * 2.55;
+  };
+
+  // Reiche Altstadt-Fassade: Fensterrahmen, Sohlbänke, Läden, Blumenkästen, Tür mit Rahmen und Stufen,
+  // Schild, Markise, Wandlaterne, Stühle und Tisch. Alles verschmolzen in zwei Detail-Builder.
+  const addAltFacade = (b: BuildingDef, fb: FaceBasis, yawFace: number, lr: () => number, doorU: number) => {
+    const hw = fb.halfW;
+    const putBox = (u: number, y: number, out: number, w: number, h: number, d: number, color: V3) => {
+      const p = fp(fb, u, y, out);
+      bAltDetail.addBox(w, h, d, p[0], p[1], p[2], yawFace, color);
+    };
+    const putCloth = (u: number, y: number, out: number, w: number, h: number, d: number, color: V3) => {
+      const p = fp(fb, u, y, out);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]), yawQuat(yawFace), new THREE.Vector3(w, h, d));
+      bAltCloth.addGeometry(timberUnitGeo, m, color);
+    };
+    const trimChoices = [0xe2d6c0, 0xd6c8ae, 0xcdbfa6, 0xe6dcc8, 0xc4b69c, 0x6f5a45];
+    const trim = rgb(trimChoices[Math.floor(lr() * trimChoices.length)]!);
+    const shutterChoices = [0x4c6b58, 0x6e3b2f, 0x4f5d68, 0x7a5a32, 0x5b4a3a, 0x3f5f63];
+    const shutter = rgb(shutterChoices[Math.floor(lr() * shutterChoices.length)]!);
+    const sillCol = rgb(0xa39c8e);
+    const usable = Math.floor(Math.max(0, (hw - 1.05) / 2.55));
+    const rows: number[] = [];
+    for (let r = 0; r < 6; r += 1) {
+      const cy = 1.0 + 0.42 + 0.625 + r * 2.85;
+      if (cy + 0.625 + 0.22 <= b.h - 0.22) rows.push(cy);
+    }
+    const groundUs: number[] = [];
+
+    for (const cy of rows) {
+      for (let c = -usable; c <= usable; c += 1) {
+        const u = c * 2.55;
+        if (cy < 2.6 && Math.abs(u - doorU) < 0.9) continue;
+        if (cy < 2.6) groundUs.push(u);
+        // Rahmen: zwei Pfosten, Sturz, Fensterkreuz.
+        for (const s of [-1, 1]) putBox(u + s * 0.585, cy, 0.06, 0.12, 1.4, 0.16, trim);
+        putBox(u, cy + 0.705, 0.075, 1.39, 0.17, 0.2, trim);
+        // Sohlbank, deutlich vorstehend.
+        putBox(u, cy - 0.68, 0.12, 1.48, 0.11, 0.36, sillCol);
+        // Fensterläden an etwa der Hälfte der Fenster (ein Panel je Seite).
+        if (lr() < 0.5) {
+          for (const s of [-1, 1]) putBox(u + s * 0.755, cy, 0.052, 0.44, 1.26, 0.055, shutter);
+        }
+        // Blumenkasten mit Blüten.
+        if (lr() < 0.4) {
+          const wood = rgb(0x4a3626);
+          putBox(u, cy - 0.89, 0.29, 1.0, 0.17, 0.24, wood);
+          const flowerCols = [0xb8332e, 0xd36f86, 0xdfc04a, 0xe8e0d0, 0xa9538f];
+          for (let k = 0; k < 3; k += 1) {
+            putCloth(u - 0.3 + k * 0.3, cy - 0.77 + (k % 2) * 0.03, 0.3, 0.22, 0.18, 0.2, rgb(flowerCols[(k + Math.floor(lr() * 5)) % flowerCols.length]!));
+          }
+        }
+      }
+    }
+
+    // Haustür mit Holzrahmen, Füllungen, Klinke und zwei Steinstufen.
+    const doorCols = [0x3f5a4a, 0x6b3b2a, 0x3d342a, 0x2f4a58, 0x6f5233, 0x5a3a30];
+    const doorCol = rgb(doorCols[Math.floor(lr() * doorCols.length)]!);
+    const doorDark: V3 = [doorCol[0] * 0.62, doorCol[1] * 0.62, doorCol[2] * 0.62];
+    const doorMid: V3 = [doorCol[0] * 0.82, doorCol[1] * 0.82, doorCol[2] * 0.82];
+    putBox(doorU, 1.14, 0.062, 1.02, 2.12, 0.09, doorCol);
+    for (const s of [-1, 1]) putBox(doorU + s * 0.6, 1.2, 0.07, 0.15, 2.4, 0.21, trim);
+    putBox(doorU, 2.46, 0.085, 1.52, 0.2, 0.26, trim);
+    putBox(doorU, 2.62, 0.1, 1.76, 0.12, 0.34, sillCol);
+    putBox(doorU, 1.7, 0.112, 0.7, 0.62, 0.03, doorMid);
+    putBox(doorU, 0.72, 0.112, 0.7, 0.72, 0.03, doorMid);
+    putBox(doorU, 1.15, 0.125, 0.76, 0.07, 0.035, doorDark);
+    putBox(doorU + 0.37, 1.18, 0.14, 0.07, 0.16, 0.07, rgb(0xc9a44a));
+    // Stufen aus Stein.
+    putBox(doorU, 0.07, 0.48, 1.9, 0.14, 1.0, rgb(0x8c877d));
+    putBox(doorU, 0.19, 0.33, 1.58, 0.13, 0.72, rgb(0x9b968b));
+
+    // Schild oder Wandlaterne neben der Tür.
+    if (lr() < 0.55) {
+      const lu = doorU + (doorU > 0 ? -0.92 : 0.92);
+      if (Math.abs(lu) < hw - 0.25) {
+        putBox(lu, 2.95, 0.18, 0.055, 0.06, 0.36, rgb(0x2a2c2f));
+        const p = fp(fb, lu, 2.68, 0.36);
+        bLampHeads.addBox(0.24, 0.34, 0.24, p[0], p[1], p[2], yawFace, colorWhite);
+        putBox(lu, 2.9, 0.36, 0.3, 0.06, 0.3, rgb(0x2a2c2f));
+      }
+    }
+    if (lr() < 0.34) {
+      const su = -Math.sign(doorU || 1) * Math.max(0.6, hw - 0.45);
+      if (Math.abs(su - doorU) > 0.95) {
+        const arm = fp(fb, su, 3.58, 0.46);
+        bAltDetail.addBox(0.055, 0.055, 0.92, arm[0], 3.58, arm[2], yawFace, rgb(0x26282b));
+        const boards = [0x5b2f26, 0x2f4a3b, 0x3c4657, 0x6b4a22];
+        const boardCol = rgb(boards[Math.floor(lr() * boards.length)]!);
+        putBox(su, 3.18, 0.62, 0.06, 0.56, 0.74, boardCol);
+        putBox(su, 3.18, 0.66, 0.1, 0.25, 0.25, rgb(0xc7a552));
+      }
+    }
+    // Markise über einem Erdgeschossfenster.
+    if (groundUs.length > 0 && lr() < 0.36) {
+      const au = groundUs[Math.floor(lr() * groundUs.length)]!;
+      const cols: Array<[number, number]> = [[0x9a3b2c, 0xe8dcc4], [0x3d6252, 0xe8dcc4], [0x7a5a2a, 0xe8dcc4], [0x334a66, 0xe8dcc4]];
+      const ac = cols[Math.floor(lr() * cols.length)]!;
+      const stripes = 5;
+      const wA = 1.9;
+      for (let k = 0; k < stripes; k += 1) {
+        const u0 = au - wA / 2 + (k / stripes) * wA;
+        const u1 = au - wA / 2 + ((k + 1) / stripes) * wA;
+        bAltCloth.quad(fp(fb, u0, 2.66, 0.04), fp(fb, u1, 2.66, 0.04), fp(fb, u1, 2.3, 0.95), fp(fb, u0, 2.3, 0.95), [[0, 0], [1, 0], [1, 1], [0, 1]], rgb(k % 2 === 0 ? ac[0] : ac[1]));
+      }
+    }
+    // Kleine Sitzgruppe vor manchen Häusern.
+    if (lr() < 0.24) {
+      const tu = doorU + (doorU > 0 ? -1.55 : 1.55);
+      if (Math.abs(tu) < hw - 0.45) {
+        const wood = rgb(0x5b4029);
+        const metal = rgb(0x2d2f32);
+        putBox(tu, 0.72, 0.72, 0.62, 0.06, 0.62, wood);
+        putBox(tu, 0.36, 0.72, 0.08, 0.72, 0.08, metal);
+        putBox(tu, 0.02, 0.72, 0.42, 0.04, 0.42, metal);
+        for (const [cu, backSide] of [[tu - 0.62, -1], [tu + 0.62, 1]] as const) {
+          putBox(cu, 0.46, 0.72, 0.42, 0.06, 0.42, wood);
+          putBox(cu + backSide * 0.2, 0.74, 0.72, 0.06, 0.5, 0.42, wood);
+          for (const lx of [-0.16, 0.16]) {
+            for (const lz of [-0.16, 0.16]) putBox(cu + lx, 0.23, 0.72 + lz, 0.045, 0.46, 0.045, metal);
+          }
+        }
+      }
+    }
+  };
+
   const addWallBox = (
     wb: WallBuilder,
     cx: number,
@@ -1607,11 +1800,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     const wb = wallB[b.wall];
     const skipGround = plan.shops ? 1 : 0;
     const metaKind = isHouseLike ? 0 : 1;
+    const frontFb = getFace(b.x, b.z, b.w, b.d, b.rot, plan.face);
+    const altDoor = b.district === 'altstadt' && isHouseLike ? altDoorUFor(frontFb.halfW, b.seed) : 999;
 
     // Wände
     for (let f = 0; f < 4; f += 1) {
       const fb = getFace(b.x, b.z, b.w, b.d, b.rot, f);
-      const meta: WallMeta = { seed: b.seed, kind: metaKind, skipGround, halfW: fb.halfW, height: b.h };
+      const meta: WallMeta = { seed: b.seed, kind: metaKind, skipGround, halfW: fb.halfW, height: b.h, doorU: f === plan.face ? altDoor : undefined };
       const a = fp(fb, -fb.halfW, 0, 0);
       const b2 = fp(fb, fb.halfW, 0, 0);
       const c = fp(fb, fb.halfW, b.h, 0);
@@ -1633,6 +1828,17 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         const [cx, cz] = rotatePoint(b.x, b.z, b.w * 0.2, (lr() * 2 - 1) * b.d * 0.14, b.rot);
         bFlatRoofs.addBox(0.72, 1.9, 0.72, cx, b.h + roofH * 0.66 + 0.55, cz, b.rot, rgb(0x7a5a4a));
       }
+      // Altstadt: Traufe mit Rinne und teils ein Fallrohr an der Fassade.
+      if (b.district === 'altstadt') {
+        const eave = fp(frontFb, 0, b.h - 0.02, 0.3);
+        const fyaw = yawOfFace(frontFb);
+        bAltDetail.addBox(frontFb.halfW * 2 + 0.5, 0.15, 0.44, eave[0], eave[1], eave[2], fyaw, rgb(0x3a3631));
+        if (lr() < 0.62) {
+          const side = lr() < 0.5 ? -1 : 1;
+          const dp = fp(frontFb, side * (frontFb.halfW - 0.2), b.h / 2 + 0.05, 0.09);
+          bAltDetail.addBox(0.09, b.h - 0.12, 0.09, dp[0], dp[1], dp[2], fyaw, rgb(0x444a4d));
+        }
+      }
     } else {
       const flatTint: V3 = [0.2 + lr() * 0.05, 0.21 + lr() * 0.05, 0.23 + lr() * 0.05];
       bFlatRoofs.addBox(b.w + 0.5, 0.45, b.d + 0.5, b.x, b.h + 0.22, b.z, b.rot, flatTint);
@@ -1649,7 +1855,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       }
     }
 
-    const fb = getFace(b.x, b.z, b.w, b.d, b.rot, plan.face);
+    const fb = frontFb;
     const yawFace = yawOfFace(fb);
 
     // Fachwerk-Anmutung: waagerechte Balken, senkrechte Pfosten und schräge Streben.
@@ -1729,6 +1935,9 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
           [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
         );
       }
+    } else if (b.district === 'altstadt' && isHouseLike) {
+      // Altstadt: detaillierte Fassade mit Rahmen, Sohlbänken, Läden, Tür und Kleinkram.
+      addAltFacade(b, fb, yawFace, lr, altDoor);
     } else {
       // Haustür + Stufe
       const doorU = (lr() * 2 - 1) * Math.max(0.3, fb.halfW - 1.5);
@@ -2128,8 +2337,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const conesMesh = addBuilt(bLampCones, coneMat, 'lamp-cones', { cast: false, receive: false, order: 4 });
   if (conesMesh) conesMesh.visible = false;
   addBuilt(bFountain, stoneMat, 'fountain', { cast: true, receive: true });
+  addBuilt(bAltFountain, altFountainStoneMat, 'altstadt-brunnen', { cast: true, receive: true });
   addBuilt(bCobble, cobbleMat, 'altstadt-pflaster', { cast: false, receive: true });
   addBuilt(bTimber, timberMat, 'fachwerk-und-schilder-pfosten', { cast: true, receive: true });
+  addBuilt(bAltDetail, altDetailMat, 'altstadt-details', { cast: true, receive: true });
+  addBuilt(bAltCloth, altClothMat, 'altstadt-stoffe', { cast: false, receive: true });
   addBuilt(bHarborSteel, lampMetalMat, 'hafen-stahl', { cast: true, receive: true });
   addBuilt(bBoats, boatMat, 'hafen-boote', { cast: true, receive: true });
   const contactMesh = addBuilt(bContact, contactMat, 'kontaktschatten', { cast: false, receive: false, order: 1 });
@@ -2250,8 +2462,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     altSquareMat.envMapIntensity = wet ? 0.85 : 0.3;
     // Hafenwasser: im Regen dunkler, unruhiger und glänzender.
     harborWaterUniforms.uRain.value = wet ? 1 : 0;
-    harborWaterMat.envMapIntensity = wet ? 1.45 : 1.0;
-    harborWaterMat.color.set(wet ? 0x123b4a : 0x1b5a70);
+    harborWaterMat.envMapIntensity = wet ? 0.8 : mood === 'day' ? 0.7 : mood === 'night' ? 0.3 : 0.55;
+    harborWaterMat.color.set(wet ? 0x0e2f3a : mood === 'day' ? 0x1d6078 : mood === 'night' ? 0x0d2834 : 0x17506a);
   };
 
   const setFlash = (amount: number): void => {

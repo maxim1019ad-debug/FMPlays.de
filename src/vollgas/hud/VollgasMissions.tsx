@@ -1,10 +1,11 @@
 import { CalendarDays, ClipboardList, Flag, MapPin, Navigation, Play, Star, Timer, Trophy, X } from 'lucide-react';
 import {
+  MISSIONS,
   formatMoney,
   getMission,
+  isMissionUnlocked,
   nextUnlock,
   totalStars,
-  visibleMissions,
   type MissionDef,
   type MissionLevel,
   type MissionType,
@@ -40,9 +41,9 @@ const LEVEL_STYLE: Record<MissionLevel, string> = {
 export function goalText(def: MissionDef): string {
   switch (def.type) {
     case 'race':
-      return `${def.checkpointsS.length} Ringe in ${def.timeLimit} s`;
+      return `${def.checkpoints ? def.checkpoints.length : def.checkpointsS.length} Ringe in ${def.timeLimit} s`;
     case 'duel':
-      return `${def.checkpointsS.length} Ringe gegen Gegner, ${def.timeLimit} s`;
+      return `${def.checkpoints ? def.checkpoints.length : def.checkpointsS.length} Ringe gegen Gegner, ${def.timeLimit} s`;
     case 'drift':
       return `${def.targetPoints ?? def.bronze} Punkte in ${def.timeLimit} s`;
     case 'delivery':
@@ -91,9 +92,13 @@ export function VollgasMissions({
   onAbort,
 }: VollgasMissionsProps) {
   const stars = totalStars(progress);
-  const list = visibleMissions(stars);
-  const daily = getMission(dailyId);
+  const list = MISSIONS;
+  const dailyCandidate = getMission(dailyId);
+  const daily = dailyCandidate && isMissionUnlocked(dailyCandidate, stars) ? dailyCandidate : null;
   const unlock = nextUnlock(stars);
+  const unlockNames = unlock
+    ? MISSIONS.filter((m) => m.requiredStars === unlock.requiredStars).map((m) => m.name).join(', ')
+    : '';
 
   return (
     <div
@@ -143,10 +148,12 @@ export function VollgasMissions({
           >
             <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" /> {stars} ★
           </span>
-          {unlock && (
-            <span className="text-[11px] font-semibold text-white/55">
-              Noch {unlock.missing} ★ bis {unlock.requiredStars} ★-Aufträge freigeschaltet werden
+          {unlock ? (
+            <span data-testid="vollgas-missions-next-unlock" className="text-[11px] font-semibold text-white/65">
+              Nächste Freischaltung ab {unlock.requiredStars} ★ (noch {unlock.missing} ★): {unlockNames}
             </span>
+          ) : (
+            <span className="text-[11px] font-semibold text-emerald-300/80">Alle Aufträge freigeschaltet</span>
           )}
         </div>
 
@@ -168,21 +175,25 @@ export function VollgasMissions({
         <div className="mt-3 space-y-2">
           {list.map((def) => {
             const entry = progress.best[def.id];
-            const isDaily = def.id === dailyId;
-            const isActive = def.id === activeMissionId;
-            const isPreview = def.id === previewMissionId;
+            const locked = !isMissionUnlocked(def, stars);
+            const isDaily = !locked && def.id === dailyId;
+            const isActive = !locked && def.id === activeMissionId;
+            const isPreview = !locked && def.id === previewMissionId;
             const reward = isDaily ? def.reward * 2 : def.reward;
             const best = bestText(def, entry);
             return (
               <article
                 key={def.id}
                 data-testid={`vollgas-mission-${def.id}`}
+                data-locked={locked ? 'true' : 'false'}
                 className={`rounded-2xl border p-3 transition-colors ${
-                  isActive
-                    ? 'border-amber-300/70 bg-amber-400/10'
-                    : isPreview
-                      ? 'border-emerald-300/60 bg-emerald-400/[0.07]'
-                      : 'border-white/10 bg-white/[0.03]'
+                  locked
+                    ? 'border-white/[0.06] bg-white/[0.015] opacity-55 grayscale'
+                    : isActive
+                      ? 'border-amber-300/70 bg-amber-400/10'
+                      : isPreview
+                        ? 'border-emerald-300/60 bg-emerald-400/[0.07]'
+                        : 'border-white/10 bg-white/[0.03]'
                 }`}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -192,6 +203,14 @@ export function VollgasMissions({
                   <span className="rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/70">
                     {MISSION_TYPE_LABEL[def.type]}
                   </span>
+                  {locked && (
+                    <span
+                      data-testid={`vollgas-mission-${def.id}-lock`}
+                      className="rounded-md border border-amber-200/40 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200"
+                    >
+                      ab {def.requiredStars} ★
+                    </span>
+                  )}
                   {isDaily && (
                     <span className="rounded-md bg-amber-300 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#1a1206]">
                       Tages-Auftrag ×2
@@ -236,7 +255,14 @@ export function VollgasMissions({
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {isActive ? (
+                  {locked ? (
+                    <div
+                      data-testid={`vollgas-mission-${def.id}-locked-note`}
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-extrabold text-white/55"
+                    >
+                      Gesperrt · ab {def.requiredStars} ★
+                    </div>
+                  ) : isActive ? (
                     <button
                       type="button"
                       onClick={() => onAbort(def.id)}

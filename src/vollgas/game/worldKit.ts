@@ -126,6 +126,8 @@ export interface WallMeta {
   skipGround: number;
   halfW: number;
   height: number;
+  /** Lokale u-Position einer Haustür, unter der das Erdgeschoss-Fenster im Shader frei bleibt. */
+  doorU?: number;
 }
 
 /** Wie Builder, zusätzlich mit Attributen für den Fenster-Shader. */
@@ -138,6 +140,7 @@ export class WallBuilder {
   kind: number[] = [];
   skip: number[] = [];
   dim: number[] = [];
+  door: number[] = [];
 
   get count(): number {
     return this.pos.length / 3;
@@ -171,6 +174,7 @@ export class WallBuilder {
       this.kind.push(meta.kind);
       this.skip.push(meta.skipGround);
       this.dim.push(meta.halfW, meta.height);
+      this.door.push(meta.doorU ?? 999);
     }
   }
 
@@ -184,6 +188,7 @@ export class WallBuilder {
     geo.setAttribute('aKind', new THREE.Float32BufferAttribute(this.kind, 1));
     geo.setAttribute('aSkip', new THREE.Float32BufferAttribute(this.skip, 1));
     geo.setAttribute('aDim', new THREE.Float32BufferAttribute(this.dim, 2));
+    geo.setAttribute('aDoor', new THREE.Float32BufferAttribute(this.door, 1));
     geo.computeBoundingSphere();
     return geo;
   }
@@ -320,11 +325,13 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         attribute float aKind;
         attribute float aSkip;
         attribute vec2 aDim;
+        attribute float aDoor;
         varying vec2 vFac;
         varying float vSeed;
         varying float vKind;
         varying float vSkip;
-        varying vec2 vDim;`,
+        varying vec2 vDim;
+        varying float vDoor;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -333,7 +340,8 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         vSeed = aSeed;
         vKind = aKind;
         vSkip = aSkip;
-        vDim = aDim;`,
+        vDim = aDim;
+        vDoor = aDoor;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -345,6 +353,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         varying float vKind;
         varying float vSkip;
         varying vec2 vDim;
+        varying float vDoor;
         float vgHash(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
@@ -370,6 +379,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         float vgDx = abs(vgU - vgCx);
         float vgDy = abs(vgV - vgCy);
         float vgIn = step(abs(vgCol), vgUsable) * step(-0.5 + vSkip, vgRow) * step(vgCy + vgWinH * 0.5 + 0.22, vDim.y - 0.22);
+        vgIn *= 1.0 - step(abs(vgU - vDoor), 0.82) * (1.0 - step(0.5, vgRow));
         float vgWinM = step(vgDx, vgWinW * 0.5) * step(vgDy, vgWinH * 0.5) * vgIn;
         float vgFrameM = step(vgDx, vgWinW * 0.5 + 0.13) * step(vgDy, vgWinH * 0.5 + 0.15) * vgIn;
         vgWinM *= 1.0 - step(vgDx, 0.05) * step(0.5, vKind);
@@ -384,12 +394,12 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         vec3 vgWarm = vec3(1.0, 0.56, 0.24);
         vec3 vgCool = vec3(0.48, 0.66, 1.0);
         vec3 vgLightCol = mix(vgWarm, vgCool, step(vgTemp, 0.16));
-        float vgLitChance = mix(0.64, 0.76, vKind);
+        float vgLitChance = mix(0.52, 0.66, vKind);
         float vgLitM = step(vgLitChance, vgHash(vgKey * 5.7 + 2.9)) * step(0.5, uNight) * vgGlass;
-        vec3 vgLit = vgLightCol * (vgBright * vgSlats * 1.9) * vgLitM;
+        vec3 vgLit = vgLightCol * (vgBright * vgSlats * 1.35) * vgLitM;
         vec3 vgFrameCol = mix(vec3(0.62, 0.58, 0.5), vec3(0.075, 0.08, 0.085), vKind);
         diffuseColor.rgb = mix(diffuseColor.rgb, vgFrameCol, vgFrameM * 0.9);
-        vec3 vgGlassCol = vec3(0.02, 0.028, 0.045) * vgShade;
+        vec3 vgGlassCol = vec3(0.035, 0.045, 0.06) * vgShade;
         diffuseColor.rgb = mix(diffuseColor.rgb, vgGlassCol, vgGlass);
         diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 1.1, vgV));
         float vgWin = vgGlass;`,
@@ -397,8 +407,8 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
       .replace(
         '#include <metalnessmap_fragment>',
         `#include <metalnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.07, vgWin);
-        metalnessFactor = mix(metalnessFactor, 0.78, vgWin);`,
+        roughnessFactor = mix(roughnessFactor, 0.16, vgWin);
+        metalnessFactor = mix(metalnessFactor, 0.5, vgWin);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -406,7 +416,7 @@ export function createWallMaterial(pbr: PbrSet, nightUniform: { value: number })
         totalEmissiveRadiance += vgLit;`,
       );
   };
-  mat.customProgramCacheKey = () => 'vollgas-wall-v2';
+  mat.customProgramCacheKey = () => 'vollgas-wall-v3';
   return mat;
 }
 

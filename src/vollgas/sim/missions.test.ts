@@ -13,6 +13,8 @@ import {
   freeRideComboStep,
   freeRoamPayout,
   getMission,
+  isMissionUnlocked,
+  lockedMissions,
   medalForStars,
   moneyForResult,
   nextUnlock,
@@ -62,13 +64,37 @@ describe('Auftragsliste', () => {
   it('blendet härtere Aufträge erst ab genug Sternen ein', () => {
     expect(visibleMissions(0).every((m) => m.requiredStars === 0)).toBe(true);
     expect(visibleMissions(0).some((m) => m.level === 'mittel')).toBe(false);
-    expect(visibleMissions(2).some((m) => m.level === 'mittel')).toBe(true);
-    expect(visibleMissions(2).some((m) => m.level === 'hart')).toBe(false);
+    expect(visibleMissions(1).some((m) => m.level === 'mittel')).toBe(true);
+    expect(visibleMissions(2).some((m) => m.level === 'hart')).toBe(true);
     expect(visibleMissions(5).some((m) => m.level === 'hart')).toBe(true);
     expect(visibleMissions(5).length).toBe(MISSIONS.length);
-    expect(nextUnlock(0)).toEqual({ requiredStars: 2, missing: 2 });
+    expect(lockedMissions(0).some((m) => m.id === 'hafenrundkurs')).toBe(true);
+    expect(lockedMissions(0).some((m) => m.id === 'kai-zeitrennen')).toBe(false);
+    expect(lockedMissions(1).some((m) => m.id === 'hafenrundkurs')).toBe(false);
+    expect(lockedMissions(1).some((m) => m.id === 'gassen-sprint')).toBe(true);
+    expect(lockedMissions(2).some((m) => m.id === 'gassen-sprint')).toBe(false);
+    expect(nextUnlock(0)).toEqual({ requiredStars: 1, missing: 1 });
+    expect(nextUnlock(1)).toEqual({ requiredStars: 2, missing: 1 });
     expect(nextUnlock(3)).toEqual({ requiredStars: 5, missing: 2 });
     expect(nextUnlock(6)).toBeNull();
+  });
+
+  it('die neuen Viertel-Aufträge sind mit klaren Sterneschwellen freigeschaltet', () => {
+    const kai = getMission('kai-zeitrennen')!;
+    const hafen = getMission('hafenrundkurs')!;
+    const gassen = getMission('gassen-sprint')!;
+    expect(kai.level).toBe('leicht');
+    expect(kai.requiredStars).toBe(0);
+    expect(hafen.requiredStars).toBe(1);
+    expect(gassen.requiredStars).toBe(2);
+    expect(isMissionUnlocked(kai, 0)).toBe(true);
+    expect(isMissionUnlocked(hafen, 0)).toBe(false);
+    expect(isMissionUnlocked(hafen, 1)).toBe(true);
+    expect(isMissionUnlocked(gassen, 1)).toBe(false);
+    expect(isMissionUnlocked(gassen, 2)).toBe(true);
+    // Alle Aufträge bleiben im Menü sichtbar, gesperrte werden nur markiert.
+    expect(MISSIONS.length).toBe(lockedMissions(0).length + visibleMissions(0).length);
+    expect(MISSIONS.map((m) => m.id)).toContain('gassen-sprint');
   });
 
   it('Startplätze liegen auf der Strecke oder dem Platz', () => {
