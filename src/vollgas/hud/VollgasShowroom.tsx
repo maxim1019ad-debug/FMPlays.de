@@ -25,10 +25,11 @@ interface DisplayCar {
   yaw: number;
 }
 
-/** Sechs echte Fahrzeugmodelle stehen im begehbaren Raum. */
+/** Sieben echte Fahrzeugmodelle stehen im begehbaren Raum (v1.13 mit beiden Elektroautos). */
 const DISPLAY: DisplayCar[] = [
   { id: 'rally', x: -7.2, z: -3.4, yaw: 0.35 },
   { id: 'keks', x: -2.2, z: -3.8, yaw: 0.15 },
+  { id: 'summ', x: 0.2, z: 3.0, yaw: 3.05 },
   { id: 'coupe90', x: 3.0, z: -3.8, yaw: -0.2 },
   { id: 'suv', x: 7.6, z: -3.2, yaw: -0.4 },
   { id: 'pfeil', x: -4.6, z: 3.0, yaw: 2.75 },

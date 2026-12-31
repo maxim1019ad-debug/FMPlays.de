@@ -9,6 +9,7 @@ export type VehicleId =
   | 'bison'
   | 'pfeil'
   | 'keks'
+  | 'summ'
   | 'lore'
   | 'brocken'
   | 'vulkan'
@@ -19,7 +20,7 @@ export type VehicleId =
   | 'suv'
   | 'van';
 export type VehicleKind = 'car' | 'motorcycle';
-export type VehicleClass = 'Kleinwagen' | 'Limousine' | 'Sportwagen' | 'SUV' | 'Geländewagen' | 'Van' | 'Pickup' | 'Motorrad';
+export type VehicleClass = 'Kleinwagen' | 'Limousine' | 'Sportwagen' | 'SUV' | 'Geländewagen' | 'Van' | 'Pickup' | 'Motorrad' | 'Elektro';
 /** @deprecated Alte Baukasten-Kits gibt es seit v1.5 nicht mehr; Feld bleibt fuer alte Speicher leer. */
 export type BodyKitId = 'pickup' | 'suv' | 'muscle' | 'hyper' | 'bike2';
 export type MoodId = 'day' | 'evening' | 'night' | 'rain';
@@ -33,12 +34,15 @@ export const VEHICLE_CLASS_ORDER: VehicleClass[] = [
   'Van',
   'Pickup',
   'Motorrad',
+  'Elektro',
 ];
 
 export interface VehicleSoundProfile {
   set: VehicleKind;
   pitch: number;
   brightness: number;
+  /** Leises elektrisches Summen statt Motorsound (v1.13). */
+  electric?: boolean;
 }
 
 export const CLASS_SOUND: Record<VehicleClass, VehicleSoundProfile> = {
@@ -50,6 +54,7 @@ export const CLASS_SOUND: Record<VehicleClass, VehicleSoundProfile> = {
   Van: { set: 'car', pitch: 0.78, brightness: 0.56 },
   Pickup: { set: 'car', pitch: 0.74, brightness: 0.53 },
   Motorrad: { set: 'motorcycle', pitch: 0.92, brightness: 0.7 },
+  Elektro: { set: 'car', pitch: 0.88, brightness: 0.35, electric: true },
 };
 
 export interface VehicleSpec {
@@ -246,14 +251,24 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 0.98, 0.94], cockpitCamera: [0.32, 0.9, 0.05],
   }),
   car({
-    id: 'keks', name: 'Keks E', kind: 'car', vehicleClass: 'Limousine', price: 12000, ps: 218,
-    tagline: 'Leise Elektro-Limousine mit tiefem Schwerpunkt. Braucht Anlauf, zieht dann sauber durch.',
-    maxSpeed: 52.8, accel: 8.0, brake: 22, mass: 1620, torquePeak: 170, grip: 7.4,
+    id: 'keks', name: 'Keks E', kind: 'car', vehicleClass: 'Elektro', price: 12000, ps: 218,
+    tagline: 'Leise Elektro-Limousine mit Akku. Ein Gang, volles Drehmoment ab Start und Rekuperation beim Bremsen.',
+    maxSpeed: 52.8, accel: 8.0, brake: 22, mass: 1620, torquePeak: 820, grip: 7.4,
     modelFile: 'electric-fastback.glb', renderFile: 'electric-fastback.png', lengthM: 4.6, driveLabel: 'Heck', gearboxLabel: '1-Gang',
     steerMax: 0.53, steerRate: 3.4, steerReturn: 4.8, steerHighSpeedFactor: 0.2, driftGrip: 1.6, wheelBase: 2.88, wheelRadius: 0.32,
-    gears: 1, idleRpm: 850, redline: 5200, maxLean: 0.06, offroadFactor: 0.72, cylinders: 4, frontWeight: 0.5, cgHeight: 0.4,
+    gears: 1, idleRpm: 700, redline: 6500, wheeliePower: 0, maxLean: 0.06, offroadFactor: 0.72, cylinders: 0, frontWeight: 0.5, cgHeight: 0.4,
     trackWidth: 1.6, driveBias: 0.9, brakeBias: 0.66, tire: { mu: 1.3, bLong: 15, bLat: 12.5, cLong: 1.6, cLat: 1.5, e: 1.0 },
     hoodCamera: [0, 1.08, 1.02], cockpitCamera: [0.33, 1.0, 0.12],
+  }),
+  car({
+    id: 'summ', name: 'Summ 45', kind: 'car', vehicleClass: 'Elektro', price: 16500, ps: 95,
+    tagline: 'Kleiner Stadtstromer mit kurzem Radstand und kleinem Akku. Leise, wendig, lädt schnell.',
+    maxSpeed: 44.3, accel: 10.5, brake: 24, mass: 1340, torquePeak: 510, grip: 7.3,
+    modelFile: 'retro-city-car.glb', renderFile: 'retro-city-car.png', lengthM: 3.59, driveLabel: 'Front', gearboxLabel: '1-Gang',
+    steerMax: 0.54, steerRate: 3.5, steerReturn: 5.0, steerHighSpeedFactor: 0.22, driftGrip: 1.6, wheelBase: 2.38, wheelRadius: 0.3,
+    gears: 1, idleRpm: 650, redline: 6200, wheeliePower: 0, maxLean: 0.065, offroadFactor: 0.7, cylinders: 0, frontWeight: 0.58, cgHeight: 0.5,
+    trackWidth: 1.42, driveBias: 0.9, brakeBias: 0.68, tire: { mu: 1.24, bLong: 15, bLat: 12, cLong: 1.6, cLat: 1.5, e: 1.0 },
+    hoodCamera: [0, 1.2, 0.98], cockpitCamera: [0.32, 1.1, 0.14],
   }),
   car({
     id: 'lore', name: 'Lore Pickup', kind: 'car', vehicleClass: 'Pickup', price: 18000, ps: 210,

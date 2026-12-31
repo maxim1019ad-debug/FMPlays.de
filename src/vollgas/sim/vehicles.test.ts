@@ -22,8 +22,9 @@ describe('Fahrzeugauswahl', () => {
     expect(VEHICLES.length).toBeGreaterThanOrEqual(2);
     expect(VEHICLES.some((v) => v.kind === 'car')).toBe(true);
     expect(VEHICLES.some((v) => v.kind === 'motorcycle')).toBe(true);
-    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil', 'keks', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz', 'sedan', 'limo', 'suv', 'van']);
-    expect(VEHICLES.length).toBe(16);
+    expect(VEHICLE_IDS).toEqual(['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'pfeil', 'keks', 'summ', 'lore', 'brocken', 'vulkan', 'sturm', 'blitz', 'sedan', 'limo', 'suv', 'van']);
+    expect(VEHICLES.length).toBe(17);
+    expect(VEHICLES.filter((v) => v.vehicleClass === 'Elektro').length).toBe(2);
     expect(VEHICLES.filter((v) => v.kind === 'motorcycle').length).toBe(2);
     expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(VEHICLES.length);
     expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(VEHICLES.length);

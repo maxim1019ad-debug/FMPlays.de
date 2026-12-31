@@ -214,7 +214,8 @@ export function steerLimit(spec: VehicleSpec, speedMs: number): number {
 /** Luftwiderstandsfaktor so, dass volle Leistung im höchsten Gang genau die Höchstgeschwindigkeit ergibt. */
 function aeroFactor(spec: VehicleSpec): number {
   const ratioTop = totalRatioForGear(spec.gears, spec);
-  const forceTop = (spec.torquePeak * torqueFactor(1) * DRIVE_EFFICIENCY * ratioTop) / spec.wheelRadius;
+  const torqueTop = spec.vehicleClass === 'Elektro' ? 1 : torqueFactor(1);
+  const forceTop = (spec.torquePeak * torqueTop * DRIVE_EFFICIENCY * ratioTop) / spec.wheelRadius;
   const roll = spec.mass * GRAVITY * ROLL_RESIST;
   const excess = Math.max(0.1, forceTop - roll);
   return Math.max(0.02, excess / Math.max(1, spec.maxSpeed * spec.maxSpeed));
@@ -242,8 +243,9 @@ export function stepVehicle(
   const tire = spec.tire;
   // Handling pro Klasse: Kleinwagen stabil und gutmuetig, staerkere Klassen mehr Grip und stabileres Heck.
   const cls = spec.vehicleClass;
-  const classGrip = spec.kind === 'motorcycle' ? 1.0 : cls === 'Kleinwagen' ? 1.02 : cls === 'Limousine' ? 1.07 : cls === 'Sportwagen' ? 1.14 : cls === 'SUV' || cls === 'Geländewagen' ? 1.06 : 1.03;
-  const stability = spec.kind === 'motorcycle' ? 0.7 : cls === 'Kleinwagen' ? 1.7 : cls === 'Limousine' ? 1.45 : cls === 'Sportwagen' ? 1.35 : cls === 'SUV' || cls === 'Geländewagen' ? 1.5 : 1.3;
+  const isEV = cls === 'Elektro';
+  const classGrip = spec.kind === 'motorcycle' ? 1.0 : cls === 'Kleinwagen' ? 1.02 : cls === 'Limousine' ? 1.07 : cls === 'Sportwagen' ? 1.14 : cls === 'SUV' || cls === 'Geländewagen' ? 1.06 : cls === 'Elektro' ? 1.05 : 1.03;
+  const stability = spec.kind === 'motorcycle' ? 0.7 : cls === 'Kleinwagen' ? 1.7 : cls === 'Limousine' ? 1.45 : cls === 'Sportwagen' ? 1.35 : cls === 'SUV' || cls === 'Geländewagen' ? 1.5 : cls === 'Elektro' ? 1.4 : 1.3;
 
   const fx = Math.sin(state.yaw);
   const fz = Math.cos(state.yaw);
@@ -296,8 +298,11 @@ export function stepVehicle(
   }
   if (gear !== state.gear) {
     state.gear = gear;
-    const duration = gear > 0 && prevGear > 0 ? SHIFT_TIME : REVERSE_SHIFT_TIME;
-    state.shiftTimer = Math.max(state.shiftTimer, duration);
+    // Elektro: ein Gang, kein Schaltmoment, volle Kraft bleibt sofort an.
+    if (!isEV) {
+      const duration = gear > 0 && prevGear > 0 ? SHIFT_TIME : REVERSE_SHIFT_TIME;
+      state.shiftTimer = Math.max(state.shiftTimer, duration);
+    }
   }
   if (state.shiftTimer > 0) state.shiftTimer = Math.max(0, state.shiftTimer - step);
 
@@ -319,7 +324,8 @@ export function stepVehicle(
   // ---------- Antrieb und Bremsen ----------
   const rpmNorm = clamp((state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm), 0, 1);
   const gearRatio = state.gear === 0 ? 1 : state.gear < 0 ? totalRatioForGear(-1, spec) : totalRatioForGear(Math.max(gear, 1), spec);
-  const engineForce = (spec.torquePeak * torqueFactor(rpmNorm) * DRIVE_EFFICIENCY * gearRatio) / spec.wheelRadius;
+  const torqueNorm = isEV ? 1 : torqueFactor(rpmNorm);
+  const engineForce = (spec.torquePeak * torqueNorm * DRIVE_EFFICIENCY * gearRatio) / spec.wheelRadius;
   let driveForce = 0;
   let brakeFront = 0;
   let brakeRear = 0;
@@ -380,7 +386,9 @@ export function stepVehicle(
   // Kraft des Vorderrads steht schräg: Anteil in Längs- und Querrichtung.
   const FfLat = FyfW * cosD;
   const FfLong = -FyfW * sinD;
-  const F_long = FxF + FxR + FfLong + rollForce + dragForce;
+  // Elektro: sanfte Rekuperations-Bremse beim Gaswegnehmen (fühlt sich wie Motorbremse an).
+  const regenForce = isEV && state.gear > 0 && throttle < 0.03 && brake < 0.03 && vf > 1.2 ? -clamp(vf / 5, 0, 1) * mass * g * 0.04 : 0;
+  const F_long = FxF + FxR + FfLong + rollForce + dragForce + regenForce;
   const F_lat = FfLat + Fyr;
 
   // ---------- Integration von Längs-, Quer- und Gierbewegung ----------

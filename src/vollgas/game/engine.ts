@@ -69,6 +69,7 @@ import { createParkedVisuals, type ParkedVisuals } from './parkedVisual.ts';
 import { createHighwayVisuals, type HighwayVisuals } from './highwayVisual.ts';
 import { createLandscape } from './landscape.ts';
 import { createFuelVisuals, type FuelVisuals } from './fuelVisual.ts';
+import { createChargeVisuals, type ChargeVisuals } from './chargeVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
@@ -94,6 +95,29 @@ import {
   type FuelStore,
   type StationNearInfo,
 } from '../sim/fuel.ts';
+import {
+  batteryEntry,
+  batteryPercent,
+  batteryRangeKm,
+  chargePlan,
+  chargingStationNear,
+  electricConsumptionKwh100,
+  electricProfile,
+  electricRegenKwh,
+  electricRegenKw,
+  electricUsedKwh,
+  emptyElectricStore,
+  getChargingStation,
+  isBatteryEmpty,
+  isBatteryLow,
+  isElectricSpec,
+  parseElectricStore,
+  serializeElectricStore,
+  setBatteryKwh,
+  ELECTRIC_STORAGE_KEY,
+  type ChargingStationNearInfo,
+  type ElectricStore,
+} from '../sim/electric.ts';
 import {
   headlightsOn,
   isWetMood,
@@ -157,8 +181,10 @@ export interface VollgasSnapshot {
   raceResult: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null;
   /** Tank, Reichweite und Gesamtstrecke des aktiven Fahrzeugs (v1.10). */
   fuel: FuelHud;
-  /** Nächste Tankstelle in der Nähe (für das Tanken-Panel). */
+  /** Nächste Tankstelle in der Nähe (für das Tanken-Panel; nur Verbrenner). */
   station: StationNearInfo | null;
+  /** Nächste Ladestation in der Nähe (für das Laden-Panel; nur Elektro, v1.13). */
+  chargingStation: ChargingStationNearInfo | null;
   /** Polizei und Fahndungsstufe (v1.11). */
   police: PoliceHud;
   /** Nächste Person zum Reden in der Nähe (v1.12). */
@@ -185,6 +211,8 @@ const EMPTY_POLICE_HUD: PoliceHud = {
 };
 
 export interface FuelHud {
+  /** true = Elektroauto mit Akku statt Tank (v1.13). */
+  electric: boolean;
   liters: number;
   capacity: number;
   percent: number;
@@ -194,6 +222,16 @@ export interface FuelHud {
   empty: boolean;
   kmTotal: number;
   kmRewardMeters: number;
+  /** Akkustand in kWh (nur Elektro). */
+  kwh: number;
+  capacityKwh: number;
+  /** Aktueller Verbrauch in kWh/100 km (nur Elektro). */
+  consumptionKwh100: number;
+  /** Rekuperation läuft gerade (v1.13). */
+  regen: boolean;
+  /** Ladevorgang läuft (v1.13). */
+  charging: boolean;
+  chargingProgress: number;
 }
 
 export interface DealerInfo {
@@ -256,6 +294,8 @@ export interface VollgasEngine {
   resetVehicle(): void;
   /** Tankt die angegebene Menge Liter (auf den Tank begrenzt) und speichert den Tankstand. */
   refuel(liters: number): void;
+  /** Startet das Laden an der Ladestation (v1.13); der Akku füllt sich über einige Sekunden. */
+  startCharge(stationId: string, kwhToFill: number): void;
   /** Redet mit der nächsten Person in Reichweite (v1.12). */
   talk(): boolean;
   /** Wählt eine Antwort im offenen Gespräch; gibt die Belohnung zurück (falls es eine gibt). */
@@ -371,6 +411,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       cycleCamera: () => 'chase',
       resetVehicle: noop,
       refuel: noop,
+      startCharge: noop,
       talk: () => false,
       answerNpc: () => null,
       closeNpcDialog: noop,
@@ -433,6 +474,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let parkedVisual: ParkedVisuals | null = null;
   let highwayVisual: HighwayVisuals | null = null;
   let fuelVisual: FuelVisuals | null = null;
+  let chargeVisual: ChargeVisuals | null = null;
   let police: PoliceSystem | null = null;
   let policeVisual: PoliceVisuals | null = null;
   let landscapeVisual: { update?(dt: number): void; dispose(): void } | null = null;
@@ -448,6 +490,18 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let fuelStore: FuelStore = loadFuelStore();
   let fuelRewardMeters = 0;
   let fuelSaveTimer = 0;
+  const loadBatteryStore = (): ElectricStore => {
+    if (typeof window === 'undefined') return emptyElectricStore();
+    try {
+      return parseElectricStore(window.localStorage.getItem(ELECTRIC_STORAGE_KEY));
+    } catch {
+      return emptyElectricStore();
+    }
+  };
+  let batteryStore: ElectricStore = loadBatteryStore();
+  let batterySaveTimer = 0;
+  let regenActive = false;
+  let charging: { stationId: string; x: number; z: number; fromKwh: number; toKwh: number; elapsed: number; duration: number } | null = null;
   const saveFuelStore = () => {
     if (typeof window === 'undefined') return;
     try {
@@ -456,11 +510,47 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       // Speichern ist optional.
     }
   };
+  const saveBatteryStore = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(ELECTRIC_STORAGE_KEY, serializeElectricStore(batteryStore));
+    } catch {
+      // Speichern ist optional.
+    }
+  };
   const fuelHud = (): FuelHud => {
     const entry = fuelEntry(fuelStore, spec);
     const prof = fuelProfile(spec);
+    const kmTotal = Math.round((entry.kmMeters / 1000) * 100) / 100;
+    const kmRewardMeters = Math.round(fuelRewardMeters);
+    if (isElectricSpec(spec)) {
+      const eprof = electricProfile(spec)!;
+      const bat = batteryEntry(batteryStore, spec);
+      const pct = batteryPercent(spec, bat.kwh);
+      const consumption = Math.round(electricConsumptionKwh100(spec, Math.abs(state.speed), Math.max(0, lastDrive.throttle)) * 10) / 10;
+      const progress = charging ? Math.min(1, charging.elapsed / Math.max(0.1, charging.duration)) : 0;
+      return {
+        electric: true,
+        liters: 0,
+        capacity: 0,
+        percent: Math.round(pct * 10) / 10,
+        rangeKm: Math.round(batteryRangeKm(spec, bat.kwh, eprof.baseKwhPer100) * 10) / 10,
+        baseConsumption: eprof.baseKwhPer100,
+        low: isBatteryLow(spec, bat.kwh),
+        empty: isBatteryEmpty(bat.kwh),
+        kmTotal,
+        kmRewardMeters,
+        kwh: Math.round(bat.kwh * 100) / 100,
+        capacityKwh: eprof.capacityKwh,
+        consumptionKwh100: consumption,
+        regen: regenActive,
+        charging: !!charging,
+        chargingProgress: Math.round(progress * 1000) / 1000,
+      };
+    }
     const pct = fuelPercent(spec, entry.liters);
     return {
+      electric: false,
       liters: Math.round(entry.liters * 10) / 10,
       capacity: prof.capacity,
       percent: Math.round(pct * 10) / 10,
@@ -468,8 +558,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       baseConsumption: prof.base,
       low: isFuelLow(spec, entry.liters),
       empty: isFuelEmpty(entry.liters),
-      kmTotal: Math.round((entry.kmMeters / 1000) * 100) / 100,
-      kmRewardMeters: Math.round(fuelRewardMeters),
+      kmTotal,
+      kmRewardMeters,
+      kwh: 0,
+      capacityKwh: 0,
+      consumptionKwh100: 0,
+      regen: false,
+      charging: false,
+      chargingProgress: 0,
     };
   };
   let peds: PedestrianSystem | null = null;
@@ -574,6 +670,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
   const pushSnapshot = () => {
     const drive = lastDrive;
+    const electric = isElectricSpec(spec);
     const rpmNorm = clamp01((state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm));
     options.onSnapshot?.({
       version: VOLLGAS_VERSION,
@@ -582,7 +679,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       kind: spec.kind,
       speedKmh: formatSpeedKmh(state.speed),
       gear: state.gear,
-      gearLabel: state.gear < 0 ? 'R' : String(state.gear),
+      gearLabel: electric ? (state.gear < 0 ? 'R' : 'E') : state.gear < 0 ? 'R' : String(state.gear),
       rpmNorm,
       throttle: drive.throttle,
       brake: drive.brake,
@@ -609,7 +706,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       race: raceSession ? raceSession.hud() : null,
       raceResult: raceOutcome,
       fuel: fuelHud(),
-      station: stationNear(state.x, state.z, simTime),
+      station: electric ? null : stationNear(state.x, state.z, simTime),
+      chargingStation: electric ? chargingStationNear(state.x, state.z) : null,
       police: police ? police.hud() : EMPTY_POLICE_HUD,
       npcNear: npcDialogOpen() ? null : npcs.nearest(state.x, state.z),
       npcDialog: npcs.view(),
@@ -671,6 +769,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     }
     vehicleId = id;
     spec = specFor(id);
+    charging = null;
+    regenActive = false;
     if (cameraMode === 'cockpit' && spec.kind !== 'motorcycle') {
       // Autos haben jetzt einen eigenen Cockpit-Innenraum.
     }
@@ -1263,9 +1363,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     } else if (devAutopilot && raceSession) {
       lastDrive = paused ? makeInput() : autoRaceInput(raceSession, state.speed, dt);
     }
-    // v1.10: Leerer Tank -> Motor nimmt kein Gas mehr an (Auto rollt aus).
-    if (!paused && isFuelEmpty(fuelEntry(fuelStore, spec).liters)) {
-      lastDrive.throttle = 0;
+    // v1.10/v1.13: Leerer Tank oder leerer Akku -> Motor nimmt kein Gas mehr an (Auto rollt aus).
+    if (!paused) {
+      const empty = isElectricSpec(spec)
+        ? isBatteryEmpty(batteryEntry(batteryStore, spec).kwh)
+        : isFuelEmpty(fuelEntry(fuelStore, spec).liters);
+      if (empty) lastDrive.throttle = 0;
     }
     // v1.12: Beim Reden steht das Auto – kein Gas, Handbremse hält es fest.
     if (!paused && npcs.isOpen()) {
@@ -1293,28 +1396,66 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         }
       }
     }
-    // v1.10: Verbrauch nach Tempo und Gas, gefahrene Kilometer und Kilometer-Prämie.
+    // v1.10/v1.13: Verbrauch (Tank oder Akku), Rekuperation, Laden, Kilometer und Kilometer-Prämie.
     if (!paused) {
-      const entry = fuelEntry(fuelStore, spec);
-      if (isFuelEmpty(entry.liters)) {
-        if (entry.liters !== 0) fuelStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: 0 });
-      } else {
-        const burnThrottle = Math.max(0, lastDrive.throttle) + (state.speed < -0.5 ? 0.4 : 0);
-        const used = fuelUsedLiters(spec, Math.abs(state.speed), burnThrottle, dt);
-        let nextStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: Math.max(0, entry.liters - used) });
-        // Nur vorwärts selbst gefahrene Strecke zählt für Kilometer und Prämie.
-        const dx = state.x - fuelPrevX;
-        const dz = state.z - fuelPrevZ;
-        const moved = Math.hypot(dx, dz);
-        const forward = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
-        if (moved > 0.0001 && moved < 8 && state.speed > 1.0 && forward > moved * 0.5) {
-          nextStore = addFuelKm(nextStore, spec, moved);
-          fuelRewardMeters += moved;
-          while (fuelRewardMeters >= KM_REWARD_METERS) {
-            fuelRewardMeters -= KM_REWARD_METERS;
-            options.onKmReward?.(KM_REWARD_EURO, KM_REWARD_METERS / 1000);
+      const electric = isElectricSpec(spec);
+      let nextStore = fuelStore;
+      if (electric) {
+        regenActive = false;
+        const prof = electricProfile(spec)!;
+        let bat = batteryEntry(batteryStore, spec).kwh;
+        if (charging) {
+          charging.elapsed += dt;
+          const t = Math.min(1, charging.elapsed / Math.max(0.1, charging.duration));
+          bat = charging.fromKwh + (charging.toKwh - charging.fromKwh) * t;
+          batteryStore = setBatteryKwh(batteryStore, spec, bat);
+          const away = Math.hypot(state.x - charging.x, state.z - charging.z) > 18;
+          if (t >= 1 || Math.abs(state.speed) > 1.5 || away) {
+            if (t >= 1) saveBatteryStore();
+            charging = null;
           }
+        } else {
+          const regenKw = electricRegenKw(Math.abs(state.speed), lastDrive.throttle, lastDrive.brake);
+          regenActive = regenKw > 0 && !isBatteryEmpty(bat);
+          if (regenActive) {
+            // Rekuperation: Gas weg und Bremsen laden leicht nach (kein Verbrauch in dieser Zeit).
+            bat = Math.min(prof.capacityKwh, bat + electricRegenKwh(spec, Math.abs(state.speed), lastDrive.throttle, lastDrive.brake, dt));
+          } else if (!isBatteryEmpty(bat)) {
+            const used = electricUsedKwh(spec, Math.abs(state.speed), Math.max(0, lastDrive.throttle), dt);
+            bat = Math.max(0, bat - used);
+          }
+          batteryStore = setBatteryKwh(batteryStore, spec, bat);
         }
+        batterySaveTimer -= dt;
+        if (batterySaveTimer <= 0) {
+          batterySaveTimer = 1.5;
+          saveBatteryStore();
+        }
+      } else {
+        regenActive = false;
+        const entry = fuelEntry(fuelStore, spec);
+        if (isFuelEmpty(entry.liters)) {
+          if (entry.liters !== 0) nextStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: 0 });
+        } else {
+          const burnThrottle = Math.max(0, lastDrive.throttle) + (state.speed < -0.5 ? 0.4 : 0);
+          const used = fuelUsedLiters(spec, Math.abs(state.speed), burnThrottle, dt);
+          nextStore = withFuelEntry(fuelStore, spec.id, { ...entry, liters: Math.max(0, entry.liters - used) });
+        }
+      }
+      // Nur vorwärts selbst gefahrene Strecke zählt für Kilometer und Prämie (Verbrenner und Elektro).
+      const dx = state.x - fuelPrevX;
+      const dz = state.z - fuelPrevZ;
+      const moved = Math.hypot(dx, dz);
+      const forward = dx * Math.sin(state.yaw) + dz * Math.cos(state.yaw);
+      if (moved > 0.0001 && moved < 8 && state.speed > 1.0 && forward > moved * 0.5) {
+        nextStore = addFuelKm(nextStore, spec, moved);
+        fuelRewardMeters += moved;
+        while (fuelRewardMeters >= KM_REWARD_METERS) {
+          fuelRewardMeters -= KM_REWARD_METERS;
+          options.onKmReward?.(KM_REWARD_EURO, KM_REWARD_METERS / 1000);
+        }
+      }
+      if (nextStore !== fuelStore) {
         fuelStore = nextStore;
         fuelSaveTimer -= dt;
         if (fuelSaveTimer <= 0) {
@@ -1322,6 +1463,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           saveFuelStore();
         }
       }
+    } else {
+      regenActive = false;
     }
     lastSurface = surfaceAt(state.x, state.z);
     const speedNow = Math.abs(state.speed);
@@ -1409,6 +1552,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     highwayVisual?.update(dt);
     landscapeVisual?.update?.(dt);
     fuelVisual?.update(dt);
+    chargeVisual?.update(dt);
     parkedVisual?.update(state.x, state.z);
     pedVisual?.update(dt, simTime, state.x, state.z);
 
@@ -1703,6 +1847,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       highwayVisual = createHighwayVisuals(scene, assets);
       fuelVisual = createFuelVisuals(scene, assets);
       for (const c of fuelVisual.colliders) world.colliders.push(c);
+      chargeVisual = createChargeVisuals(scene, assets);
+      for (const c of chargeVisual.colliders) world.colliders.push(c);
       buildMissionVisuals();
       particles = createParticles(200);
       scene.add(particles.points);
@@ -1760,6 +1906,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           saveFuelStore();
           pushSnapshot();
         };
+        w.__vollgasSetBattery = (kwh: number) => {
+          if (!isElectricSpec(spec)) return;
+          charging = null;
+          batteryStore = setBatteryKwh(batteryStore, spec, Number.isFinite(kwh) ? kwh : 0);
+          saveBatteryStore();
+          pushSnapshot();
+        };
         w.__vollgasBlocked = (x: number, z: number) => (world ? world.isBlocked(x, z) : true);
         w.__vollgasPoliceAddHeat = (amount: number) => {
           police?.devAddHeat(Number.isFinite(amount) ? amount : 10);
@@ -1805,7 +1958,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           render: { drawCalls: lastDrawCalls, triangles: lastTriangles, fps: Math.round(fpsEma) },
           highway: highwayVisual ? highwayVisual.debug() : null,
           fuel: fuelHud(),
-          station: stationNear(state.x, state.z, simTime),
+          station: isElectricSpec(spec) ? null : stationNear(state.x, state.z, simTime),
+          chargingStation: isElectricSpec(spec) ? chargingStationNear(state.x, state.z) : null,
           police: police
             ? {
                 ...police.debug(),
@@ -1887,6 +2041,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trafficVisual.update(simTime, state.x, state.z);
       highwayVisual?.update(0);
       fuelVisual?.update(0);
+      chargeVisual?.update(0);
       policeVisual?.update(0, state.x, state.z);
       parkedVisual?.update(state.x, state.z);
       pedVisual?.update(0, simTime, state.x, state.z);
@@ -1960,10 +2115,33 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
     },
     refuel: (liters: number) => {
-      if (!Number.isFinite(liters) || liters <= 0) return;
+      if (isElectricSpec(spec) || !Number.isFinite(liters) || liters <= 0) return;
       const entry = fuelEntry(fuelStore, spec);
       fuelStore = setFuelLiters(fuelStore, spec, entry.liters + liters);
       saveFuelStore();
+      pushSnapshot();
+    },
+    startCharge: (stationId: string, kwhToFill: number) => {
+      if (!isElectricSpec(spec) || charging) return;
+      const st = getChargingStation(stationId);
+      if (!st) return;
+      const prof = electricProfile(spec);
+      if (!prof) return;
+      const current = batteryEntry(batteryStore, spec).kwh;
+      const plan = chargePlan(spec, current, st.pricePerKwh, st.kwhPerSec);
+      const fill = Number.isFinite(kwhToFill) ? Math.min(plan.kwh, Math.max(0, kwhToFill)) : plan.kwh;
+      if (fill <= 0.001) return;
+      const duration = Math.max(0.5, isFinite(plan.durationSec) && plan.durationSec > 0 ? plan.durationSec : fill / Math.max(1, st.kwhPerSec));
+      charging = {
+        stationId,
+        x: st.x,
+        z: st.z,
+        fromKwh: current,
+        toKwh: Math.min(prof.capacityKwh, current + fill),
+        elapsed: 0,
+        duration,
+      };
+      saveBatteryStore();
       pushSnapshot();
     },
     talk: () => {
@@ -2059,6 +2237,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       highwayVisual?.dispose();
       landscapeVisual?.dispose();
       fuelVisual?.dispose();
+      chargeVisual?.dispose();
       policeVisual?.dispose();
       parkedVisual?.dispose();
       pedVisual?.dispose();

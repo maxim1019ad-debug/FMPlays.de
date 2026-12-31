@@ -26,6 +26,7 @@ const PROFILES: Record<VehicleId, FuelProfile> = {
   bison: { capacity: 65, base: 12.5, idle: 0.82 },
   pfeil: { capacity: 60, base: 13.5, idle: 0.8 },
   keks: { capacity: 50, base: 5.2, idle: 0.52 },
+  summ: { capacity: 38, base: 4.6, idle: 0.46 },
   lore: { capacity: 75, base: 10.5, idle: 0.7 },
   brocken: { capacity: 80, base: 12.8, idle: 0.85 },
   vulkan: { capacity: 65, base: 14.0, idle: 0.85 },

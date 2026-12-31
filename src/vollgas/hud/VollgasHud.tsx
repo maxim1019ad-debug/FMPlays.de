@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
@@ -8,6 +8,7 @@ import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
 import { formatPrice, refuelPlan } from '../sim/fuel.ts';
+import { chargePlan } from '../sim/electric.ts';
 import { moodLabel as weatherMoodLabel } from '../sim/weather.ts';
 
 interface VollgasHudProps {
@@ -43,6 +44,8 @@ interface VollgasHudProps {
   onLeaveRace: () => void;
   /** Tanken: Liter und Preis pro Liter (Seite zieht Geld ab und füllt den Tank). */
   onRefuel: (liters: number, price: number) => void;
+  /** Laden (v1.13): Station, kWh und Kosten (Seite zieht Geld ab und startet das Laden). */
+  onCharge: (stationId: string, kwh: number, cost: number) => void;
   /** Kurz aufgeblendete Kilometer-Prämie. */
   kmReward: { id: number; amount: number; km: number } | null;
   /** Erwischt worden (v1.11): kurze Schwarzblende mit Strafe. */
@@ -268,6 +271,7 @@ export function VollgasHud({
   onRestartRace,
   onLeaveRace,
   onRefuel,
+  onCharge,
   kmReward,
   caughtFine,
   touch,
@@ -297,16 +301,24 @@ export function VollgasHud({
   const combo = snapshot.freeRideCombo;
   const comboPay = freeRoamPayout(combo);
   const fuel = snapshot.fuel;
+  const isEV = fuel.electric;
   const fuelPct = Math.round(fuel.percent);
   const station = snapshot.station;
+  const chargeStation = snapshot.chargingStation;
   const fuelVehicle = getVehicle(snapshot.vehicleId);
   const fillPlan = station ? refuelPlan(fuelVehicle, fuel.liters, station.price) : null;
+  const chargeFill = chargeStation ? chargePlan(fuelVehicle, fuel.kwh, chargeStation.pricePerKwh, chargeStation.kwhPerSec) : null;
+  const rangeLabel = isEV ? `${fuel.rangeKm.toFixed(1).replace('.', ',')} km` : `${fuel.rangeKm} km`;
   const [dismissedStation, setDismissedStation] = useState<string | null>(null);
+  const [dismissedCharge, setDismissedCharge] = useState<string | null>(null);
   const [fuelNote, setFuelNote] = useState(false);
   const wasLow = useRef(false);
   useEffect(() => {
     if (!station?.near) setDismissedStation(null);
   }, [station?.near, station?.id]);
+  useEffect(() => {
+    if (!chargeStation?.near) setDismissedCharge(null);
+  }, [chargeStation?.near, chargeStation?.id]);
   useEffect(() => {
     if (fuel.low && !fuel.empty && !wasLow.current) {
       setFuelNote(true);
@@ -318,6 +330,7 @@ export function VollgasHud({
     return undefined;
   }, [fuel.low, fuel.empty]);
   const showFuelPanel = !!station?.near && dismissedStation !== station.id && !snapshot.mission && !snapshot.testDrive && !snapshot.race;
+  const showChargePanel = !!chargeStation?.near && (dismissedCharge !== chargeStation.id || fuel.charging) && !snapshot.mission && !snapshot.testDrive && !snapshot.race;
   const mapTarget = snapshot.dealer.target
     ? { x: 36, z: 188.5 }
     : snapshot.mission
@@ -810,6 +823,82 @@ export function VollgasHud({
         </div>
       )}
 
+      {/* v1.13: Laden an der Ladestation – Akku füllt sich über einige Sekunden */}
+      {showChargePanel && chargeStation && chargeFill && (
+        <div
+          data-testid="vollgas-charge-panel"
+          className="pointer-events-auto absolute right-3 top-[20.2rem] z-40 w-[min(16.5rem,calc(100vw-1.5rem))] rounded-lg border border-[#2f3b34] bg-[#101513]/95 p-3 shadow-xl sm:left-1/2 sm:right-auto sm:top-[4.35rem] sm:w-[min(23rem,calc(100vw-2rem))] sm:-translate-x-1/2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#c6a15b]">
+                <Zap className="h-3.5 w-3.5" /> Laden
+              </p>
+              <p data-testid="vollgas-charge-name" className="truncate text-sm font-extrabold leading-tight text-[#f3efe4]">{chargeStation.name}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedCharge(chargeStation.id)}
+              data-testid="vollgas-charge-close"
+              aria-label="Laden abbrechen"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-[#2f3b34] bg-[#101513] text-[#f3efe4] hover:bg-[#2f3b34]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-lg border border-[#2f3b34] bg-[#101513] px-2 py-2 text-center">
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Ladung</p>
+              <p data-testid="vollgas-charge-kwh" className="font-mono text-sm font-black text-[#f3efe4]">{chargeFill.kwh.toFixed(1).replace('.', ',')} kWh</p>
+            </div>
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Preis / kWh</p>
+              <p data-testid="vollgas-charge-price" className="font-mono text-sm font-black text-[#f3efe4]">{chargeStation.pricePerKwh.toFixed(2).replace('.', ',')} €</p>
+            </div>
+            <div>
+              <p className="text-[7px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Kosten</p>
+              <p data-testid="vollgas-charge-cost" className="font-mono text-sm font-black text-[#c6a15b]">{chargeFill.cost} €</p>
+            </div>
+          </div>
+          <p className="mt-1.5 text-[9px] font-semibold text-[#a8ada3]">
+            Akku: {fuelPct} % · {fuel.kwh.toFixed(1).replace('.', ',')} von {fuel.capacityKwh} kWh · Reichweite {rangeLabel} · Geld {formatMoney(money)}
+          </p>
+          {fuel.charging && (
+            <div data-testid="vollgas-charge-progress" data-progress={Math.round(fuel.chargingProgress * 100)} className="mt-2">
+              <div className="h-1.5 overflow-hidden rounded-full bg-[#2f3b34]">
+                <div className="h-full rounded-full bg-[#2f6b4b] transition-[width] duration-150" style={{ width: `${Math.max(2, Math.min(100, fuel.chargingProgress * 100))}%` }} />
+              </div>
+              <p className="mt-1 text-[10px] font-bold text-[#8fa66c]">Lädt … {Math.round(fuel.percent)} %</p>
+            </div>
+          )}
+          {!fuel.charging && chargeStation.near && chargeFill.kwh <= 0.1 && (
+            <p data-testid="vollgas-charge-full" className="mt-1 text-[10px] font-bold text-[#2f8f64]">Akku ist voll.</p>
+          )}
+          {!fuel.charging && chargeFill.kwh > 0.1 && money < chargeFill.cost && (
+            <p data-testid="vollgas-charge-nomoney" className="mt-1 text-[10px] font-bold text-[#b54b3c]">Nicht genug Geld für eine Ladung.</p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              data-testid="vollgas-charge-confirm"
+              disabled={chargeFill.kwh <= 0.1 || fuel.charging || money < chargeFill.cost}
+              onClick={() => onCharge(chargeStation.id, chargeFill.kwh, chargeFill.cost)}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-md border border-[#2f6b4b] bg-[#2f6b4b] px-3 text-xs font-extrabold text-[#f3efe4] hover:bg-[#386f52] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Zap className="h-4 w-4" /> {fuel.charging ? 'Lädt …' : 'Laden'}
+            </button>
+            <button
+              type="button"
+              data-testid="vollgas-charge-cancel"
+              onClick={() => setDismissedCharge(chargeStation.id)}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2f3b34] bg-[#101513] px-3 text-[10px] font-extrabold uppercase tracking-wider text-[#f3efe4] hover:border-[#a8ada3]"
+            >
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Kurz aufgeblendete Kilometer-Prämie (+100 € / 1,0 km) */}
       {kmReward && (
         <div
@@ -822,13 +911,13 @@ export function VollgasHud({
         </div>
       )}
 
-      {/* Kurze Tankwarnung bei 15 % */}
+      {/* Kurze Tank- bzw. Akkuwarnung bei 15 % */}
       {fuelNote && !fuel.empty && (
         <div
           data-testid="vollgas-fuel-note"
           className="pointer-events-none absolute bottom-[10.5rem] right-3 z-40 rounded-lg border border-[#c6a15b]/70 bg-[#101513]/95 px-3 py-2 text-[11px] font-extrabold text-[#c6a15b] shadow-xl sm:bottom-8 sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
         >
-          Tank fast leer – noch {fuel.rangeKm} km
+          {isEV ? `Akku fast leer – noch ${rangeLabel}` : `Tank fast leer – noch ${fuel.rangeKm} km`}
         </div>
       )}
 
@@ -919,7 +1008,7 @@ export function VollgasHud({
               >
                 {snapshot.gearLabel}
               </span>
-              <span className="text-[7px] font-bold uppercase tracking-[0.22em] text-[#a8ada3]">Gang</span>
+              <span className="text-[7px] font-bold uppercase tracking-[0.22em] text-[#a8ada3]">{isEV ? 'Antrieb' : 'Gang'}</span>
             </div>
             <div className="flex flex-1 items-baseline justify-end gap-1.5">
               <span
@@ -944,10 +1033,10 @@ export function VollgasHud({
             />
           </div>
 
-          {/* Tankbalken mit Reichweite und Warnleuchte (v1.10) */}
+          {/* Tankbalken mit Reichweite und Warnleuchte (v1.10) bzw. Akku (v1.13) */}
           <div className="mt-2.5 border-t border-[#2f3b34] pt-2">
             <div className="flex items-center gap-2">
-              <span className={`text-[8px] font-black uppercase tracking-[0.14em] ${fuel.empty ? 'text-[#b54b3c]' : fuel.low ? 'text-[#c6a15b]' : 'text-[#a8ada3]'}`}>Tank</span>
+              <span className={`text-[8px] font-black uppercase tracking-[0.14em] ${fuel.empty ? 'text-[#b54b3c]' : fuel.low ? 'text-[#c6a15b]' : 'text-[#a8ada3]'}`}>{isEV ? 'Akku' : 'Tank'}</span>
               <div
                 data-testid="vollgas-fuel-bar"
                 data-percent={fuelPct}
@@ -957,12 +1046,12 @@ export function VollgasHud({
                   className="h-full rounded-full transition-[width] duration-200"
                   style={{
                     width: `${Math.max(2, Math.min(100, fuel.percent))}%`,
-                    background: fuel.empty ? '#b54b3c' : fuel.low ? '#c6a15b' : '#2f6b4b',
+                    background: fuel.empty ? '#b54b3c' : fuel.low ? '#c6a15b' : fuel.regen ? '#8fa66c' : '#2f6b4b',
                   }}
                 />
               </div>
               <span data-testid="vollgas-fuel-range" className="font-mono text-[9px] font-bold leading-none text-[#f3efe4] tabular-nums">
-                {fuel.rangeKm} km
+                {rangeLabel}
               </span>
               {(fuel.low || fuel.empty) && (
                 <span
@@ -971,21 +1060,51 @@ export function VollgasHud({
                     fuel.empty ? 'bg-[#b54b3c] text-white' : 'bg-[#c6a15b] text-[#101513]'
                   }`}
                 >
-                  {fuel.empty ? 'Leer' : 'Reserve'}
+                  {fuel.empty ? 'Leer' : isEV ? 'Schwach' : 'Reserve'}
                 </span>
               )}
             </div>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[8px] font-semibold text-[#a8ada3]">
-              <span data-testid="vollgas-fuel-liters-hud" className="font-mono whitespace-nowrap">
-                {fuel.liters.toFixed(1).replace('.', ',')}/{fuel.capacity} L
-              </span>
-              <span
-                data-testid={fuel.empty ? 'vollgas-fuel-empty' : 'vollgas-fuel-km-total'}
-                className={`truncate ${fuel.empty ? 'font-bold text-[#b54b3c]' : fuel.low ? 'font-bold text-[#c6a15b]' : ''}`}
-              >
-                {fuel.empty ? 'Motor aus – tanken' : fuel.low ? 'Fast leer' : `Gesamt ${fuel.kmTotal.toFixed(1).replace('.', ',')} km`}
-              </span>
-            </div>
+            {isEV ? (
+              <>
+                <div className="mt-1 flex items-center justify-between gap-1 text-[8px] font-semibold text-[#a8ada3]">
+                  <span data-testid="vollgas-fuel-liters-hud" className="font-mono whitespace-nowrap">
+                    <span data-testid="vollgas-battery-percent" className="text-[#f3efe4]">{fuel.percent.toFixed(1).replace('.', ',')} %</span> · {fuel.kwh.toFixed(1).replace('.', ',')} kWh
+                  </span>
+                  <span data-testid="vollgas-battery-consumption" className="font-mono whitespace-nowrap">
+                    {fuel.consumptionKwh100.toFixed(1).replace('.', ',')} kWh/100 km
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-[8px] font-semibold text-[#a8ada3]">
+                  <span
+                    data-testid={fuel.empty ? 'vollgas-battery-empty' : fuel.charging ? 'vollgas-charging-status' : fuel.regen ? 'vollgas-regen' : 'vollgas-fuel-km-total'}
+                    className={`truncate ${fuel.empty ? 'font-bold text-[#b54b3c]' : fuel.regen || fuel.charging ? 'font-bold text-[#8fa66c]' : ''}`}
+                  >
+                    {fuel.empty
+                      ? 'Akku leer – laden'
+                      : fuel.charging
+                        ? `Lädt … ${Math.round(fuel.chargingProgress * 100)} %`
+                        : fuel.regen
+                          ? 'Rekuperation'
+                          : `Gesamt ${fuel.kmTotal.toFixed(1).replace('.', ',')} km`}
+                  </span>
+                  {fuel.regen && !fuel.empty && (
+                    <span className="rounded bg-[#2f6b4b] px-1 py-0.5 text-[7px] font-black uppercase tracking-wider text-[#f3efe4]">Reko</span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="mt-1 flex items-center justify-between gap-2 text-[8px] font-semibold text-[#a8ada3]">
+                <span data-testid="vollgas-fuel-liters-hud" className="font-mono whitespace-nowrap">
+                  {fuel.liters.toFixed(1).replace('.', ',')}/{fuel.capacity} L
+                </span>
+                <span
+                  data-testid={fuel.empty ? 'vollgas-fuel-empty' : 'vollgas-fuel-km-total'}
+                  className={`truncate ${fuel.empty ? 'font-bold text-[#b54b3c]' : fuel.low ? 'font-bold text-[#c6a15b]' : ''}`}
+                >
+                  {fuel.empty ? 'Motor aus – tanken' : fuel.low ? 'Fast leer' : `Gesamt ${fuel.kmTotal.toFixed(1).replace('.', ',')} km`}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#2f3b34] pt-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#a8ada3]">

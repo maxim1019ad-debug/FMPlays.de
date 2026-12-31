@@ -1,5 +1,14 @@
 # Credits – FMPlays
 
+## Vollgas v1.13 – Elektroautos
+
+Eigene Umsetzung ohne fremde Marken: zwei Elektroautos (Keks E und Summ 45) als eigene Klasse
+mit einem Gang, sofort vollem Drehmoment, leisem synthetischem Summen per WebAudio,
+Rekuperation beim Gaswegnehmen und Bremsen, Akkuanzeige in Prozent, kWh/100 km und Restreichweite
+sowie drei Ladestationen (Stadtlader, Raststrom Ost, Dorfstrom) mit eigenem Schild, Laden gegen
+Geld über einige Sekunden und Akku-leer-Sperre. Die Modelle stammen aus den vorhandenen
+CC0-Beständen unter `public/vollgas/models` (electric-fastback, retro-city-car).
+
 ## Vollgas v1.12 – Leute zum Reden (NPC-Dialoge)
 
 Eigene Umsetzung ohne fremde Marken: 13 stehende Leute an Tankstellen, im Dorf, in der Altstadt,

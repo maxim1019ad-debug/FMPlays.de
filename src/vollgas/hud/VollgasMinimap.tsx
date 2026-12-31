@@ -4,6 +4,7 @@ import { ALTSTADT_SQUARE, DISTRICTS, HAFEN_WATER } from '../sim/districts.ts';
 import { HW_RADIUS, HW_ROADS } from '../sim/highway.ts';
 import { LAKE, VILLAGE } from '../game/landscape.ts';
 import { FUEL_STATIONS } from '../sim/fuel.ts';
+import { CHARGING_STATIONS } from '../sim/electric.ts';
 import { WORLD_RADIUS } from '../shared/constants.ts';
 
 interface VollgasMinimapProps {
@@ -122,6 +123,24 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('T', sx, sz + 0.3);
+    }
+
+    // Ladestationen als kleine grüne Symbole (v1.13).
+    for (const st of CHARGING_STATIONS) {
+      const [sx, sz] = toMap(st.x, st.z);
+      ctx.fillStyle = '#2b2a26';
+      ctx.beginPath();
+      ctx.roundRect(sx - 3.1, sz - 3.1, 6.2, 6.2, 1.4);
+      ctx.fill();
+      ctx.fillStyle = '#8fa66c';
+      ctx.beginPath();
+      ctx.roundRect(sx - 2.4, sz - 2.4, 4.8, 4.8, 1);
+      ctx.fill();
+      ctx.fillStyle = '#1a211d';
+      ctx.font = '900 4.6px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('L', sx, sz + 0.3);
     }
 
     // Neue Viertel als eigene Flächen mit Farbe und Namen.

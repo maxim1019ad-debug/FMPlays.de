@@ -18,27 +18,27 @@ import {
 import { VEHICLES, getVehicle, soundProfileFor } from './vehicles.ts';
 
 describe('Händlerliste und Preise', () => {
-  it('hat 16 Fahrzeuge in 8 Klassen mit Preisen von 950 bis 60.000 €', () => {
-    expect(VEHICLES.length).toBe(16);
-    expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(16);
-    expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(16);
+  it('hat 17 Fahrzeuge in 9 Klassen mit Preisen von 950 bis 60.000 €', () => {
+    expect(VEHICLES.length).toBe(17);
+    expect(new Set(VEHICLES.map((v) => v.name)).size).toBe(17);
+    expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(17);
     expect(new Set(VEHICLES.map((v) => v.vehicleClass))).toEqual(
-      new Set(['Kleinwagen', 'Limousine', 'Sportwagen', 'SUV', 'Geländewagen', 'Van', 'Pickup', 'Motorrad']),
+      new Set(['Kleinwagen', 'Limousine', 'Sportwagen', 'SUV', 'Geländewagen', 'Van', 'Pickup', 'Motorrad', 'Elektro']),
     );
-    expect(dealerStock().length).toBe(16);
+    expect(dealerStock().length).toBe(17);
     const prices = VEHICLES.map((v) => v.price).filter((p) => p > 0).sort((a, b) => a - b);
     expect(prices[0]).toBeGreaterThanOrEqual(700);
     expect(prices[0]).toBeLessThanOrEqual(1500);
     expect(Math.max(...prices)).toBe(60000);
     // Nach 2 bis 3 leichten Aufträgen (450 bis 600 €) ist das erste Auto drin.
     expect(prices[0]).toBeLessThanOrEqual(3 * 600);
-    // Teurere Fahrzeuge von 12.000 bis 60.000 € und alle acht Klassen sind vertreten.
-    const newOnes = [getVehicle('keks'), getVehicle('lore'), getVehicle('brocken'), getVehicle('vulkan'), getVehicle('sturm'), getVehicle('blitz'), getVehicle('sedan'), getVehicle('limo'), getVehicle('suv'), getVehicle('van')];
+    // Teurere Fahrzeuge von 12.000 bis 60.000 € und alle neun Klassen sind vertreten.
+    const newOnes = [getVehicle('keks'), getVehicle('summ'), getVehicle('lore'), getVehicle('brocken'), getVehicle('vulkan'), getVehicle('sturm'), getVehicle('blitz'), getVehicle('sedan'), getVehicle('limo'), getVehicle('suv'), getVehicle('van')];
     for (const v of newOnes) {
       expect(v.price).toBeGreaterThanOrEqual(12000);
       expect(v.price).toBeLessThanOrEqual(60000);
     }
-    expect(new Set(newOnes.map((v) => v.vehicleClass))).toEqual(new Set(['Limousine', 'Pickup', 'Geländewagen', 'Sportwagen', 'Motorrad', 'SUV', 'Van']));
+    expect(new Set(newOnes.map((v) => v.vehicleClass))).toEqual(new Set(['Elektro', 'Limousine', 'Pickup', 'Geländewagen', 'Sportwagen', 'Motorrad', 'SUV', 'Van']));
     // Jedes Fahrzeug hat ein eigenes Modell und ein eigenes Rendering.
     for (const v of VEHICLES) expect(v.modelFile).not.toBe('rally.glb');
   });
@@ -79,7 +79,9 @@ describe('Händlerliste und Preise', () => {
   it('jede Klasse hat eigenen Motorsound mit eigenem Pitch', () => {
     const profiles = VEHICLES.map((v) => soundProfileFor(v));
     const pitches = new Set(profiles.map((p) => p.pitch));
-    expect(pitches.size).toBe(7);
+    expect(pitches.size).toBe(8);
+    expect(soundProfileFor(getVehicle('keks')).electric).toBe(true);
+    expect(soundProfileFor(getVehicle('keks')).set).toBe('car');
     expect(soundProfileFor(getVehicle('motorcycle')).set).toBe('motorcycle');
     expect(soundProfileFor(getVehicle('bison')).set).toBe('car');
     expect(soundProfileFor(getVehicle('floh')).pitch).toBeLessThan(soundProfileFor(getVehicle('pfeil')).pitch);

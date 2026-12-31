@@ -167,8 +167,9 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     playerYaw: 0,
     dealer: { distance: 0, bearing: 0, near: false, target: false },
     testDrive: null,
-    fuel: { liters: fuelProfile(vehicle).capacity, capacity: fuelProfile(vehicle).capacity, percent: 100, rangeKm: Math.round(rangeKm(vehicle, fuelProfile(vehicle).capacity)), baseConsumption: fuelProfile(vehicle).base, low: false, empty: false, kmTotal: 0, kmRewardMeters: 0 },
+    fuel: { electric: false, liters: fuelProfile(vehicle).capacity, capacity: fuelProfile(vehicle).capacity, percent: 100, rangeKm: Math.round(rangeKm(vehicle, fuelProfile(vehicle).capacity)), baseConsumption: fuelProfile(vehicle).base, low: false, empty: false, kmTotal: 0, kmRewardMeters: 0, kwh: 0, capacityKwh: 0, consumptionKwh100: 0, regen: false, charging: false, chargingProgress: 0 },
     station: null,
+    chargingStation: null,
     police: { level: 0, maxLevel: 5, heat: 0, heatPercent: 0, chaseUnits: 0, totalUnits: 0, helicopter: false, seen: false, unseen: 0, grace: 0, bust: 0, message: null, messageKey: 0, sirenDistance: null },
     npcNear: null,
     npcDialog: null,
@@ -454,6 +455,24 @@ export default function VollgasPage() {
       commitSave({ ...current, money: current.money - cost });
       engineRef.current?.refuel(liters);
       showToast({ kind: 'info', title: 'Getankt', text: `${liters.toFixed(1).replace('.', ',')} L für ${cost} €` });
+    },
+    [commitSave, showToast],
+  );
+
+  const handleCharge = useCallback(
+    (stationId: string, kwhToFill: number, cost: number) => {
+      const current = progressRef.current ?? { money: 0, best: {} };
+      if (kwhToFill <= 0.1) {
+        showToast({ kind: 'info', title: 'Akku ist voll', text: 'Es passt nichts mehr hinein.' });
+        return;
+      }
+      if (current.money < cost) {
+        showToast({ kind: 'fail', title: 'Nicht genug Geld', text: `Laden kostet ${cost} €, du hast ${current.money} €.` });
+        return;
+      }
+      commitSave({ ...current, money: current.money - cost });
+      engineRef.current?.startCharge(stationId, kwhToFill);
+      showToast({ kind: 'info', title: 'Laden gestartet', text: `${kwhToFill.toFixed(1).replace('.', ',')} kWh für ${cost} €` });
     },
     [commitSave, showToast],
   );
@@ -1059,6 +1078,7 @@ export default function VollgasPage() {
             onRestartRace={() => engineRef.current?.restartRace()}
             onLeaveRace={() => engineRef.current?.abortMission()}
             onRefuel={handleRefuel}
+            onCharge={handleCharge}
             kmReward={kmReward}
             caughtFine={caughtFine}
             touch={touch}

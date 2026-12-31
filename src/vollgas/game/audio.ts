@@ -72,6 +72,10 @@ export const AUDIO_LEVEL = {
   peelMax: 0.22,
   /** Sirene der Polizei (WebAudio, keine Datei); leiser mit Abstand. */
   siren: 0.36,
+  /** Elektroauto (v1.13): leises Summen/Pfeifen aus WebAudio, deutlich leiser als Verbrenner. */
+  evIdle: 0.02,
+  evCoast: 0.045,
+  evFull: 0.11,
 } as const;
 
 /** Wiedergaberate = Drehzahl / Schleifendrehzahl, hart begrenzt auf 0,80 bis 1,25. */
@@ -114,6 +118,13 @@ export function engineLevel(throttle: number, rpmNorm: number): number {
   if (throttle > 0.05) return AUDIO_LEVEL.engineFull;
   const x = Math.min(1, Math.max(0, rpmNorm));
   return AUDIO_LEVEL.engineIdle + (AUDIO_LEVEL.engineCoast - AUDIO_LEVEL.engineIdle) * x;
+}
+
+/** Elektro-Summen: Standgas 0,02, Gas 0,11, Gas weg 0,045 (immer leiser als Verbrenner). */
+export function electricLevel(throttle: number, rpmNorm: number): number {
+  if (throttle > 0.05) return AUDIO_LEVEL.evFull;
+  const x = Math.min(1, Math.max(0, rpmNorm));
+  return AUDIO_LEVEL.evIdle + (AUDIO_LEVEL.evCoast - AUDIO_LEVEL.evIdle) * x;
 }
 
 /** Tiefpass: Gas 6,2 bis 8 kHz (je nach Drehzahl), Gas weg 1,9 kHz. */
@@ -174,6 +185,7 @@ export interface AudioDebugInfo {
   engineLevel: number;
   cutoffHz: number;
   shifting: boolean;
+  electric: boolean;
   wind: number;
   road: number;
   squeal: number;
@@ -210,6 +222,8 @@ export class VollgasAudio {
   private engineSet: VehicleKind = 'car';
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  private evGain: GainNode | null = null;
+  private evOsc: OscillatorNode[] = [];
   private sets: Record<VehicleKind, LoopSet> = {
     car: { idle: null, mid: null, high: null, gains: null },
     motorcycle: { idle: null, mid: null, high: null, gains: null },
@@ -242,6 +256,7 @@ export class VollgasAudio {
     engineLevel: number;
     cutoffHz: number;
     shifting: boolean;
+    electric: boolean;
     wind: number;
     road: number;
     squeal: number;
@@ -252,6 +267,7 @@ export class VollgasAudio {
     engineLevel: 0,
     cutoffHz: AUDIO_LEVEL.cutoffOff,
     shifting: false,
+    electric: false,
     wind: 0,
     road: 0,
     squeal: 0,
@@ -419,6 +435,37 @@ export class VollgasAudio {
     }
     this.engineFilter = filter;
     this.engineGain = engineGain;
+
+    // Elektro-Summen (v1.13): zwei leise Oszillatoren über Tiefpass, kein Download nötig.
+    try {
+      const evGain = ctx.createGain();
+      evGain.gain.value = 0;
+      const evFilter = ctx.createBiquadFilter();
+      evFilter.type = 'lowpass';
+      evFilter.frequency.value = 780;
+      const hum = ctx.createOscillator();
+      hum.type = 'triangle';
+      hum.frequency.value = 70;
+      const whine = ctx.createOscillator();
+      whine.type = 'sine';
+      whine.frequency.value = 210;
+      const humGain = ctx.createGain();
+      humGain.gain.value = 0.62;
+      const whineGain = ctx.createGain();
+      whineGain.gain.value = 0.38;
+      hum.connect(humGain);
+      whine.connect(whineGain);
+      humGain.connect(evFilter);
+      whineGain.connect(evFilter);
+      evFilter.connect(evGain);
+      evGain.connect(this.mix);
+      hum.start();
+      whine.start();
+      this.evGain = evGain;
+      this.evOsc = [hum, whine];
+    } catch {
+      // Elektro-Summen ist optional.
+    }
 
     const loopBus = (name: string, gainValue: number): GainNode | null => {
       const src = this.loopSource(name);
@@ -662,25 +709,26 @@ export class VollgasAudio {
     if (!ctx || !this.started || this.disposed) return;
     const rpmNorm = Math.min(1, Math.max(0, (state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm)));
     const kmh = Math.abs(state.speed) * 3.6;
-    // Eigener Grundsound und Pitch je Fahrzeugklasse (Kleinwagen, Sportwagen, Muscle, Motorrad).
+    // Eigener Grundsound und Pitch je Fahrzeugklasse (Kleinwagen, Sportwagen, Muscle, Motorrad, Elektro).
     const profile = soundProfileFor(spec);
+    const isElectric = profile.electric === true;
     const soundSet = profile.set;
     const loopRpm = soundSet === 'motorcycle' ? AUDIO_LOOP.motoLoopRpm : AUDIO_LOOP.carLoopRpm;
-    const weights = engineLayerWeights(rpmNorm);
+    const weights = isElectric ? { idle: 0, mid: 0, high: 0 } : engineLayerWeights(rpmNorm);
     const rates = {
       idle: loopRate(state.rpm, loopRpm.idle) * profile.pitch,
       mid: loopRate(state.rpm, loopRpm.mid) * profile.pitch,
       high: loopRate(state.rpm, loopRpm.high) * profile.pitch,
     };
-    const level = paused ? 0 : engineLevel(throttle, rpmNorm);
+    const level = paused ? 0 : isElectric ? electricLevel(throttle, rpmNorm) : engineLevel(throttle, rpmNorm);
     // Weicher mischen: Tiefpass deckeln, damit hohe Drehzahlen nicht kreischen.
-    const cutoff = Math.min(6500, engineCutoff(throttle, rpmNorm) * profile.brightness);
+    const cutoff = isElectric ? 900 : Math.min(6500, engineCutoff(throttle, rpmNorm) * profile.brightness);
     const wind = paused ? 0 : windLevel(kmh);
     const road = paused ? 0 : roadLevel(kmh);
     const squeal = paused ? 0 : squealLevel(state.skid, kmh);
     const drift = paused ? 0 : driftLevel(state.skid, kmh);
 
-    this.last = { rate: rates.high, weights, engineLevel: level, cutoffHz: cutoff, shifting: false, wind, road, squeal, drift };
+    this.last = { rate: rates.high, weights, engineLevel: level, cutoffHz: cutoff, shifting: false, electric: isElectric, wind, road, squeal, drift };
 
     // Umschalten Auto <-> Motorrad: alte Schleifen leiser, neue an ihren Platz.
     if (soundSet !== this.engineSet) {
@@ -702,44 +750,61 @@ export class VollgasAudio {
       setRate(active.idle, rates.idle);
       setRate(active.mid, rates.mid);
       setRate(active.high, rates.high);
-      active.gains.idle.gain.setTargetAtTime(weights.idle, now, smooth);
-      active.gains.mid.gain.setTargetAtTime(weights.mid, now, smooth);
-      active.gains.high.gain.setTargetAtTime(weights.high, now, smooth);
-
-      // Knallen beim Lupfer.
-      if (!paused && shouldBackfire(this.prevThrottle, throttle, rpmNorm, Math.random())) {
-        const p = backfireParams(Math.random(), Math.random(), Math.random());
-        const pool = soundSet === 'motorcycle' ? AUDIO_FILES.popsMoto : AUDIO_FILES.popsCar;
-        for (let i = 0; i < p.count; i += 1) {
-          const name = pool[Math.floor(Math.random() * pool.length)] ?? pool[0]!;
-          this.playOneShot(name, p.level, p.rate * (0.97 + Math.random() * 0.06), i * (0.085 + Math.random() * 0.05));
-          this.backfireCount += 1;
-        }
-      }
-
-      // Schalten: 70 ms bei Pegel 0,15 und 1,4 kHz, dazu ein kurzer Schalt-Schnipsel.
-      if (paused) {
+      if (isElectric) {
+        // Keine Motorsamples: nur das leise elektrische Summen.
+        active.gains.idle.gain.setTargetAtTime(0, now, smooth);
+        active.gains.mid.gain.setTargetAtTime(0, now, smooth);
+        active.gains.high.gain.setTargetAtTime(0, now, smooth);
+        this.engineGain?.gain.setTargetAtTime(0, now, smooth);
         this.shiftUntil = 0;
-      } else if (state.gear !== this.prevGear && state.gear > 0 && this.prevGear > 0) {
-        this.shiftUntil = now + AUDIO_LEVEL.shiftMs / 1000;
-        this.playOneShot(AUDIO_FILES.shift, AUDIO_LEVEL.shiftLevel, 1);
-      }
-      const shifting = now < this.shiftUntil;
-      this.last.shifting = shifting;
-      if (this.last.shifting) {
-        this.last.engineLevel = AUDIO_LEVEL.shiftLevel;
-        this.last.cutoffHz = AUDIO_LEVEL.shiftCutoff;
-      }
-      this.engineGain?.gain.setTargetAtTime(this.last.engineLevel, now, shifting ? 0.012 : 0.04);
-      this.engineFilter?.frequency.setTargetAtTime(this.last.cutoffHz, now, shifting ? 0.012 : 0.04);
-
-      // Burnout: starker Gasstoß aus dem Stand.
-      if (!paused) {
-        if (kmh < 3 && throttle > 0.85 && this.peelCooldown <= 0) {
-          this.playOneShot(AUDIO_FILES.peel, AUDIO_LEVEL.peelMax, 1);
-          this.peelCooldown = 2.2;
+        this.last.shifting = false;
+        if (this.evGain) this.evGain.gain.setTargetAtTime(this.last.engineLevel, now, 0.06);
+        if (this.evOsc.length >= 2) {
+          const humHz = 58 + rpmNorm * 150;
+          this.evOsc[0]!.frequency.setTargetAtTime(humHz, now, 0.05);
+          this.evOsc[1]!.frequency.setTargetAtTime(humHz * 3.1, now, 0.05);
         }
-        this.peelCooldown = Math.max(0, this.peelCooldown - dt);
+      } else {
+        this.evGain?.gain.setTargetAtTime(0, now, smooth);
+        active.gains.idle.gain.setTargetAtTime(weights.idle, now, smooth);
+        active.gains.mid.gain.setTargetAtTime(weights.mid, now, smooth);
+        active.gains.high.gain.setTargetAtTime(weights.high, now, smooth);
+
+        // Knallen beim Lupfer.
+        if (!paused && shouldBackfire(this.prevThrottle, throttle, rpmNorm, Math.random())) {
+          const p = backfireParams(Math.random(), Math.random(), Math.random());
+          const pool = soundSet === 'motorcycle' ? AUDIO_FILES.popsMoto : AUDIO_FILES.popsCar;
+          for (let i = 0; i < p.count; i += 1) {
+            const name = pool[Math.floor(Math.random() * pool.length)] ?? pool[0]!;
+            this.playOneShot(name, p.level, p.rate * (0.97 + Math.random() * 0.06), i * (0.085 + Math.random() * 0.05));
+            this.backfireCount += 1;
+          }
+        }
+
+        // Schalten: 70 ms bei Pegel 0,15 und 1,4 kHz, dazu ein kurzer Schalt-Schnipsel.
+        if (paused) {
+          this.shiftUntil = 0;
+        } else if (state.gear !== this.prevGear && state.gear > 0 && this.prevGear > 0) {
+          this.shiftUntil = now + AUDIO_LEVEL.shiftMs / 1000;
+          this.playOneShot(AUDIO_FILES.shift, AUDIO_LEVEL.shiftLevel, 1);
+        }
+        const shifting = now < this.shiftUntil;
+        this.last.shifting = shifting;
+        if (this.last.shifting) {
+          this.last.engineLevel = AUDIO_LEVEL.shiftLevel;
+          this.last.cutoffHz = AUDIO_LEVEL.shiftCutoff;
+        }
+        this.engineGain?.gain.setTargetAtTime(this.last.engineLevel, now, shifting ? 0.012 : 0.04);
+        this.engineFilter?.frequency.setTargetAtTime(this.last.cutoffHz, now, shifting ? 0.012 : 0.04);
+
+        // Burnout: starker Gasstoß aus dem Stand.
+        if (!paused) {
+          if (kmh < 3 && throttle > 0.85 && this.peelCooldown <= 0) {
+            this.playOneShot(AUDIO_FILES.peel, AUDIO_LEVEL.peelMax, 1);
+            this.peelCooldown = 2.2;
+          }
+          this.peelCooldown = Math.max(0, this.peelCooldown - dt);
+        }
       }
 
       this.squealGain?.gain.setTargetAtTime(squeal, now, 0.05);
@@ -797,6 +862,7 @@ export class VollgasAudio {
       engineLevel: Math.round(this.last.engineLevel * 1000) / 1000,
       cutoffHz: Math.round(this.last.cutoffHz),
       shifting: this.last.shifting,
+      electric: this.last.electric,
       wind: Math.round(this.last.wind * 1000) / 1000,
       road: Math.round(this.last.road * 1000) / 1000,
       squeal: Math.round(this.last.squeal * 1000) / 1000,
