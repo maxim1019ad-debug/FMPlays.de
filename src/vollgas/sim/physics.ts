@@ -1,4 +1,5 @@
 import type { VehicleSpec } from './vehicles.ts';
+import { GRAVITY, SUSPENSION, axleLoads, pacejka, springStep } from './tires.ts';
 
 export type SurfaceKind = 'road' | 'kerb' | 'offroad';
 
@@ -42,6 +43,18 @@ export interface VehicleState extends VehiclePose {
   surface: SurfaceKind;
   collision: boolean;
   accelLong: number;
+  /** Federungsgeschwindigkeiten für Wanken und Nicken. */
+  rollVel: number;
+  pitchVel: number;
+  /** Restzeit der Zugkraftunterbrechung beim Gangwechsel in Sekunden. */
+  shiftTimer: number;
+  /** Kurzer Ruck von Bordstein, Zebrastreifen oder Kanaldeckel (0..1, klingt ab). */
+  bump: number;
+  /** Akkumulator der festen Schrittweite 1/60 s. */
+  accumulator: number;
+  /** Radlasten vorn/hinten in Newton (für Anzeige und Tests). */
+  frontLoad: number;
+  rearLoad: number;
 }
 
 export interface StepOptions {
@@ -50,10 +63,17 @@ export interface StepOptions {
   isBlocked?: (x: number, z: number) => boolean;
 }
 
-const GRAVITY = 9.81;
+/** Feste Physik-Schrittweite: 1/60 s. */
+export const FIXED_STEP = 1 / 60;
+/** Höchstens so viele Schritte pro Bild (0,1 s), damit ein Hänger nicht nachsimuliert. */
+const MAX_STEPS_PER_FRAME = 6;
 const GEAR_EXP = 1.1;
-const FIXED_STEP = 1 / 120;
-const MAX_STEPS_PER_FRAME = 8;
+/** Maximaler Lenkwinkel in Radiant. */
+export const MAX_STEER = 0.5;
+const DRIVE_EFFICIENCY = 0.9;
+const ROLL_RESIST = 0.014;
+const SHIFT_TIME = 0.12;
+const REVERSE_SHIFT_TIME = 0.2;
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 
@@ -87,6 +107,13 @@ export function createVehicleState(pose: VehiclePose = { x: 0, z: 0, yaw: 0 }): 
     surface: 'road',
     collision: false,
     accelLong: 0,
+    rollVel: 0,
+    pitchVel: 0,
+    shiftTimer: 0,
+    bump: 0,
+    accumulator: 0,
+    frontLoad: 0,
+    rearLoad: 0,
   };
 }
 
@@ -94,6 +121,9 @@ export function resetVehicleState(state: VehicleState, pose: VehiclePose, spec: 
   const fresh = createVehicleState(pose);
   fresh.rpm = spec.idleRpm;
   fresh.gear = gearForSpeed(0, spec);
+  const loads = axleLoads(spec.mass, spec.frontWeight, spec.cgHeight, spec.wheelBase, 0);
+  fresh.frontLoad = loads.front;
+  fresh.rearLoad = loads.rear;
   Object.assign(state, fresh);
   return state;
 }
@@ -108,7 +138,46 @@ export function gearForSpeed(speed: number, spec: VehicleSpec): number {
   return spec.gears;
 }
 
-/** Motordrehzahl für HUD und Sound. */
+/**
+ * Gangwechsel mit Hysterese: hochschalten knapp über der Gangoberkante, runterschalten
+ * erst deutlich darunter. Verhindert Pendeln zwischen zwei Gängen an der Grenze.
+ */
+export function shiftGear(speed: number, current: number, spec: VehicleSpec): number {
+  if (speed < -0.4) return -1;
+  let gear = clamp(Math.floor(current), 1, spec.gears);
+  const upperOf = (g: number) => Math.pow(g / spec.gears, GEAR_EXP) * spec.maxSpeed;
+  while (gear < spec.gears && speed > upperOf(gear) * 1.01 && upperOf(gear) > 0.5) gear += 1;
+  while (gear > 1 && speed < upperOf(gear - 1) * 0.93) gear -= 1;
+  return gear;
+}
+
+/** Meter pro Motorumdrehung. */
+function perRpm(spec: VehicleSpec): number {
+  return (2 * Math.PI * spec.wheelRadius) / 60;
+}
+
+/**
+ * Gesamtübersetzung eines Gangs: Drehzahl = Radgeschwindigkeit * Übersetzung / (2*pi*R/60).
+ * Oberkante des Gangs (aus gearForSpeed) fällt auf die Rothzahl.
+ */
+export function totalRatioForGear(gear: number, spec: VehicleSpec): number {
+  const unit = perRpm(spec);
+  if (gear < 0) return (0.55 * spec.redline * unit) / Math.max(spec.reverseSpeed, 0.5);
+  const safeGear = clamp(Math.floor(gear), 1, spec.gears);
+  const upper = Math.pow(safeGear / spec.gears, GEAR_EXP) * spec.maxSpeed;
+  return (spec.redline * unit) / Math.max(upper, 0.5);
+}
+
+/** Normiertes Motordrehmoment über Drehzahl (0 = Leerlauf, 1 = Rothzahl). */
+export function torqueFactor(rpmNorm: number): number {
+  const x = clamp(rpmNorm, 0, 1);
+  const peak = 0.62;
+  if (x < peak) return 0.62 + 0.38 * Math.sin((x / peak) * Math.PI * 0.5);
+  const t = (x - peak) / (1 - peak);
+  return 1 - 0.28 * t * t;
+}
+
+/** Motordrehzahl für HUD und Sound: feste Übersetzung je Gang, Kupplung hebt im Stand auf Launch-Drehzahl. */
 export function rpmFor(speed: number, gear: number, spec: VehicleSpec, throttle = 0): number {
   const idle = spec.idleRpm;
   const redline = spec.redline;
@@ -116,15 +185,35 @@ export function rpmFor(speed: number, gear: number, spec: VehicleSpec, throttle 
     const frac = clamp(Math.abs(speed) / Math.max(spec.reverseSpeed, 0.1), 0, 1);
     return idle + (redline * 0.55 - idle) * frac;
   }
-  const safeGear = clamp(gear, 1, spec.gears);
-  const lower = Math.pow((safeGear - 1) / spec.gears, GEAR_EXP) * spec.maxSpeed;
-  const upper = Math.pow(safeGear / spec.gears, GEAR_EXP) * spec.maxSpeed;
-  const frac = clamp((Math.max(speed, 0) - lower) / Math.max(upper - lower, 0.1), 0, 1);
-  const rev = clamp(frac + (1 - frac) * clamp(throttle, 0, 1) * 0.38, 0, 1);
-  return clamp(idle + (redline - idle) * rev, idle, redline);
+  const unit = perRpm(spec);
+  const rolling = (Math.max(speed, 0) * totalRatioForGear(gear, spec)) / unit;
+  const launch = idle + clamp(throttle, 0, 1) * 0.34 * (redline - idle);
+  return clamp(Math.max(rolling, launch), idle, redline);
 }
 
-/** Ein Physikschritt. dt sollte klein sein (Engine nutzt feste 1/120 s). */
+/** Lenkeinschlag bei einem Tempo: mit Tempo deutlich kleiner, bei 200 km/h nur noch wenige Grad. */
+export function steerLimit(spec: VehicleSpec, speedMs: number): number {
+  const v = Math.abs(speedMs);
+  const ratio = clamp(v / spec.maxSpeed, 0, 1);
+  const speedSteer = 1 - (1 - spec.steerHighSpeedFactor) * Math.pow(ratio, 0.7);
+  const base = Math.min(spec.steerMax, MAX_STEER);
+  // Kinematische Grenze: volle Lenkung fordert bei Tempo nur etwa 0,55 * Haftgrenze an Querbeschleunigung,
+  // damit auch voller Lenkeinschlag in schnellen Kurven stabil bleibt.
+  const latDesign = spec.tire.mu * GRAVITY * 0.55;
+  const kinLimit = (spec.wheelBase * latDesign) / Math.max(v * v, 1.2);
+  return Math.min(base * speedSteer, base, kinLimit);
+}
+
+/** Luftwiderstandsfaktor so, dass volle Leistung im höchsten Gang genau die Höchstgeschwindigkeit ergibt. */
+function aeroFactor(spec: VehicleSpec): number {
+  const ratioTop = totalRatioForGear(spec.gears, spec);
+  const forceTop = (spec.torquePeak * torqueFactor(1) * DRIVE_EFFICIENCY * ratioTop) / spec.wheelRadius;
+  const roll = spec.mass * GRAVITY * ROLL_RESIST;
+  const excess = Math.max(0.1, forceTop - roll);
+  return Math.max(0.02, excess / Math.max(1, spec.maxSpeed * spec.maxSpeed));
+}
+
+/** Ein Physikschritt mit der festen Schrittweite 1/60 s (Tests dürfen kleiner laufen). */
 export function stepVehicle(
   state: VehicleState,
   input: VehicleInput,
@@ -141,6 +230,9 @@ export function stepVehicle(
   const steerIn = clamp(input.steer, -1, 1);
   const handbrake = Boolean(input.handbrake);
   const prevSpeed = state.speed;
+  const g = GRAVITY;
+  const mass = spec.mass;
+  const tire = spec.tire;
 
   const fx = Math.sin(state.yaw);
   const fz = Math.cos(state.yaw);
@@ -149,70 +241,150 @@ export function stepVehicle(
   let vf = state.vx * fx + state.vz * fz;
   let vlat = state.vx * rx + state.vz * rz;
   const absVf = Math.abs(vf);
-  const ratio = clamp(absVf / spec.maxSpeed, 0, 1);
+  const dirVf = absVf > 0.05 ? Math.sign(vf) : 0;
 
-  // Lenkeinschlag: bei hohem Tempo kleiner, Aufbau und Rücklauf verschieden schnell.
-  const speedSteer = 1 - (1 - spec.steerHighSpeedFactor) * Math.pow(ratio, 0.7);
-  const targetSteer = steerIn * spec.steerMax * speedSteer;
-  const sameDirection = Math.sign(targetSteer) === Math.sign(state.steerAngle) || state.steerAngle === 0;
-  const growing = Math.abs(targetSteer) > Math.abs(state.steerAngle) && sameDirection;
+  // ---------- Lenkung: mit Tempo kleiner, Aufbau/Rücklauf, Gegenlenken möglich ----------
+  const targetSteer = steerIn * steerLimit(spec, vf);
+  const sameDir = Math.sign(targetSteer) === Math.sign(state.steerAngle) || state.steerAngle === 0;
+  const growing = Math.abs(targetSteer) > Math.abs(state.steerAngle) && sameDir;
   state.steerAngle = moveToward(state.steerAngle, targetSteer, (growing ? spec.steerRate : spec.steerReturn) * step);
+  const delta = state.steerAngle;
+  const cosD = Math.cos(delta);
+  const sinD = Math.sin(delta);
 
-  // Wheelie: Motorrad hebt bei viel Gas im unteren und mittleren Drehzahlbereich ab.
+  // ---------- Wheelie (nur Motorrad) ----------
   let wheelieTarget = 0;
-  if (spec.wheeliePower > 0 && !handbrake) {
+  if (spec.wheeliePower > 0 && !handbrake && throttle > 0.5 && vf > 0.5 && brake < 0.1) {
     const band = clamp(1 - vf / (spec.maxSpeed * 0.45), 0, 1);
-    if (throttle > 0.5 && vf > 0.5 && brake < 0.1) {
-      wheelieTarget = clamp(spec.wheeliePower * throttle * band, 0, 1);
-    }
+    wheelieTarget = clamp(spec.wheeliePower * throttle * band, 0, 1);
   }
   state.wheelie = moveToward(state.wheelie, wheelieTarget, (wheelieTarget > state.wheelie ? 1.5 : 2.2) * step);
 
-  // Längskräfte
-  const gripMul = surface === 'offroad' ? 0.7 : surface === 'kerb' ? 0.93 : 1;
-  const accelMul = surface === 'offroad' ? 0.62 : surface === 'kerb' ? 0.92 : 1;
-  const topSpeed = spec.maxSpeed * (surface === 'offroad' ? spec.offroadFactor : surface === 'kerb' ? 0.97 : 1);
-  const wheelieLoss = state.wheelie > 0.25 ? 0.78 : 1;
-  let accel = 0;
-  if (throttle > 0) {
-    if (vf < -0.5) {
-      accel += throttle * spec.brake * 0.8 * gripMul;
-    } else {
-      const curve = 1 - 0.62 * Math.pow(clamp(vf / topSpeed, 0, 1), 1.4);
-      accel += throttle * spec.accel * accelMul * curve * wheelieLoss;
+  // ---------- Gang: Automatik, Rückwärtsgang erst bei Stillstand ----------
+  const prevGear = state.gear;
+  let gear: number;
+  if (state.gear < 0) {
+    if (vf > 0.2 || throttle > 0.1) gear = shiftGear(Math.max(vf, 0), 1, spec);
+    else gear = -1;
+  } else if (vf < -0.4) {
+    gear = -1;
+  } else if (brake > 0.5 && throttle < 0.05 && Math.abs(vf) < 0.4) {
+    gear = -1;
+  } else {
+    gear = shiftGear(Math.max(vf, 0), state.gear, spec);
+  }
+  if (gear !== state.gear) {
+    state.gear = gear;
+    // Zugkraftunterbrechung beim Schalten zwischen Vorwärtsgängen, etwas länger in/aus R.
+    const duration = gear > 0 && prevGear > 0 ? SHIFT_TIME : REVERSE_SHIFT_TIME;
+    state.shiftTimer = Math.max(state.shiftTimer, duration);
+  }
+  if (state.shiftTimer > 0) state.shiftTimer = Math.max(0, state.shiftTimer - step);
+
+  // ---------- Radlasten (mit Lastverlagerung aus dem letzten Schritt) ----------
+  const load = axleLoads(mass, spec.frontWeight, spec.cgHeight, spec.wheelBase, state.accelLong);
+  state.frontLoad = load.front;
+  state.rearLoad = load.rear;
+  const surfaceMu = surface === 'offroad' ? 0.62 : surface === 'kerb' ? 0.93 : 1;
+  const mu = tire.mu * surfaceMu;
+  const frontGrip = 1 - state.wheelie * 0.88;
+  const Df = mu * load.front * frontGrip;
+  const Dr = mu * load.rear * (handbrake ? 0.5 : 1);
+  const aDist = spec.wheelBase * (1 - spec.frontWeight);
+  const bDist = spec.wheelBase * spec.frontWeight;
+  const Iz = Math.max(1, mass * aDist * bDist);
+
+  // ---------- Antrieb und Bremsen ----------
+  const rpmNorm = clamp((state.rpm - spec.idleRpm) / Math.max(1, spec.redline - spec.idleRpm), 0, 1);
+  const gearRatio = state.gear < 0 ? totalRatioForGear(-1, spec) : totalRatioForGear(Math.max(gear, 1), spec);
+  const engineForce = (spec.torquePeak * torqueFactor(rpmNorm) * DRIVE_EFFICIENCY * gearRatio) / spec.wheelRadius;
+  let driveForce = 0;
+  let brakeFront = 0;
+  let brakeRear = 0;
+  const brakeMax = mu * load.total;
+  if (state.gear < 0) {
+    // Rückwärts fährt mit der Bremstaste, Gas bremst die Rückwärtsfahrt ab.
+    if (brake > 0.01 && state.shiftTimer <= 0 && vf > -spec.reverseSpeed * 0.98) driveForce = -brake * engineForce;
+    if (throttle > 0.01 && state.shiftTimer <= 0) driveForce += throttle * brakeMax * 0.7;
+  } else {
+    if (throttle > 0.01 && state.shiftTimer <= 0) {
+      driveForce = throttle * engineForce;
+      // Einfache Traktionsregelung: nie mehr Antrieb als etwa 95 % der Haftung.
+      driveForce = Math.min(driveForce, brakeMax * 0.95);
+      const top = spec.maxSpeed * (surface === 'offroad' ? spec.offroadFactor : 1);
+      if (vf > top) driveForce *= clamp(1 - (vf - top) / 2, 0, 1);
+    }
+    if (brake > 0.01 && dirVf > 0) {
+      const demand = brake * brakeMax * 1.5;
+      brakeFront = demand * spec.brakeBias;
+      brakeRear = demand * (1 - spec.brakeBias);
     }
   }
-  if (brake > 0) {
-    if (vf > 0.4) accel -= brake * spec.brake * gripMul;
-    else if (vf > -spec.reverseSpeed) accel -= brake * spec.accel * 0.5 * accelMul;
+  if (handbrake) brakeRear = Math.max(brakeRear, brakeMax * 1.5);
+
+  const frontDemand = driveForce * spec.driveBias - dirVf * brakeFront;
+  const rearDemand = driveForce * (1 - spec.driveBias) - dirVf * brakeRear;
+
+  // ---------- Querkräfte über Schräglaufwinkel (Pacejka-lite) ----------
+  const vfSafe = Math.max(absVf, 0.8);
+  // Unter 10 m/s abgeschwächt: hält die Rechnung ruhig und lässt die Reifen erst mit Tempo greifen.
+  const lowBlend = clamp((absVf * absVf) / 100, 0, 1);
+  const vLatF = vlat - aDist * state.yawRate;
+  const vLatR = vlat + bDist * state.yawRate;
+  const vLongW = vf * cosD + vLatF * sinD;
+  const vLatW = -vf * sinD + vLatF * cosD;
+  const slipF = vLatW / Math.max(Math.abs(vLongW), 0.8);
+  const slipR = vLatR / vfSafe;
+  const FyfW = -pacejka(slipF, Df * lowBlend, tire.bLat, tire.cLat, tire.e);
+  const Fyr = -pacejka(slipR, Dr * lowBlend, tire.bLat, tire.cLat, tire.e);
+
+  // ---------- Längskräfte je Achse, begrenzt durch die Reibungsellipse ----------
+  const ellipse = (D: number, Fy: number): number => Math.sqrt(Math.max(0, D * D - Math.min(D * D, Fy * Fy)));
+  const availF = ellipse(Df, FyfW);
+  const availR = ellipse(Dr, Fyr);
+  // Längsschlupf so, dass die Pacejka-Kurve bei kleiner Anforderung linear mit der Anforderung steigt
+  // (Anfangssteigung D*B*C) und nahe der Haftgrenze sättigt.
+  const longStiff = Math.max(1, tire.bLong * tire.cLong);
+  const longSlip = (demand: number, D: number): number => (D > 1 ? clamp(demand / (D * longStiff), -0.6, 0.6) : 0);
+  const FxF = clamp(pacejka(longSlip(frontDemand, Df), Df, tire.bLong, tire.cLong, tire.e), -availF, availF);
+  const FxR = clamp(pacejka(longSlip(rearDemand, Dr), Dr, tire.bLong, tire.cLong, tire.e), -availR, availR);
+
+  // Roll- und Luftwiderstand.
+  const aero = aeroFactor(spec);
+  const rollResist = surface === 'offroad' ? mass * g * 0.11 : mass * g * ROLL_RESIST;
+  const rollForce = -clamp(vf / 0.6, -1, 1) * rollResist;
+  const dragForce = -aero * vf * absVf;
+
+  // Kraft des Vorderrads steht schräg: Anteil in Längs- und Querrichtung.
+  const FfLat = FyfW * cosD;
+  const FfLong = -FyfW * sinD;
+  const F_long = FxF + FxR + FfLong + rollForce + dragForce;
+  const F_lat = FfLat + Fyr;
+
+  // ---------- Integration von Längs-, Quer- und Gierbewegung ----------
+  const yawTorque = -aDist * FfLat + bDist * Fyr;
+  state.yawRate += (yawTorque / Iz) * step;
+  vf += (F_long / mass - vlat * state.yawRate) * step;
+  vlat += (F_lat / mass + vf * state.yawRate) * step;
+
+  // Bei Schrittgeschwindigkeit kinematisch lenken (Parken, Rangieren) und Gieren beruhigen.
+  if (absVf < 3) {
+    const kin = -(vf / spec.wheelBase) * Math.tan(delta) * (1 - state.wheelie * 0.65);
+    const blend = 1 - absVf / 3;
+    state.yawRate += (kin - state.yawRate) * (1 - Math.exp(-10 * blend * step));
+    vlat *= Math.exp(-6 * blend * step);
   }
-  if (handbrake && absVf > 0.01) {
-    accel -= Math.sign(vf) * Math.min(absVf / step, spec.brake * 0.3);
+  if (absVf < 0.2 && throttle === 0 && brake === 0) {
+    state.yawRate *= Math.exp(-8 * step);
+    vlat *= Math.exp(-8 * step);
   }
-  if (throttle === 0 && brake === 0) {
-    accel -= Math.sign(vf) * Math.min(absVf / step, 0.9);
+  if (handbrake && absVf < 1.2) {
+    // Handbremse im Stand: kein Kreisel auf der Stelle.
+    state.yawRate *= Math.exp(-12 * step);
   }
-  vf += accel * step;
-  const dragRate = surface === 'offroad' ? 0.75 : surface === 'kerb' ? 0.2 : 0.035;
-  vf *= Math.exp(-dragRate * step);
-  if (throttle === 0 && brake === 0 && Math.abs(vf) < 0.06) vf = 0;
-  if (vf > topSpeed) vf = moveToward(vf, topSpeed, 12 * step);
+
+  // Rückwärts begrenzen.
   if (vf < -spec.reverseSpeed) vf = -spec.reverseSpeed;
-
-  // Gieren: kinematisch über den Radstand, begrenzt durch den verfügbaren Seitengrip.
-  const steerGain = 1 - state.wheelie * 0.65;
-  const rawYawRate = -(vf / spec.wheelBase) * Math.tan(state.steerAngle) * steerGain;
-  // Max. Querbeschleunigung in m/s²: auf der Straße rund 0,96 g, mit Handbremse darf das Heck weiter pendeln.
-  const aLatMax = surface === 'offroad' ? 5.4 : handbrake ? 12.5 : 9.4 * gripMul;
-  const maxYaw = aLatMax / Math.max(Math.abs(vf), 4.5);
-  let yawTarget = clamp(rawYawRate, -maxYaw, maxYaw);
-  if (handbrake && absVf > 4) yawTarget *= 1.25;
-  state.yawRate += (yawTarget - state.yawRate) * (1 - Math.exp(-14 * step));
-  if (absVf < 0.2) state.yawRate *= Math.exp(-10 * step);
-
-  // Quergrip: Handbremse lädt zum Driften ein.
-  const gripRate = handbrake ? spec.driftGrip : spec.grip * gripMul;
-  vlat *= Math.exp(-gripRate * step);
 
   let vx = vf * fx + vlat * rx;
   let vz = vf * fz + vlat * rz;
@@ -252,38 +424,62 @@ export function stepVehicle(
   state.lateralSpeed = vx * nrx + vz * nrz;
   state.surface = surface;
   state.accelLong = (state.speed - prevSpeed) / step;
-
   state.wheelSpin += (state.speed / spec.wheelRadius) * step;
 
-  // Reifenrutschen für Rauch, Staub und Quietschen.
-  const slip = Math.abs(state.lateralSpeed);
-  const lockSkid = handbrake && Math.abs(state.speed) > 2.5 ? 0.8 : 0;
-  const targetSkid = Math.max(lockSkid, clamp((slip - 0.9) / 3.6, 0, 1));
+  // ---------- Rutschen für Rauch, Staub und Quietschen ----------
+  const latSlipRatio = Math.abs(vlat) / Math.max(absVf, 2);
+  const skidLat = clamp((latSlipRatio - 0.12) / 0.33, 0, 1);
+  const driveExcess = state.gear < 0 ? 0 : clamp((Math.max(0, driveForce) / Math.max(brakeMax, 1) - 1) * 0.9, 0, 1);
+  const brakeExcess = clamp((brake * (state.gear >= 0 ? 1.5 : 0) - 1) * 0.7, 0, 1) * (absVf > 3 ? 1 : 0);
+  const lockSkid = handbrake && absVf > 2.5 ? 0.8 : 0;
+  const targetSkid = Math.max(lockSkid, Math.max(skidLat, Math.max(driveExcess, brakeExcess)));
   state.skid = moveToward(state.skid, targetSkid, (targetSkid > state.skid ? 6 : 3) * step);
 
-  // Schräglage: Motorrad legt sich in die Kurve, Auto neigt sich leicht nach außen.
-  const latAccel = state.speed * state.yawRate;
+  // ---------- Wanken, Nicken, Schräglage ----------
+  const latAccel = F_lat / mass;
+  const aLongNow = state.accelLong;
   if (spec.kind === 'motorcycle') {
-    const leanAmount = clamp(Math.atan2(Math.abs(latAccel), GRAVITY * 1.15), 0, spec.maxLean);
-    const leanTarget = -Math.sign(latAccel) * leanAmount;
+    const leanAmt = clamp(Math.atan2(Math.abs(latAccel), g * 1.15), 0, spec.maxLean);
+    const leanTarget = Math.sign(latAccel) * leanAmt;
     state.roll += (leanTarget - state.roll) * (1 - Math.exp(-8 * step));
+    state.rollVel = 0;
+    const dive = clamp(-aLongNow * 0.009, 0, 0.11) * (vf > 1 ? 1 : 0);
+    const squat = clamp(aLongNow * 0.002, 0, 0.02);
+    const pitchTarget = state.wheelie * 0.42 - dive + squat;
+    const res = springStep(state.pitch, state.pitchVel, pitchTarget, step, SUSPENSION.omegaPitch, SUSPENSION.damping);
+    state.pitch = clamp(res.value, -0.14, 0.5);
+    state.pitchVel = res.velocity;
   } else {
-    const rollTarget = clamp(latAccel * 0.0024, -spec.maxLean, spec.maxLean);
-    state.roll += (rollTarget - state.roll) * (1 - Math.exp(-7 * step));
+    const halfTrack = Math.max(0.5, spec.trackWidth / 2);
+    const maxRoll = Math.atan(SUSPENSION.travel / halfTrack) * (1 - SUSPENSION.antiRoll * 0.5);
+    const rollTarget = -Math.sign(latAccel) * maxRoll * clamp(Math.abs(latAccel) / (g * tire.mu * 0.85), 0, 1);
+    const rollRes = springStep(state.roll, state.rollVel, rollTarget, step, SUSPENSION.omegaRoll, SUSPENSION.damping);
+    state.roll = clamp(rollRes.value, -maxRoll * 1.25, maxRoll * 1.25);
+    state.rollVel = rollRes.velocity;
+    const maxPitch = (SUSPENSION.travel / spec.wheelBase) * 1.1;
+    const pitchTarget = clamp(aLongNow * 0.0035, -maxPitch, maxPitch * 0.8);
+    const pitchRes = springStep(state.pitch, state.pitchVel, pitchTarget, step, SUSPENSION.omegaPitch, SUSPENSION.damping);
+    state.pitch = clamp(pitchRes.value, -maxPitch * 1.3, maxPitch * 1.2);
+    state.pitchVel = pitchRes.velocity;
   }
-  const squat = clamp(state.accelLong * 0.0032, -0.04, 0.028);
-  state.pitch = state.wheelie * 0.38 + squat;
 
-  // Gang und Drehzahl
-  state.gear = gearForSpeed(state.speed, spec);
+  // ---------- Ruck von Bordstein, Zebrastreifen oder Kanaldeckel ----------
+  if (state.bump > 0.001) state.bump *= Math.exp(-7 * step);
+  else state.bump = 0;
+
+  // ---------- Drehzahl ----------
   let targetRpm = rpmFor(state.speed, state.gear, spec, throttle);
-  if (state.gear > 0) targetRpm = clamp(targetRpm + state.wheelie * 1400, spec.idleRpm, spec.redline);
-  state.rpm += (targetRpm - state.rpm) * (1 - Math.exp(-8 * step));
+  if (state.gear > 0 && state.wheelie > 0) targetRpm = clamp(targetRpm + state.wheelie * 1400, spec.idleRpm, spec.redline);
+  state.rpm += (targetRpm - state.rpm) * (1 - Math.exp(-10 * step));
 
   return state;
 }
 
-/** Führt mehrere feste Teilschritte aus, damit die Physik bei jedem Bild gleich bleibt. */
+/**
+ * Führt die Physik mit fester Schrittweite 1/60 s über einen Akkumulator aus.
+ * Egal ob 30 oder 120 Bilder pro Sekunde ankommen: es werden ganze 1/60-Schritte gerechnet,
+ * der Rest bleibt im Akkumulator.
+ */
 export function advanceVehicle(
   state: VehicleState,
   input: VehicleInput,
@@ -291,16 +487,17 @@ export function advanceVehicle(
   spec: VehicleSpec,
   options: StepOptions | ((nextX: number, nextZ: number) => StepOptions) = {},
 ): VehicleState {
-  let remaining = clamp(dt, 0, 0.12);
+  state.accumulator += clamp(dt, 0, 0.1);
   let steps = 0;
-  while (remaining > 1e-6 && steps < MAX_STEPS_PER_FRAME) {
-    const step = Math.min(FIXED_STEP, remaining);
-    const probeX = state.x + state.vx * step;
-    const probeZ = state.z + state.vz * step;
+  while (state.accumulator >= FIXED_STEP - 1e-9 && steps < MAX_STEPS_PER_FRAME) {
+    const probeX = state.x + state.vx * FIXED_STEP;
+    const probeZ = state.z + state.vz * FIXED_STEP;
     const opts = typeof options === 'function' ? options(probeX, probeZ) : options;
-    stepVehicle(state, input, step, spec, opts);
-    remaining -= step;
+    stepVehicle(state, input, FIXED_STEP, spec, opts);
+    state.accumulator -= FIXED_STEP;
     steps += 1;
   }
+  // Nach einem langen Hänger nicht mehrere Sekunden nachholen.
+  if (state.accumulator > FIXED_STEP) state.accumulator = 0;
   return state;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { KERB_HEIGHT, KERB_WIDTH, ROAD_HALF_WIDTH, WORLD_RADIUS } from '../shared/constants.ts';
 import { MOODS, tiledTexture, type VollgasAssets } from './assets.ts';
 import {
+  MANHOLES,
   PLAZA,
   SIDE_ROADS,
   TRACK_CONTROL_POINTS,
@@ -678,6 +679,19 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       ),
     });
   }
+
+  // ---------- Kanaldeckel (dunkle Scheiben, geben den Ruck aus der Physik wieder) ----------
+  const manholeGeo = keep(new THREE.CircleGeometry(0.36, 18));
+  manholeGeo.rotateX(-Math.PI / 2);
+  const manholeMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1c1f,
+    roughness: 0.62,
+    metalness: 0.5,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const manholeItems: InstancedItem[] = MANHOLES.map((m) => ({ matrix: new THREE.Matrix4().makeTranslation(m.x, 0.026, m.z) }));
 
   // ---------- Platz mit Brunnen ----------
   {
@@ -1487,6 +1501,10 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const puddleMesh = makeInstanced(puddleGeo, puddleMat, puddleItems, 'puddles');
   puddleMesh.renderOrder = 2;
   group.add(puddleMesh);
+  const manholeMesh = makeInstanced(manholeGeo, manholeMat, manholeItems, 'manholes');
+  manholeMesh.renderOrder = 2;
+  manholeMesh.receiveShadow = true;
+  group.add(manholeMesh);
 
   const isBlocked = (x: number, z: number): boolean => {
     if (x * x + z * z > WORLD_RADIUS * WORLD_RADIUS) return true;

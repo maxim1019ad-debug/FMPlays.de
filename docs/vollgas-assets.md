@@ -1,4 +1,4 @@
-# Vollgas (v0.1 bis v0.4) – Asset-Quellen und Lizenzen
+# Vollgas (v0.1 bis v0.5) – Asset-Quellen und Lizenzen
 
 Alle Dateien liegen im Repo unter `public/vollgas/` und werden von dort geladen.
 Nichts wird zur Laufzeit von fremden Servern geholt. Alle Assets sind **CC0 1.0
@@ -122,6 +122,12 @@ Bearbeitung: mit ffmpeg geschnitten, Schleifen aus ruhigen Abschnitten mit 40 ms
 Equal-Power an den Rändern, auf etwa -18 dBFS RMS normalisiert, Motor-Schleifen mono.
 Schnittpunkte und Schleifendrehzahlen stehen als Konstanten in
 `src/vollgas/game/audio.ts`.
+
+## 3d. Fahrphysik (v0.5)
+
+Keine neuen Assets. Die Fahrwerte (Pacejka-lite, Radlasten, Federung, Lenkung, Getriebe, Kamera,
+Messwerte) stehen in `docs/vollgas-fahrwerk.md`. Die Kanaldeckel sind ein kleines prozedurales
+InstancedMesh in `world.ts` (dunkle Scheiben) an den Stellen aus `MANHOLES` in `track.ts`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

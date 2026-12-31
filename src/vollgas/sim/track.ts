@@ -238,6 +238,67 @@ export function isWithinWorld(x: number, z: number): boolean {
   return x * x + z * z <= WORLD_RADIUS * WORLD_RADIUS;
 }
 
+// ---------- Ruck-Auslöser: Kanaldeckel und Zebrastreifen (Bordstein kommt über surfaceAt) ----------
+
+/** Zebrastreifen auf der Runde: Abstand hinter dem Kreuzungsrand (wie in traffic.ts). */
+const RING_ZEBRA_BACK = 3.4;
+/** Zebrastreifen auf Nebenstraßen: Abstand von der Kreuzungsmitte (wie in traffic.ts). */
+const SIDE_ZEBRA_ALONG = ROAD_HALF_WIDTH + KERB_WIDTH + 4.2;
+
+/** Kanaldeckel auf der Runde und auf den Nebenstraßen (fest, damit Anzeige und Ruck übereinstimmen). */
+export const MANHOLES: ReadonlyArray<{ x: number; z: number }> = (() => {
+  const list: Array<{ x: number; z: number }> = [];
+  let i = 0;
+  for (let s = 26; s < TRACK_PATH.length - 10; s += 41.5) {
+    const p = pointAtDistance(s);
+    const lat = (i % 2 === 0 ? 1 : -1) * (2.5 + ((i * 7) % 17) / 10);
+    list.push({ x: p.x + p.nx * lat, z: p.z + p.nz * lat });
+    i += 1;
+  }
+  for (const road of SIDE_ROADS) {
+    for (let k = 0; k < 2; k += 1) {
+      const along = ROAD_HALF_WIDTH + 14 + k * 46;
+      if (along > road.length - 6) continue;
+      const lat = (k % 2 === 0 ? 1 : -1) * road.halfWidth * 0.45;
+      list.push({ x: road.x + road.dx * along - road.dz * lat, z: road.z + road.dz * along + road.dx * lat });
+    }
+  }
+  return list;
+})();
+
+export interface ZebraJunction {
+  s: number;
+  half: number;
+}
+
+export type RumbleKind = 'zebra' | 'manhole';
+
+/**
+ * Was an dieser Stelle einen kurzen Ruck auslöst: Zebrastreifen oder Kanaldeckel.
+ * Bordsteinkanten erkennt die Engine über den Wechsel von surfaceAt auf 'kerb'.
+ */
+export function roadRumbleAt(x: number, z: number, junctions: ReadonlyArray<ZebraJunction>): RumbleKind | null {
+  for (let i = 0; i < MANHOLES.length; i += 1) {
+    const m = MANHOLES[i]!;
+    const dx = x - m.x;
+    const dz = z - m.z;
+    if (dx * dx + dz * dz < 0.45 * 0.45) return 'manhole';
+  }
+  const hit = nearestOnTrack(x, z);
+  if (hit.dist <= ROAD_HALF_WIDTH) {
+    for (let i = 0; i < junctions.length; i += 1) {
+      const j = junctions[i]!;
+      if (Math.abs(hit.s - (j.s - (j.half + RING_ZEBRA_BACK))) <= 1.5) return 'zebra';
+      if (Math.abs(hit.s - (j.s + (j.half + RING_ZEBRA_BACK))) <= 1.5) return 'zebra';
+    }
+  }
+  for (const road of SIDE_ROADS) {
+    const { along, lateral } = sideRoadLateral(x, z, road);
+    if (lateral <= road.halfWidth && Math.abs(along - SIDE_ZEBRA_ALONG) <= 1.5) return 'zebra';
+  }
+  return null;
+}
+
 function lanePose(hit: TrackHit, lane = RESPAWN_LANE): VehiclePose {
   return {
     x: hit.x + hit.nx * lane,

@@ -1,4 +1,5 @@
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
+import type { TireConfig } from './tires.ts';
 
 export type VehicleId = 'rally' | 'coupe90' | 'motorcycle';
 export type VehicleKind = 'car' | 'motorcycle';
@@ -46,6 +47,22 @@ export interface VehicleSpec {
   modelFile: string;
   /** Namenspräfix der Knoten im GLB. */
   nodePrefix: string;
+  /** Fahrzeugmasse in kg (mit Fahrer). */
+  mass: number;
+  /** Ruhender Gewichtsanteil vorn (0..1). */
+  frontWeight: number;
+  /** Schwerpunkthöhe in m (für Lastverlagerung). */
+  cgHeight: number;
+  /** Spurbreite in m (für Wanken und Schräglage). */
+  trackWidth: number;
+  /** Spitzen-Drehmoment des Motors in Nm. */
+  torquePeak: number;
+  /** Anteil des Antriebs auf der Vorderachse (0 = Heckantrieb, 0.5 = Allrad, 1 = Front). */
+  driveBias: number;
+  /** Bremskraftanteil vorn (0..1). */
+  brakeBias: number;
+  /** Reifenparameter (Pacejka-lite). */
+  tire: TireConfig;
   /** Kamera auf der Motorhaube (lokal: x rechts, y hoch, z vorn). */
   hoodCamera: [number, number, number];
   /** Kamera im Cockpit (lokal). */
@@ -62,7 +79,7 @@ export const VEHICLES: VehicleSpec[] = [
     accel: 9.6,
     brake: 27,
     reverseSpeed: 11,
-    steerMax: 0.58,
+    steerMax: 0.5,
     steerRate: 3.2,
     steerReturn: 4.6,
     steerHighSpeedFactor: 0.17,
@@ -76,6 +93,14 @@ export const VEHICLES: VehicleSpec[] = [
     wheeliePower: 0,
     maxLean: 0.055,
     offroadFactor: 0.74,
+    mass: 1220,
+    frontWeight: 0.58,
+    cgHeight: 0.52,
+    trackWidth: 1.54,
+    torquePeak: 320,
+    driveBias: 0.5,
+    brakeBias: 0.64,
+    tire: { mu: 1.35, bLong: 16, bLat: 13, cLong: 1.62, cLat: 1.52, e: 1.0 },
     cylinders: 4,
     modelFile: 'rally.glb',
     nodePrefix: 'rally-car',
@@ -91,7 +116,7 @@ export const VEHICLES: VehicleSpec[] = [
     accel: 10.7,
     brake: 28.5,
     reverseSpeed: 11,
-    steerMax: 0.55,
+    steerMax: 0.48,
     steerRate: 3.4,
     steerReturn: 4.9,
     steerHighSpeedFactor: 0.15,
@@ -105,6 +130,14 @@ export const VEHICLES: VehicleSpec[] = [
     wheeliePower: 0,
     maxLean: 0.05,
     offroadFactor: 0.64,
+    mass: 1180,
+    frontWeight: 0.53,
+    cgHeight: 0.48,
+    trackWidth: 1.5,
+    torquePeak: 300,
+    driveBias: 0.12,
+    brakeBias: 0.62,
+    tire: { mu: 1.38, bLong: 15, bLat: 12, cLong: 1.65, cLat: 1.5, e: 1.0 },
     cylinders: 6,
     modelFile: 'coupe90.glb',
     nodePrefix: '1990s-sports-car',
@@ -120,7 +153,7 @@ export const VEHICLES: VehicleSpec[] = [
     accel: 11.6,
     brake: 24,
     reverseSpeed: 3.5,
-    steerMax: 0.62,
+    steerMax: 0.5,
     steerRate: 3.9,
     steerReturn: 5.6,
     steerHighSpeedFactor: 0.2,
@@ -134,6 +167,14 @@ export const VEHICLES: VehicleSpec[] = [
     wheeliePower: 0.92,
     maxLean: 0.62,
     offroadFactor: 0.66,
+    mass: 220,
+    frontWeight: 0.48,
+    cgHeight: 0.62,
+    trackWidth: 0.7,
+    torquePeak: 85,
+    driveBias: 0,
+    brakeBias: 0.85,
+    tire: { mu: 1.35, bLong: 17, bLat: 14, cLong: 1.55, cLat: 1.45, e: 1.0 },
     cylinders: 2,
     modelFile: 'motorcycle.glb',
     nodePrefix: 'motorcycle',

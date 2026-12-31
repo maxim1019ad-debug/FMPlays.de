@@ -422,6 +422,44 @@ export class VollgasAudio {
     }
   }
 
+  /** Kurzer, leiser Rollruck von Bordstein, Zebrastreifen oder Kanaldeckel (aus der Asphalt-Schleife). */
+  bump(strength: number): void {
+    const ctx = this.ctx;
+    const buf = this.buffers.get(AUDIO_FILES.road);
+    if (!ctx || !buf || !this.mix || !this.started || this.disposed) return;
+    const s = Math.min(1, Math.max(0.1, strength));
+    try {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = 0.7 + s * 0.3;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 320 + s * 260;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(0.15 * s, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.mix);
+      src.start(now);
+      src.stop(now + 0.26);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          lp.disconnect();
+          g.disconnect();
+        } catch {
+          // schon getrennt.
+        }
+      };
+    } catch {
+      // Ruck konnte nicht starten.
+    }
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     const ctx = this.ctx;

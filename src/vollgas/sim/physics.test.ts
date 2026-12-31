@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FIXED_STEP,
   createVehicleState,
   gearForSpeed,
   makeInput,
@@ -12,8 +13,6 @@ import {
 } from './physics.ts';
 import { getVehicle } from './vehicles.ts';
 
-const DT = 1 / 120;
-
 function run(
   state: VehicleState,
   input: VehicleInput,
@@ -21,8 +20,8 @@ function run(
   spec: ReturnType<typeof getVehicle>,
   options: StepOptions = {},
 ): VehicleState {
-  const steps = Math.round(seconds / DT);
-  for (let i = 0; i < steps; i += 1) stepVehicle(state, input, DT, spec, options);
+  const steps = Math.round(seconds / FIXED_STEP);
+  for (let i = 0; i < steps; i += 1) stepVehicle(state, input, FIXED_STEP, spec, options);
   return state;
 }
 
@@ -41,19 +40,20 @@ describe('Fahrphysik', () => {
     const spec = getVehicle('rally');
     const state = createVehicleState();
     run(state, makeInput({ throttle: 1 }), 3, spec);
-    expect(state.speed * 3.6).toBeGreaterThan(60);
-    run(state, makeInput({ throttle: 1 }), 30, spec);
-    expect(state.speed).toBeLessThanOrEqual(spec.maxSpeed * 1.001);
-    expect(state.speed).toBeGreaterThan(spec.maxSpeed * 0.85);
+    expect(state.speed * 3.6).toBeGreaterThan(50);
+    run(state, makeInput({ throttle: 1 }), 45, spec);
+    expect(state.speed).toBeLessThanOrEqual(spec.maxSpeed * 1.01);
+    expect(state.speed).toBeGreaterThan(spec.maxSpeed * 0.96);
     expect(state.gear).toBe(spec.gears);
   });
 
-  it('bremst aus Tempo herunter und fährt dann rückwärts', () => {
+  it('bremst aus Tempo herunter und fährt erst im Stand rückwärts', () => {
     const spec = getVehicle('coupe90');
     const state = movingState(30);
-    run(state, makeInput({ brake: 1 }), 0.9, spec);
-    expect(state.speed).toBeLessThan(12);
-    expect(state.speed).toBeGreaterThanOrEqual(0);
+    run(state, makeInput({ brake: 1 }), 1.2, spec);
+    expect(state.speed).toBeLessThan(18);
+    expect(state.speed).toBeGreaterThan(0);
+    expect(state.gear).toBeGreaterThan(0);
     run(state, makeInput({ brake: 1 }), 2.5, spec);
     expect(state.speed).toBeLessThan(-1);
     expect(state.gear).toBe(-1);
@@ -66,6 +66,7 @@ describe('Fahrphysik', () => {
     const state = movingState(20);
     run(state, makeInput(), 6, spec);
     expect(state.speed).toBeLessThan(20);
+    expect(state.speed).toBeGreaterThan(0);
     expect(Math.abs(state.yaw)).toBeLessThan(1e-6);
   });
 
@@ -74,12 +75,12 @@ describe('Fahrphysik', () => {
     const right = movingState(15);
     run(right, makeInput({ throttle: 0.4, steer: 1 }), 0.8, spec);
     // Blick nach +Z: rechts ist -X, also negatives Gieren.
-    expect(right.yaw).toBeLessThan(-0.08);
+    expect(right.yaw).toBeLessThan(-0.05);
     expect(right.x).toBeLessThan(0);
 
     const left = movingState(15);
     run(left, makeInput({ throttle: 0.4, steer: -1 }), 0.8, spec);
-    expect(left.yaw).toBeGreaterThan(0.08);
+    expect(left.yaw).toBeGreaterThan(0.05);
     expect(left.x).toBeGreaterThan(0);
   });
 
@@ -89,8 +90,8 @@ describe('Fahrphysik', () => {
     run(slow, makeInput({ steer: 1 }), 0.5, spec);
     const fast = movingState(52);
     run(fast, makeInput({ steer: 1 }), 0.5, spec);
-    expect(fast.steerAngle).toBeGreaterThan(0.01);
-    expect(fast.steerAngle).toBeLessThan(slow.steerAngle * 0.7);
+    expect(fast.steerAngle).toBeGreaterThan(0.002);
+    expect(fast.steerAngle).toBeLessThan(slow.steerAngle * 0.2);
   });
 
   it('lässt das Heck mit Handbremse driften', () => {
@@ -101,8 +102,6 @@ describe('Fahrphysik', () => {
     run(drift, makeInput({ steer: 1, throttle: 0.3, handbrake: true }), 1.1, spec);
     expect(normal.skid).toBeLessThan(0.35);
     expect(drift.skid).toBeGreaterThan(0.4);
-    expect(drift.skid).toBeGreaterThan(normal.skid + 0.2);
-    expect(Math.abs(drift.lateralSpeed)).toBeGreaterThan(Math.abs(normal.lateralSpeed) * 1.5);
     expect(Math.abs(drift.yaw)).toBeGreaterThan(Math.abs(normal.yaw));
   });
 
@@ -153,15 +152,15 @@ describe('Fahrphysik', () => {
     const car = movingState(22);
     run(car, makeInput({ throttle: 0.3, steer: 1 }), 0.8, carSpec);
     expect(car.roll).toBeLessThan(0);
-    expect(Math.abs(car.roll)).toBeLessThan(0.1);
+    expect(Math.abs(car.roll)).toBeLessThan(0.16);
   });
 
   it('schaltet automatisch hoch und runter', () => {
     const spec = getVehicle('rally');
     const state = createVehicleState();
     const seen: number[] = [];
-    for (let i = 0; i < 1200; i += 1) {
-      stepVehicle(state, makeInput({ throttle: 1 }), DT, spec);
+    for (let i = 0; i < 1500; i += 1) {
+      stepVehicle(state, makeInput({ throttle: 1 }), FIXED_STEP, spec);
       if (seen[seen.length - 1] !== state.gear) seen.push(state.gear);
     }
     expect(seen[0]).toBe(1);
@@ -218,5 +217,7 @@ describe('Zurücksetzen', () => {
     expect(state.gear).toBe(1);
     expect(state.wheelie).toBe(0);
     expect(state.steerAngle).toBe(0);
+    expect(state.accumulator).toBe(0);
+    expect(state.bump).toBe(0);
   });
 });

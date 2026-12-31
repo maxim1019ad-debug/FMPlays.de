@@ -18,7 +18,7 @@ import {
 } from '../sim/camera.ts';
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
-import { respawnPose, startPose, surfaceAt } from '../sim/track.ts';
+import { MANHOLES, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
 import {
   VEHICLES,
@@ -227,6 +227,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let snapshotAccum = 0;
   let lastDrive: VehicleInput = makeInput();
   let lastSurface: SurfaceKind = 'road';
+  let prevSurface: SurfaceKind = 'road';
+  let prevRumble: string | null = null;
+  let rumbleCooldown = 0;
+  let accelSmooth = 0;
   let snapCamera = true;
   let trauma = 0;
   let shakeTime = 0;
@@ -335,6 +339,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     ySmooth = 0;
     trauma = 0;
     prevWheelie = 0;
+    accelSmooth = 0;
+    prevRumble = null;
     nextVisual.root.position.set(state.x, 0, state.z);
     nextVisual.root.rotation.set(0, state.yaw, 0);
     nextVisual.tilt.rotation.set(0, 0, 0);
@@ -351,6 +357,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     emitAccum = 0;
     trauma = 0;
     prevWheelie = 0;
+    accelSmooth = 0;
     snapCamera = true;
   };
 
@@ -359,6 +366,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const shake = shakeOffset(trauma, shakeTime);
     if (cameraMode === 'chase') {
       const ideal = chaseCameraPose(state.x, state.z, state.yaw, speedRatio);
+      // Beim Beschleunigen zieht die Kamera kurz etwas nach hinten (gedämpft, kein Zucken).
+      const pullBack = Math.max(0, Math.min(1, accelSmooth / 8));
+      ideal.x -= Math.sin(state.yaw) * pullBack * 1.0;
+      ideal.z -= Math.cos(state.yaw) * pullBack * 1.0;
+      ideal.y += pullBack * 0.12;
       if (spec.kind === 'motorcycle') {
         // Das Motorrad ist schmaler: Kamera etwas dichter heran und tiefer.
         const pull = 0.76;
@@ -404,9 +416,16 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!visual) return;
     const targetY = surface === 'kerb' ? KERB_HEIGHT : 0;
     ySmooth += (targetY - ySmooth) * (1 - Math.exp(-12 * dt));
-    visual.root.position.set(state.x, ySmooth, state.z);
+    // Ruck von Bordstein, Zebrastreifen oder Kanaldeckel: kurzer Hüpfer und Nicker, klingt schnell ab.
+    const bump = state.bump;
+    const bumpPhase = (1 - bump) * 28;
+    visual.root.position.set(state.x, ySmooth + bump * 0.045 * Math.sin(bumpPhase), state.z);
     visual.root.rotation.set(0, state.yaw, 0);
-    visual.tilt.rotation.set(-state.pitch, 0, state.roll);
+    visual.tilt.rotation.set(
+      -state.pitch + bump * 0.03 * Math.sin(bumpPhase * 1.4),
+      0,
+      state.roll + bump * 0.016 * Math.sin(bumpPhase * 1.6),
+    );
     for (const wheel of visual.wheels) wheel.rotation.x = state.wheelSpin;
     for (const pivot of visual.frontPivots) pivot.rotation.y = -state.steerAngle;
     if (visual.steerNode) visual.steerNode.quaternion.setFromAxisAngle(visual.steerAxis, -state.steerAngle * 0.8);
@@ -493,6 +512,24 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     lastSurface = surfaceAt(state.x, state.z);
     const speedNow = Math.abs(state.speed);
     const speedNorm = clamp01(speedNow / spec.maxSpeed);
+    const speedKmhNow = speedNow * 3.6;
+    accelSmooth += ((paused ? 0 : Math.max(-12, Math.min(12, state.accelLong))) - accelSmooth) * (1 - Math.exp(-3 * dt));
+
+    // Kurzer Ruck bei Bordsteinkante, Zebrastreifen und Kanaldeckel (kein Bremsen, nur ein Hüpfer).
+    rumbleCooldown = Math.max(0, rumbleCooldown - dt);
+    if (!paused && network) {
+      const rumble = roadRumbleAt(state.x, state.z, network.junctions);
+      const kerbHit = lastSurface === 'kerb' && prevSurface !== 'kerb';
+      if (speedNow > 2.5 && rumbleCooldown <= 0 && (kerbHit || (rumble !== null && rumble !== prevRumble))) {
+        const strength = clamp01(speedNow / 24 + 0.15);
+        state.bump = Math.max(state.bump, strength);
+        trauma = Math.min(1, trauma + 0.04 + 0.05 * strength);
+        audio.bump(strength);
+        rumbleCooldown = 0.16;
+      }
+      prevRumble = rumble;
+    }
+    prevSurface = lastSurface;
 
     // Trauma: Aufprall, Gelände, Bordsteine, hohes Tempo und Wheelie-Landung.
     const fx = Math.sin(state.yaw);
@@ -507,6 +544,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       trauma = Math.min(0.3, trauma + dt * 0.18);
     } else if (!paused && speedNorm > 0.8) {
       trauma = Math.min(0.3, trauma + dt * 0.9 * (speedNorm - 0.76));
+    }
+    // Leichtes Wackeln ab 120 km/h (gedeckelt, damit es nicht zappelig wird).
+    if (!paused && speedKmhNow > 120) {
+      trauma = Math.max(trauma, Math.min(0.2, ((speedKmhNow - 120) / 160) * 0.2));
     }
     if (prevWheelie > 0.35 && state.wheelie < 0.12) {
       trauma = Math.min(1, trauma + 0.22);
@@ -633,6 +674,27 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           }),
           peds: peds!.debug(),
           audio: audio.debug(),
+          physics: {
+            speed: Math.round(state.speed * 100) / 100,
+            kmh: Math.round(state.speed * 36) / 10,
+            lateralSpeed: Math.round(state.lateralSpeed * 100) / 100,
+            yawRate: Math.round(state.yawRate * 1000) / 1000,
+            rpm: Math.round(state.rpm),
+            gear: state.gear,
+            accelLong: Math.round(state.accelLong * 100) / 100,
+            steerAngle: Math.round(state.steerAngle * 1000) / 1000,
+            pitch: Math.round(state.pitch * 1000) / 1000,
+            roll: Math.round(state.roll * 1000) / 1000,
+            wheelie: Math.round(state.wheelie * 100) / 100,
+            skid: Math.round(state.skid * 100) / 100,
+            frontLoad: Math.round(state.frontLoad),
+            rearLoad: Math.round(state.rearLoad),
+            bump: Math.round(state.bump * 100) / 100,
+            shiftTimer: Math.round(state.shiftTimer * 1000) / 1000,
+            clamp: state.collision,
+          },
+          camera: { fov: Math.round(camera.fov * 10) / 10, x: camPos.x, y: camPos.y, z: camPos.z, trauma: Math.round(trauma * 100) / 100, pullBack: Math.round(Math.max(0, Math.min(1, accelSmooth / 8)) * 100) / 100 },
+          manholes: MANHOLES.length,
         });
       }
 
