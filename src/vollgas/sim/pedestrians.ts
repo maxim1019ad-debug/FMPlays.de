@@ -1,5 +1,6 @@
 import { KERB_HEIGHT, KERB_WIDTH, ROAD_HALF_WIDTH } from '../shared/constants.ts';
 import { nearestOnTrack, SIDE_ROADS } from './track.ts';
+import { ALTSTADT_PED_LOOP, ALTSTADT_SQUARE, HAFEN_PED_LOOP, HAFEN_QUAY } from './districts.ts';
 import {
   cycleAt,
   junctionOffset,
@@ -115,11 +116,28 @@ function sideZebraRoute(roadIndex: number, junctionIndex: number): PedRoute {
   return { id: `side-zebra-${road.id}`, points, edges, length: total };
 }
 
+/** Reine Gehweg-Runde ohne Querung (Hafen-Kai, Altstadt-Platz). */
+function walkLoopRoute(id: string, loop: ReadonlyArray<readonly [number, number]>): PedRoute {
+  const points = loop.map(([x, z]) => ({ x, z }));
+  const edges: PedEdge[] = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p = points[i]!;
+    const q = points[i + 1]!;
+    const length = Math.hypot(q.x - p.x, q.z - p.z);
+    edges.push({ type: 'walk', junction: -1, length });
+    total += length;
+  }
+  // Letzter Punkt ist der Startpunkt (geschlossen): Kante zurück entfällt.
+  points.pop();
+  return { id, points, edges, length: total };
+}
+
 export interface PedRoutes {
   routes: PedRoute[];
 }
 
-/** Baut Fußgänger-Runden an zwei Kreuzungen (Allee und Oststraße). */
+/** Baut Fußgänger-Runden an zwei Kreuzungen (Allee und Oststraße) plus Hafen-Kai und Altstadt-Platz. */
 export function createPedRoutes(network: TrafficNetwork): PedRoutes {
   const routes: PedRoute[] = [];
   for (const roadId of ['allee', 'ost']) {
@@ -129,6 +147,8 @@ export function createPedRoutes(network: TrafficNetwork): PedRoutes {
     routes.push(sideZebraRoute(roadIndex, junction.index));
     routes.push(mainZebraRoute(junction.index, junction.s, junction.half));
   }
+  routes.push(walkLoopRoute('district-hafen-quay', HAFEN_PED_LOOP));
+  routes.push(walkLoopRoute('district-altstadt-markt', ALTSTADT_PED_LOOP));
   return { routes };
 }
 
@@ -198,6 +218,12 @@ export class PedestrianSystem {
     for (const d of [6, 20]) place(ostSide, 0, d, this.peds.length % 6);
     for (const d of [3, 9]) place(ostMain, 2, d, this.peds.length % 6);
     place(ostMain, 0, 5, this.peds.length % 6);
+    // Hafen: 3 Figuren am Kai (Gehweg am Wasser).
+    const quay = this.routes.routes.find((r) => r.id === 'district-hafen-quay')!;
+    for (const [edge, d] of [[1, 12], [1, 44], [3, 26]] as const) place(quay, edge, d, this.peds.length % 6);
+    // Altstadt: 3 Figuren rund um den Brunnen.
+    const markt = this.routes.routes.find((r) => r.id === 'district-altstadt-markt')!;
+    for (const [edge, d] of [[0, 2], [4, 2], [8, 2]] as const) place(markt, edge, d, this.peds.length % 6);
   }
 
   private placePed(ped: Ped): void {
@@ -276,6 +302,13 @@ export function isOnSidewalk(x: number, z: number, routeId: string): boolean {
   if (routeId.startsWith('main-zebra')) {
     const hit = nearestOnTrack(x, z);
     return hit.dist >= ROAD_HALF_WIDTH + KERB_WIDTH * 0.25;
+  }
+  if (routeId === 'district-hafen-quay') {
+    return x >= HAFEN_QUAY.minX && x <= HAFEN_QUAY.maxX && z >= HAFEN_QUAY.minZ && z <= HAFEN_QUAY.maxZ;
+  }
+  if (routeId === 'district-altstadt-markt') {
+    const d = Math.hypot(x - ALTSTADT_SQUARE.x, z - ALTSTADT_SQUARE.z);
+    return Math.abs(d - 10.0) <= 1.6;
   }
   // Nebenstraße: Gehwegmitte liegt bei halfWidth + sidewalk / 2.
   const roadId = routeId.replace('side-zebra-', '');

@@ -21,9 +21,9 @@ const stillPlayer: PlayerObstacle = { x: start.x, z: start.z, vx: 0, vz: 0 };
 describe('Spur-Netz', () => {
   const net = createTrafficNetwork();
 
-  it('hat drei Kreuzungen und alle Loops sind geschlossen', () => {
+  it('hat drei Kreuzungen, zwei Viertel-Runden und alle Loops sind geschlossen', () => {
     expect(net.junctions.length).toBe(3);
-    expect(net.loops.map((l) => l.id)).toEqual(['ringF', 'ringB', 'side0', 'side1', 'side2']);
+    expect(net.loops.map((l) => l.id)).toEqual(['ringF', 'ringB', 'side0', 'side1', 'side2', 'districtHafen', 'districtAltstadt']);
     for (const loop of net.loops) {
       expect(loop.length).toBeGreaterThan(100);
       // Jede Spur endet dort, wo die nächste beginnt (auch über den Loopschluss).
@@ -177,10 +177,12 @@ function simulate(traffic: TrafficSystem, seconds: number, playerAt: (t: number)
 }
 
 describe('Bot-Verkehr', () => {
-  it('spawnt 12 Bots in der Nähe des Spielers', () => {
+  it('spawnt 17 Bots in der Nähe des Spielers und in den neuen Vierteln', () => {
     const net = createTrafficNetwork();
     const traffic = new TrafficSystem(net, start);
-    expect(traffic.bots.length).toBe(12);
+    expect(traffic.bots.length).toBe(17);
+    expect(traffic.bots.filter((b) => b.loopId === 'districtHafen').length).toBe(3);
+    expect(traffic.bots.filter((b) => b.loopId === 'districtAltstadt').length).toBe(2);
     const near = traffic.bots.filter((b) => Math.hypot(b.x - start.x, b.z - start.z) < 220);
     expect(near.length).toBeGreaterThanOrEqual(8);
     for (const b of traffic.bots) {

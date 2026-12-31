@@ -32,6 +32,7 @@ Ambient Occlusion (`_ao`). Download-Muster:
 | `textures/grass_*` | `aerial_grass_rock` | <https://polyhaven.com/a/aerial_grass_rock> | CC0 | Wiesen, Hügel in der Ferne |
 | `textures/plaster_*` | `painted_plaster_wall` | <https://polyhaven.com/a/painted_plaster_wall> | CC0 | Fassaden von Häusern und Blöcken |
 | `textures/brick_*` | `brick_wall_001` | <https://polyhaven.com/a/brick_wall_001> | CC0 | Ziegelfassaden, Dächer |
+| `textures/cobble_*` | `cobblestone_floor_08` | <https://polyhaven.com/a/cobblestone_floor_08> | CC0 | Kopfsteinpflaster der Altstadt (v1.0) |
 
 ## 3. Fahrzeugmodelle (Grab3D, CC0)
 
@@ -156,6 +157,16 @@ Keine neuen Dateien. Die sechs neuen Fahrzeuge nutzen die vorhandenen GLB-Modell
 (`rally.glb`, `coupe90.glb`, `motorcycle.glb`) mit eigener Skalierung, Lackfarbe und zusätzlichen
 Karosserieteilen aus Three.js-Grundkörpern (Pritsche, Dachkorb, Lufthutze, Heckflügel,
 Frontverkleidung). Die Werkstatt ist reine Logik und HUD. Siehe `docs/vollgas-werkstatt.md`.
+
+## 3i. Hafen und Altstadt (v1.0)
+
+Neu ist nur das Kopfsteinpflaster `public/vollgas/textures/cobble_{diff,nor,rough,ao}.jpg` von
+Poly Haven (`cobblestone_floor_08`, CC0 1.0), geladen von
+`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cobblestone_floor_08/`. Beton
+(`concrete_floor_02`) und Backstein (`brick_wall_001`) sind dieselben CC0-Texturen wie bisher.
+Container, Kräne, Boote, Poller, Geländer, Schilder, Fachwerkbalken und Kontaktschatten sind
+im Code aus Grundkörpern und Canvas-Texturen gebaut, keine fremden Dateien. Details in
+`docs/vollgas-viertel.md`.
 
 ## 4. Selbst erzeugt (keine fremden Dateien)
 

@@ -30,6 +30,8 @@ import { emptyTuning, tuningFor, tunedSpecFor, type TuningStore } from '../sim/t
 import {
   STUNT_RAMP,
   MissionRun,
+  checkpointCount,
+  checkpointPose,
   freeRideComboStep,
   freeRoamPayout,
   getMission,
@@ -60,6 +62,7 @@ import { createTrafficVisuals, type TrafficVisuals } from './trafficVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
+import { districtAt } from '../sim/districts.ts';
 import {
   headlightsOn,
   isWetMood,
@@ -574,22 +577,22 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     let arrowY = 4.6;
     if (def) {
       if (def.type === 'race' || def.type === 'duel') {
-        def.checkpointsS.forEach((s, i) => {
-          if (running && i < missionRun.cpIndex) return;
+        for (let i = 0; i < checkpointCount(def); i += 1) {
+          if (running && i < missionRun.cpIndex) continue;
           const ring = missionRings[idx];
-          if (!ring) return;
+          if (!ring) break;
           idx += 1;
-          const p = poseAtS(s, 0);
+          const p = checkpointPose(def, i);
           ring.visible = true;
           ring.position.set(p.x, 2.35, p.z);
-          ring.rotation.y = p.yaw;
+          ring.rotation.y = def.checkpoints ? Math.PI / 2 : p.yaw;
           ring.material = running && i === missionRun.cpIndex ? ringMatActive : ringMatIdle;
           if (running && i === missionRun.cpIndex) {
             arrowX = p.x;
             arrowZ = p.z;
             arrowY = 6.4;
           }
-        });
+        }
       } else if (def.type === 'delivery' && def.destination) {
         const ring = missionRings[idx];
         if (ring) {
@@ -1238,6 +1241,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           },
           camera: { fov: Math.round(camera.fov * 10) / 10, x: camPos.x, y: camPos.y, z: camPos.z, trauma: Math.round(trauma * 100) / 100, pullBack: Math.round(Math.max(0, Math.min(1, accelSmooth / 8)) * 100) / 100 },
           manholes: MANHOLES.length,
+          district: districtAt(state.x, state.z),
+          districts: {
+            hafenBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtHafen').length : 0,
+            altstadtBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtAltstadt').length : 0,
+            hafenPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-hafen-quay').length : 0,
+            altstadtPeds: peds ? peds.peds.filter((p) => p.routeId === 'district-altstadt-markt').length : 0,
+          },
           mission: {
             running: missionRun.status === 'running' ? missionRun.def?.id ?? null : null,
             status: missionRun.status,

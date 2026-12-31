@@ -2,24 +2,40 @@ import * as THREE from 'three';
 import { KERB_HEIGHT, KERB_WIDTH, ROAD_HALF_WIDTH, WORLD_RADIUS } from '../shared/constants.ts';
 import { MOODS, tiledTexture, type VollgasAssets } from './assets.ts';
 import {
+  ALL_ROADS,
+  DEALER,
+  DISTRICT_ROADS,
   MANHOLES,
   PLAZA,
   SIDE_ROADS,
   TRACK_CONTROL_POINTS,
   TRACK_PATH,
-  DEALER,
   inPlaza,
   nearestOnTrack,
   nearSideRoad,
   pointAtDistance,
   sideRoadLateral,
-  type SideRoad,
+  type AnyRoad,
 } from '../sim/track.ts';
+import {
+  ALTSTADT_FOUNTAIN,
+  ALTSTADT_GATE,
+  ALTSTADT_SQUARE,
+  CONTAINER_SIZE,
+  DISTRICT_SEGMENTS,
+  HAFEN_CONTAINERS,
+  HAFEN_QUAY,
+  HAFEN_WATER,
+  inDistrict,
+  inDistrictReserved,
+} from '../sim/districts.ts';
 import type { MoodId } from '../sim/vehicles.ts';
 import {
   Builder,
   WallBuilder,
   createConeTexture,
+  createContactShadowTexture,
+  createDistrictSignTexture,
   createFoliageTexture,
   createPoolTexture,
   createPuddleAlpha,
@@ -68,6 +84,9 @@ interface BuildingDef {
   wall: WallKind;
   tint: V3;
   seed: number;
+  /** Zusatz für die neuen Viertel (v1.0). */
+  district?: 'hafen' | 'altstadt';
+  fachwerk?: boolean;
 }
 
 interface FaceBasis {
@@ -289,6 +308,133 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       clearcoat: 1,
       clearcoatRoughness: 0.03,
       envMapIntensity: 1.6,
+    }),
+  );
+
+  // ---------- Materialien der neuen Viertel (Hafen, Altstadt) ----------
+  // Kopfsteinpflaster: echte Poly-Haven-CC0-Texturen (cobblestone_floor_08), UVs in Metern/2,2.
+  const cobbleMat = keep(
+    new THREE.MeshStandardMaterial({
+      map: pbr.cobble.map,
+      normalMap: pbr.cobble.normalMap,
+      roughnessMap: pbr.cobble.roughnessMap,
+      aoMap: pbr.cobble.aoMap,
+      aoMapIntensity: 0.8,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      color: 0xb3a89b,
+      roughness: 0.86,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    }),
+  );
+  const altSquareTex = keep(tiledTexture(pbr.cobble.map, 10, 10));
+  const altSquareNor = keep(tiledTexture(pbr.cobble.normalMap!, 10, 10));
+  const altSquareRough = keep(tiledTexture(pbr.cobble.roughnessMap!, 10, 10));
+  const altSquareMat = keep(
+    new THREE.MeshStandardMaterial({
+      map: altSquareTex,
+      normalMap: altSquareNor,
+      roughnessMap: altSquareRough,
+      color: 0xb8aa99,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.3,
+    }),
+  );
+  // Hafenwasser: bewegte Wellen im Shader, Spiegelungen aus der Umgebungskarte, im Regen dunkler und glatter.
+  const harborWaterUniforms = { uTime: { value: 0 }, uRain: { value: 0 } };
+  const harborWaterMat = keep(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x1b5a70,
+      roughness: 0.16,
+      metalness: 0.15,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.0,
+    }),
+  );
+  harborWaterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = harborWaterUniforms.uTime;
+    shader.uniforms.uRain = harborWaterUniforms.uRain;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        varying vec3 vWaterPos;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.y += sin(position.x * 0.32 + uTime * 1.15) * 0.075 + sin(position.z * 0.41 - uTime * 0.85) * 0.06;
+        vWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uRain;
+        varying vec3 vWaterPos;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float wvSlope = sin(vWaterPos.x * 0.9 + uTime * 1.4) * 0.22 + sin(vWaterPos.z * 1.15 - uTime * 1.05) * 0.18 + sin((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.08;
+        diffuseColor.rgb *= mix(0.88, 1.0, smoothstep(-0.4, 0.4, wvSlope));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.19, 0.25), uRain * 0.4);`,
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        float wvDx = cos(vWaterPos.x * 0.9 + uTime * 1.4) * 0.075 + cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.045;
+        float wvDz = cos(vWaterPos.z * 1.15 - uTime * 1.05) * 0.075 - cos((vWaterPos.x + vWaterPos.z) * 1.9 + uTime * 2.2) * 0.045;
+        vec3 wvN = normalize(vec3(wvDx, 1.0, wvDz));
+        normal = normalize(normal + (viewMatrix * vec4(wvN - vec3(0.0, 1.0, 0.0), 0.0)).xyz);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.16, uRain * 0.7);`,
+      );
+  };
+  harborWaterMat.customProgramCacheKey = () => 'vollgas-harbor-water-v1';
+
+  const containerMat = keep(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.26, envMapIntensity: 0.5 }),
+  );
+  const timberMat = keep(new THREE.MeshStandardMaterial({ color: 0x4b3323, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.25 }));
+  const boatMat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.12, envMapIntensity: 0.5 }));
+  const contactTex = keep(createContactShadowTexture());
+  const contactMat = keep(
+    new THREE.MeshBasicMaterial({
+      color: 0x05070a,
+      alphaMap: contactTex,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  // Brunnenwasser der Altstadt: dunkles, leicht raues Wasser ohne grelle Spiegelung im Abendlicht.
+  const altFountainMat = keep(
+    new THREE.MeshStandardMaterial({
+      color: 0x173b45,
+      roughness: 0.22,
+      metalness: 0.15,
+      envMapIntensity: 0.55,
+    }),
+  );
+  const districtSignTex = keep(createDistrictSignTexture());
+  const districtSignMat = keep(
+    new THREE.MeshStandardMaterial({
+      map: districtSignTex,
+      roughness: 0.68,
+      metalness: 0.0,
+      envMapIntensity: 0.3,
+      side: THREE.DoubleSide,
     }),
   );
 
@@ -542,6 +688,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const bGuardrail = new Builder();
   const bHillsGrass = new Builder();
   const bHillSand = new Builder();
+  const bCobble = new Builder();
+  const bTimber = new Builder();
+  const bHarborSteel = new Builder();
+  const bBoats = new Builder();
+  const bContact = new Builder();
+  const bDistrictSigns = new Builder();
+  const timberUnitGeo = keep(new THREE.BoxGeometry(1, 1, 1));
 
   const paintGeo = keep(new THREE.BoxGeometry(1, 1, 1));
   const paintItems: InstancedItem[] = [];
@@ -556,7 +709,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   };
 
   // ---------- Kreuzungen: Lücken in Gehwegen und Bordsteinen ----------
-  const junctions = SIDE_ROADS.map((road) => ({ s: road.s, half: road.halfWidth + 0.5 })).sort((a, b) => a.s - b.s);
+  const junctions = ALL_ROADS.map((road) => ({ s: road.s, half: road.halfWidth + 0.5 })).sort((a, b) => a.s - b.s);
   const inJunction = (s: number, pad = 0): boolean => junctions.some((j) => Math.abs(s - j.s) < j.half + pad);
   const sidewalkSegments: Array<[number, number]> = [];
   {
@@ -637,11 +790,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   }
 
   // ---------- Nebenstraßen: Asphalt, Gehwege, Kanten, Markierungen ----------
-  const sidePoint = (road: SideRoad, along: number, lateral: number): [number, number] => [
+  const sidePoint = (road: AnyRoad, along: number, lateral: number): [number, number] => [
     road.x + road.dx * along + -road.dz * lateral,
     road.z + road.dz * along + road.dx * lateral,
   ];
-  for (const road of SIDE_ROADS) {
+  for (const road of ALL_ROADS) {
     const yaw = Math.atan2(road.dx, road.dz);
     const hw = road.halfWidth;
     const sw = road.sidewalk;
@@ -713,7 +866,278 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     }
   }
 
-  // ---------- Pfützen ----------
+  // ---------- Neue Viertel: Hafen und Altstadt (v1.0) ----------
+  const drng = mulberry32(771122);
+  void drng;
+  const harborContainerItems: InstancedItem[] = [];
+  const harborBollardItems: InstancedItem[] = [];
+  const bollardGeo = keep(new THREE.CylinderGeometry(0.13, 0.16, 0.85, 8).translate(0, 0.425, 0));
+  const addFlatRect = (
+    builder: Builder,
+    x0: number,
+    x1: number,
+    z0: number,
+    z1: number,
+    y: number,
+    tile: number,
+  ) => {
+    builder.groundQuad(
+      [x0, z0],
+      [x1, z0],
+      [x1, z1],
+      [x0, z1],
+      y,
+      [[0, 0], [(x1 - x0) / tile, 0], [(x1 - x0) / tile, (z1 - z0) / tile], [0, (z1 - z0) / tile]],
+    );
+  };
+  const addContactRect = (cx: number, cz: number, w: number, d: number, rot = 0, pad = 0.9, y = 0.0215) => {
+    const hw = w / 2 + pad;
+    const hd = d / 2 + pad;
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    const corner = (lx: number, lz: number): [number, number] => [cx + lx * c + lz * s, cz - lx * s + lz * c];
+    bContact.groundQuad(corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd), y, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  };
+  // Straßenschild an einer Zufahrt: Text nicht gespiegelt, Schild zeigt zur ankommenden Richtung.
+  const addRoadSign = (
+    road: { x: number; z: number; dx: number; dz: number; halfWidth: number; sidewalk: number },
+    along: number,
+    side: number,
+    v0: number,
+    v1: number,
+    boardHalf: number,
+  ) => {
+    const rx = -road.dz;
+    const rz = road.dx;
+    const lateral = side * (road.halfWidth + road.sidewalk + 1.9);
+    const cx = road.x + road.dx * along + rx * lateral;
+    const cz = road.z + road.dz * along + rz * lateral;
+    const y0 = 2.7;
+    const y1 = 2.7 + boardHalf * 0.58;
+    bDistrictSigns.quad(
+      [cx - rx * boardHalf, y0, cz - rz * boardHalf],
+      [cx + rx * boardHalf, y0, cz + rz * boardHalf],
+      [cx + rx * boardHalf, y1, cz + rz * boardHalf],
+      [cx - rx * boardHalf, y1, cz - rz * boardHalf],
+      [[0, v0], [1, v0], [1, v1], [0, v1]],
+    );
+    for (const k of [-0.82, 0.82]) {
+      bTimber.addBox(0.17, y0 + 0.15, 0.17, cx + rx * boardHalf * k, (y0 + 0.15) / 2, cz + rz * boardHalf * k, 0);
+    }
+  };
+
+  // ===== Hafen =====
+  {
+    // Betonfläche des Hafens, Kai und Wasserbecken.
+    addFlatRect(bConcrete, 250, 339, 68, 190, 0.01, 3.0);
+    addFlatRect(bConcrete, 327.2, 335.5, 78, 180, 0.019, 2.4);
+    bConcrete.addBox(1.4, 1.9, 124, 335.8, -0.68, 129, 0);
+    const waterGeo = keep(new THREE.PlaneGeometry(HAFEN_WATER.maxX - HAFEN_WATER.minX, HAFEN_WATER.maxZ - HAFEN_WATER.minZ, 56, 40));
+    waterGeo.rotateX(-Math.PI / 2);
+    const harborWater = new THREE.Mesh(waterGeo, harborWaterMat);
+    harborWater.position.set((HAFEN_WATER.minX + HAFEN_WATER.maxX) / 2, -0.015, (HAFEN_WATER.minZ + HAFEN_WATER.maxZ) / 2);
+    harborWater.name = 'harbor-water';
+    harborWater.receiveShadow = false;
+    group.add(harborWater);
+    // Wasser ist gesperrt (Geländer und Kollision).
+    colliders.push({ minX: 335.0, maxX: 445, minZ: 20, maxZ: 240 });
+
+    // Hafenstraßen: Asphalt, flache Gehwegstreifen, Markierungen.
+    for (const seg of DISTRICT_SEGMENTS) {
+      if (seg.district !== 'hafen') continue;
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const rx = -uz;
+      const rz = ux;
+      const pt = (baseX: number, baseZ: number, lat: number): [number, number] => [baseX + rx * lat, baseZ + rz * lat];
+      const hw = seg.halfWidth;
+      const sw = seg.sidewalk;
+      const a0 = pt(seg.x1, seg.z1, -hw);
+      const a1 = pt(seg.x1, seg.z1, hw);
+      const a2 = pt(seg.x2, seg.z2, hw);
+      const a3 = pt(seg.x2, seg.z2, -hw);
+      bAsphalt.groundQuad(a0, a1, a2, a3, 0.017, [[0, 0], [(2 * hw) / 7, 0], [(2 * hw) / 7, len / 7], [0, len / 7]]);
+      for (const side of [-1, 1]) {
+        const l0 = side > 0 ? hw : -(hw + sw);
+        const l1 = side > 0 ? hw + sw : -hw;
+        const s0 = pt(seg.x1, seg.z1, l0);
+        const s1 = pt(seg.x1, seg.z1, l1);
+        const s2 = pt(seg.x2, seg.z2, l1);
+        const s3 = pt(seg.x2, seg.z2, l0);
+        bConcrete.groundQuad(s0, s1, s2, s3, 0.016, [[0, 0], [sw / 2.6, 0], [sw / 2.6, len / 2.6], [0, len / 2.6]]);
+        const latLine = side * (hw - 0.4);
+        for (let along = 2.2; along < len - 1.6; along += 3.4) {
+          const bx = seg.x1 + ux * along;
+          const bz = seg.z1 + uz * along;
+          addPaint(bx + rx * latLine, bz + rz * latLine, Math.atan2(ux, uz), 3.2, 0.12);
+        }
+      }
+      // Mitte gestrichelt.
+      for (let along = 4; along < len - 2; along += 8) {
+        const bx = seg.x1 + ux * along;
+        const bz = seg.z1 + uz * along;
+        addPaint(bx, bz, Math.atan2(ux, uz), 2.8, 0.14);
+      }
+    }
+
+    // Poller am Kai (instanced) und Geländer.
+    for (let z = 84; z <= 176; z += 8) {
+      harborBollardItems.push({ matrix: new THREE.Matrix4().makeTranslation(334.0, 0.02, z) });
+    }
+    for (let z = 80; z <= 176; z += 2.4) {
+      bHarborSteel.addBox(0.075, 1.15, 0.075, 334.85, 0.62, z, 0);
+    }
+    bHarborSteel.addBox(0.07, 0.07, 97.2, 334.85, 1.02, 128, 0);
+    bHarborSteel.addBox(0.06, 0.06, 97.2, 334.85, 0.58, 128, 0);
+
+    // Containerstapel (instanced) mit Kollision und Kontaktschatten.
+    const ch = CONTAINER_SIZE.h;
+    for (const c of HAFEN_CONTAINERS) {
+      colliders.push({
+        minX: c.x - CONTAINER_SIZE.w / 2,
+        maxX: c.x + CONTAINER_SIZE.w / 2,
+        minZ: c.z - CONTAINER_SIZE.d / 2,
+        maxZ: c.z + CONTAINER_SIZE.d / 2,
+      });
+      addContactRect(c.x, c.z, CONTAINER_SIZE.w, CONTAINER_SIZE.d, 0, 0.55, 0.0205);
+      const baseColor = new THREE.Color(c.color);
+      for (let level = 0; level < c.levels; level += 1) {
+        const tint = baseColor.clone().multiplyScalar(0.9 + level * 0.045);
+        harborContainerItems.push({
+          matrix: new THREE.Matrix4().compose(
+            new THREE.Vector3(c.x, 0.018 + ch / 2 + level * ch, c.z),
+            new THREE.Quaternion(),
+            new THREE.Vector3(CONTAINER_SIZE.w, ch, CONTAINER_SIZE.d),
+          ),
+          color: tint,
+        });
+      }
+    }
+
+    // Zwei Portal-Krane am Kai.
+    const addCrane = (cz: number, hangColor: number) => {
+      for (const dz of [-5.6, 5.6]) {
+        bHarborSteel.addBox(0.62, 16.4, 0.62, 332, 8.22, cz + dz, 0);
+        colliders.push({ minX: 331.35, maxX: 332.65, minZ: cz + dz - 0.65, maxZ: cz + dz + 0.65 });
+      }
+      bHarborSteel.addBox(0.36, 0.36, 11.6, 332, 9.0, cz, 0);
+      bHarborSteel.addBox(0.4, 0.4, 13.4, 332, 14.6, cz, 0);
+      bHarborSteel.addBox(24, 0.75, 0.75, 334, 16.35, cz, 0);
+      bHarborSteel.addBox(24, 0.32, 0.32, 334, 15.2, cz, 0);
+      bHarborSteel.addBox(2.3, 1.15, 2.8, 339, 17.05, cz, 0);
+      bHarborSteel.addBox(1.5, 1.4, 1.9, 339, 15.3, cz, 0);
+      bHarborSteel.addBox(0.08, 5.3, 0.08, 339, 11.8, cz - 0.82, 0);
+      bHarborSteel.addBox(0.08, 5.3, 0.08, 339, 11.8, cz + 0.82, 0);
+      harborContainerItems.push({
+        matrix: new THREE.Matrix4().compose(
+          new THREE.Vector3(339, 7.45, cz),
+          new THREE.Quaternion(),
+          new THREE.Vector3(2.44, 2.6, CONTAINER_SIZE.w),
+        ),
+        color: new THREE.Color(hangColor),
+      });
+    };
+    addCrane(108, 0x2f5f73);
+    addCrane(152, 0x9a3b2c);
+
+    // Boote am Kai (fest, im Wasser).
+    const addBoat = (cx: number, cz: number, hull: number, cabin: number, yaw: number) => {
+      const hullCol = rgb(hull);
+      const white: V3 = [0.86, 0.85, 0.8];
+      bBoats.addBox(3.0, 1.05, 9.0, cx, 0.34, cz, yaw, hullCol);
+      bBoats.addBox(2.3, 0.22, 8.0, cx, 0.93, cz, yaw, rgb(0x8f7d63));
+      bBoats.addBox(2.3, 0.28, 0.5, cx, 0.55, cz + 4.35, yaw, white);
+      bBoats.addBox(2.0, 1.65, 3.1, cx, 1.8, cz + 1.3, yaw, white);
+      bBoats.addBox(2.06, 0.5, 2.5, cx, 2.12, cz + 1.3, yaw, rgb(0x141c24));
+      bBoats.addBox(1.85, 0.22, 2.3, cx, 2.72, cz + 1.3, yaw, rgb(cabin));
+      bBoats.addBox(0.12, 2.6, 0.12, cx, 2.4, cz - 2.8, yaw, white);
+    };
+    addBoat(343.6, 98, 0xdedbd2, 0x2f5f73, 0);
+    addBoat(345.2, 122, 0x8a2f25, 0xdedbd2, 0.03);
+    addBoat(343.4, 146, 0x2a4c6e, 0xdedbd2, 0);
+    addBoat(346.0, 166, 0xd8cfb8, 0x7d3b46, -0.04);
+
+    // Schilder: HAFEN an der Zufahrt und am Hof.
+    const harborRoad = DISTRICT_ROADS.find((r) => r.id === 'hafen')!;
+    addRoadSign(harborRoad, 22, 1, 0.5, 1, 3.1);
+    addRoadSign(harborRoad, 96, -1, 0.5, 1, 3.1);
+  }
+
+  // ===== Altstadt =====
+  {
+    // Kopfsteinpflaster in allen Gassen (UV in Metern / 2,2).
+    for (const seg of DISTRICT_SEGMENTS) {
+      if (seg.district !== 'altstadt') continue;
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len;
+      const uz = dz / len;
+      const rx = -uz;
+      const rz = ux;
+      const ww = seg.halfWidth + seg.sidewalk;
+      const p0: [number, number] = [seg.x1 - rx * ww, seg.z1 - rz * ww];
+      const p1: [number, number] = [seg.x1 + rx * ww, seg.z1 + rz * ww];
+      const p2: [number, number] = [seg.x2 + rx * ww, seg.z2 + rz * ww];
+      const p3: [number, number] = [seg.x2 - rx * ww, seg.z2 - rz * ww];
+      const tile = 2.2;
+      bCobble.groundQuad(p0, p1, p2, p3, 0.012, [[0, 0], [(2 * ww) / tile, 0], [(2 * ww) / tile, len / tile], [0, len / tile]]);
+    }
+    // Kleiner Platz mit Brunnen.
+    const squareGeo = keep(new THREE.CircleGeometry(ALTSTADT_SQUARE.radius + 0.7, 40));
+    squareGeo.rotateX(-Math.PI / 2);
+    const squareMesh = new THREE.Mesh(squareGeo, altSquareMat);
+    squareMesh.position.set(ALTSTADT_SQUARE.x, 0.016, ALTSTADT_SQUARE.z);
+    squareMesh.receiveShadow = true;
+    squareMesh.name = 'altstadt-platz';
+    group.add(squareMesh);
+    const fx = ALTSTADT_FOUNTAIN.x;
+    const fz = ALTSTADT_FOUNTAIN.z;
+    const fbCyl = (rt: number, rb: number, h: number, y: number, segments = 18) => {
+      const g = new THREE.CylinderGeometry(rt, rb, h, segments);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(fx, y, fz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+      bFountain.addGeometry(g, m);
+      g.dispose();
+    };
+    fbCyl(2.28, 2.46, 0.78, 0.39, 24);
+    fbCyl(0.34, 0.52, 1.75, 1.52, 12);
+    fbCyl(1.02, 0.78, 0.22, 2.45, 18);
+    fbCyl(0.14, 0.2, 0.42, 2.76, 8);
+    const fWaterGeo = keep(new THREE.CircleGeometry(2.0, 26));
+    fWaterGeo.rotateX(-Math.PI / 2);
+    const fWater = new THREE.Mesh(fWaterGeo, altFountainMat);
+    fWater.position.set(fx, 0.78, fz);
+    fWater.name = 'altstadt-brunnen-wasser';
+    group.add(fWater);
+    colliders.push({ minX: fx - 2.55, maxX: fx + 2.55, minZ: fz - 2.55, maxZ: fz + 2.55 });
+
+    // Torbogen am Eingang der Altstadt.
+    const altRoad = DISTRICT_ROADS.find((r) => r.id === 'altstadt')!;
+    const gx = altRoad.x + altRoad.dx * ALTSTADT_GATE.along;
+    const gz = altRoad.z + altRoad.dz * ALTSTADT_GATE.along;
+    const grx = -altRoad.dz;
+    const grz = altRoad.dx;
+    const lat = ALTSTADT_GATE.opening / 2 + ALTSTADT_GATE.pillar / 2;
+    const gateYaw = Math.atan2(-altRoad.dx, -altRoad.dz);
+    for (const side of [-1, 1]) {
+      const px = gx + grx * lat * side;
+      const pz = gz + grz * lat * side;
+      bFountain.addBox(ALTSTADT_GATE.pillar, 5.2, ALTSTADT_GATE.pillar, px, 2.61, pz, gateYaw);
+      bFountain.addBox(ALTSTADT_GATE.pillar + 0.28, 0.38, ALTSTADT_GATE.pillar + 0.28, px, 5.39, pz, gateYaw);
+      colliders.push({ minX: px - 1.0, maxX: px + 1.0, minZ: pz - 1.0, maxZ: pz + 1.0 });
+    }
+    const span = ALTSTADT_GATE.opening + ALTSTADT_GATE.pillar * 2 + 0.3;
+    bFountain.addBox(span, 1.15, 1.55, gx, 5.72, gz, gateYaw);
+    bFountain.addBox(span + 0.5, 0.28, 1.85, gx, 6.42, gz, gateYaw);
+
+    // Schild ALTSTADT an der Zufahrt.
+    addRoadSign(altRoad, 25, 1, 0, 0.5, 3.3);
+    addRoadSign(altRoad, 52, -1, 0, 0.5, 3.3);
+  }
+
   const puddleGeo = keep(new THREE.CircleGeometry(1, 22));
   puddleGeo.rotateX(-Math.PI / 2);
   const puddleItems: InstancedItem[] = [];
@@ -726,6 +1150,22 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
         new THREE.Vector3(p.x + p.nx * lane, 0.024, p.z + p.nz * lane),
         yawQuat(rng() * Math.PI),
         new THREE.Vector3(1.2 + rng() * 2.3, 1, 0.6 + rng() * 1.3),
+      ),
+    });
+  }
+  // Zusätzliche Pfützen in Hafen und Altstadt (Regen wirkt auf Pflaster und Beton nass).
+  for (const [px, pz, y, sx, sz] of [
+    [-294, 6, 0.022, 2.4, 1.4], [-332, 20.5, 0.022, 2.0, 1.1], [-357, 8, 0.022, 2.6, 1.3],
+    [-370, -24, 0.022, 1.8, 2.4], [-315, -48, 0.022, 2.6, 1.2], [-294, 36, 0.022, 1.7, 2.2],
+    [-362, 66, 0.022, 2.3, 1.2], [-332, -12, 0.022, 1.6, 1.1],
+    [308, 88, 0.024, 2.6, 1.2], [280, 112, 0.024, 1.9, 1.3], [302, 128, 0.024, 2.8, 1.2],
+    [310, 150, 0.024, 2.2, 1.3], [280, 162, 0.024, 1.8, 1.1], [331, 118, 0.026, 2.4, 1.5], [331.5, 156, 0.026, 1.9, 1.8],
+  ] as const) {
+    puddleItems.push({
+      matrix: new THREE.Matrix4().compose(
+        new THREE.Vector3(px, y, pz),
+        yawQuat((px + pz) * 0.011),
+        new THREE.Vector3(sx, 1, sz),
       ),
     });
   }
@@ -924,7 +1364,98 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       else if (kind === 'town') wall = rng() < 0.4 ? 'plaster' : rng() < 0.72 ? 'brick' : 'concrete';
       else if (kind === 'tower') wall = (['plaster', 'concrete', 'brick', 'concrete'] as WallKind[])[Math.floor(rng() * 4)]!;
       else wall = rng() < 0.42 ? 'plaster' : rng() < 0.72 ? 'brick' : 'concrete';
-      addBuildingDef({ x, z, w, d, h, rot, kind, wall, tint: wallTint(wall), seed: Math.floor(rng() * 1e9) });
+      const tint = wallTint(wall);
+      const seed = Math.floor(rng() * 1e9);
+      // Neue Viertel bleiben frei (Zufallswerte oben bleiben gleich, damit die alte Stadt stabil bleibt).
+      if (inDistrictReserved(x, z, Math.hypot(w, d) / 2 + 2.0)) continue;
+      addBuildingDef({ x, z, w, d, h, rot, kind, wall, tint, seed });
+    }
+  }
+
+  // 4) Hafen: drei Lagerhallen mit Kontaktschatten und Kollision.
+  {
+    const halls: Array<[number, number, number, number, number, WallKind, number]> = [
+      [294, 74, 42, 11, 8.2, 'concrete', 0xd9d6cf],
+      [294, 184.5, 44, 10.5, 8.8, 'brick', 0xe2d2c2],
+      [257.5, 129, 10, 38, 7.6, 'concrete', 0xcfd2cd],
+    ];
+    for (const [hx, hz, hw, hd, hh, hwall, htint] of halls) {
+      addBuildingDef({ x: hx, z: hz, w: hw, d: hd, h: hh, rot: 0, kind: 'block', wall: hwall, tint: rgb(htint), seed: 5100 + hx, district: 'hafen' });
+      addContactRect(hx, hz, hw, hd, 0, 0.9, 0.0205);
+    }
+  }
+
+  // 5) Altstadt: warm verputzte Bürgerhäuser und Fachwerkhäuser an engen Gassen.
+  {
+    const hrng = mulberry32(991177);
+    const warmPlaster = [0xf2ddb8, 0xeac89c, 0xdbaa7b, 0xe8c3a4, 0xcb9366, 0xe5d2a4, 0xd9b78f, 0xf0e1c4];
+    const warmBrick = [0xd8b19b, 0xc99782, 0xc7a58f];
+    const altRoad = DISTRICT_ROADS.find((r) => r.id === 'altstadt')!;
+    const altSegs = DISTRICT_SEGMENTS.filter((s) => s.district === 'altstadt');
+    const segDist = (px: number, pz: number, seg: { x1: number; z1: number; x2: number; z2: number }): number => {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.min(1, Math.max(0, ((px - seg.x1) * dx + (pz - seg.z1) * dz) / len2));
+      return Math.hypot(px - (seg.x1 + dx * t), pz - (seg.z1 + dz * t));
+    };
+    const tryAltHouse = (x: number, z: number, w: number, d: number): boolean => {
+      const hx = w / 2;
+      const hz = d / 2;
+      // Ecken müssen im Viertel liegen und außerhalb von Gassen, Platz und Zufahrt bleiben.
+      for (const lx of [-hx, hx]) {
+        for (const lz of [-hz, hz]) {
+          const cx = x + lx;
+          const cz = z + lz;
+          if (cx < -386 || cx > -252 || cz < -66 || cz > 86) return false;
+          if (Math.hypot(cx - ALTSTADT_SQUARE.x, cz - ALTSTADT_SQUARE.z) < ALTSTADT_SQUARE.radius + 0.45) return false;
+          for (const seg of altSegs) {
+            if (segDist(cx, cz, seg) < seg.halfWidth + seg.sidewalk + 0.35) return false;
+          }
+          const rx = cx - altRoad.x;
+          const rz = cz - altRoad.z;
+          const along = rx * altRoad.dx + rz * altRoad.dz;
+          if (along > -2 && along < altRoad.length + 2) {
+            const lat = Math.abs(rx * -altRoad.dz + rz * altRoad.dx);
+            if (lat < altRoad.halfWidth + altRoad.sidewalk + 0.35) return false;
+          }
+        }
+      }
+      for (const col of colliders) {
+        if (x + hx + 0.25 > col.minX && x - hx - 0.25 < col.maxX && z + hz + 0.25 > col.minZ && z - hz - 0.25 < col.maxZ) return false;
+      }
+      const useBrick = hrng() < 0.32;
+      const wall: WallKind = useBrick ? 'brick' : 'plaster';
+      const palette = useBrick ? warmBrick : warmPlaster;
+      const tint = rgb(palette[Math.floor(hrng() * palette.length)]!);
+      const h = 7.5 + hrng() * 3.0;
+      const fachwerk = !useBrick && hrng() < 0.72;
+      const seed = Math.floor(hrng() * 1e9);
+      addBuildingDef({ x, z, w, d, h, rot: 0, kind: 'town', wall, tint, seed, district: 'altstadt', fachwerk });
+      addContactRect(x, z, w, d, 0, 0.85, 0.0205);
+      return true;
+    };
+    // Häuser an den drei senkrechten Gassen.
+    for (const laneX of [-370, -332, -294]) {
+      for (const side of [-1, 1]) {
+        for (let zc = -62; zc <= 82; zc += 11.6) {
+          const w = 6.7 + hrng() * 1.3;
+          const d = 8.5 + hrng() * 1.7;
+          const x = laneX + side * (4.2 + w / 2 + 0.45);
+          tryAltHouse(x, zc + (hrng() - 0.5) * 1.0, w, d);
+        }
+      }
+    }
+    // Häuser an den drei waagerechten Gassen.
+    for (const laneZ of [-48, 8, 66]) {
+      for (const side of [-1, 1]) {
+        for (let xc = -376; xc <= -260; xc += 11.6) {
+          const w = 8.5 + hrng() * 1.7;
+          const d = 6.7 + hrng() * 1.3;
+          const z = laneZ + side * (4.2 + d / 2 + 0.45);
+          tryAltHouse(xc + (hrng() - 0.5) * 1.0, z, w, d);
+        }
+      }
     }
   }
 
@@ -941,6 +1472,27 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const px = road.x + road.dx * along;
       const pz = road.z + road.dz * along;
       const shrink = road.halfWidth + road.sidewalk;
+      const d = Math.hypot(b.x - px, b.z - pz) - shrink;
+      if (d < best.dist) best = { x: px, z: pz, dist: d, shrink };
+    }
+    for (const road of DISTRICT_ROADS) {
+      const rx = b.x - road.x;
+      const rz = b.z - road.z;
+      const along = Math.min(road.length, Math.max(0, rx * road.dx + rz * road.dz));
+      const px = road.x + road.dx * along;
+      const pz = road.z + road.dz * along;
+      const shrink = road.halfWidth + road.sidewalk;
+      const d = Math.hypot(b.x - px, b.z - pz) - shrink;
+      if (d < best.dist) best = { x: px, z: pz, dist: d, shrink };
+    }
+    for (const seg of DISTRICT_SEGMENTS) {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.min(1, Math.max(0, ((b.x - seg.x1) * dx + (b.z - seg.z1) * dz) / len2));
+      const px = seg.x1 + dx * t;
+      const pz = seg.z1 + dz * t;
+      const shrink = seg.halfWidth + seg.sidewalk;
       const d = Math.hypot(b.x - px, b.z - pz) - shrink;
       if (d < best.dist) best = { x: px, z: pz, dist: d, shrink };
     }
@@ -984,7 +1536,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     }
     const fb = getFace(b.x, b.z, b.w, b.d, b.rot, face);
     const gap = Math.hypot(fb.cx - target.x, fb.cz - target.z) - target.shrink;
-    const isShopKind = (b.kind === 'block' || b.kind === 'tower') && b.h >= 8.6;
+    const isShopKind = (b.kind === 'block' || b.kind === 'tower') && b.h >= 8.6 && !b.district;
     let shops: ShopPlan | null = null;
     if (isShopKind && gap < 13 && target.dist < 30) {
       const usable = 2 * fb.halfW - 2.2;
@@ -1014,6 +1566,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const fp = (fb: FaceBasis, u: number, y: number, out: number): V3 => [fb.cx + fb.rx * u + fb.nx * out, y, fb.cz + fb.rz * u + fb.nz * out];
   const yawOfFace = (fb: FaceBasis): number => Math.atan2(-fb.rz, fb.rx);
+  // Fachwerk-Balken auf einer Fassade (lokal um die Fassadennormale gedreht).
+  const addBeam = (fb: FaceBasis, yawFace: number, u: number, y: number, len: number, angle: number, thick: number) => {
+    const p = fp(fb, u, y, 0.082);
+    const q = yawQuat(yawFace).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, angle)));
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]), q, new THREE.Vector3(len, thick, 0.095));
+    bTimber.addGeometry(timberUnitGeo, m, [1, 1, 1]);
+  };
 
   const addWallBox = (
     wb: WallBuilder,
@@ -1092,6 +1651,33 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
     const fb = getFace(b.x, b.z, b.w, b.d, b.rot, plan.face);
     const yawFace = yawOfFace(fb);
+
+    // Fachwerk-Anmutung: waagerechte Balken, senkrechte Pfosten und schräge Streben.
+    if (b.fachwerk) {
+      const hw = fb.halfW;
+      const midY = Math.min(2.95, b.h * 0.44);
+      addBeam(fb, yawFace, 0, 0.2, hw * 2 - 0.06, 0, 0.24);
+      addBeam(fb, yawFace, 0, midY, hw * 2 - 0.06, 0, 0.17);
+      addBeam(fb, yawFace, 0, b.h - 0.24, hw * 2 - 0.06, 0, 0.2);
+      const bays = Math.max(2, Math.round((hw * 2 - 0.5) / 1.55));
+      const bayW = (hw * 2 - 0.5) / bays;
+      const topY = b.h - 0.3;
+      for (let i = 0; i <= bays; i += 1) {
+        const u = -hw + 0.25 + i * bayW;
+        addBeam(fb, yawFace, u, b.h / 2, b.h - 0.45, Math.PI / 2, 0.13);
+      }
+      for (let i = 0; i < bays; i += 1) {
+        const uc = -hw + 0.25 + (i + 0.5) * bayW;
+        if (i % 2 === 0) {
+          const dy = midY - 0.32;
+          addBeam(fb, yawFace, uc, (0.28 + midY) / 2, Math.hypot(bayW, dy), Math.atan2(dy, bayW), 0.12);
+        }
+        const dy2 = topY - midY - 0.12;
+        if (i % 2 === 1 || bays < 4) {
+          addBeam(fb, yawFace, uc, (midY + topY) / 2, Math.hypot(bayW, dy2), -Math.atan2(dy2, bayW), 0.115);
+        }
+      }
+    }
 
     // Ladenfronten
     if (plan.shops) {
@@ -1214,6 +1800,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       if (x > lot.x - lot.w / 2 - r && x < lot.x + lot.w / 2 + r && z > lot.z - lot.d / 2 - r && z < lot.z + lot.d / 2 + r) return false;
     }
     if (inDealerArea(x, z, r)) return false;
+    if (inDistrictReserved(x, z, r + 1.2)) return false;
     for (const col of colliders) {
       if (x > col.minX - r && x < col.maxX + r && z > col.minZ - r && z < col.maxZ + r) return false;
     }
@@ -1437,6 +2024,21 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       addLamp(lx, lz, PLAZA.x, PLAZA.z);
     }
     for (const [ox, oz] of [[-16, 4], [14, -6]]) addLamp(PARK.x + ox, PARK.z + oz, PARK.x, PARK.z);
+    // Hafen: Laternen an der Kaistraße und im Hof.
+    for (const z of [92, 116, 140, 162]) addLamp(327.3, z, 322, z);
+    for (const z of [100, 156]) addLamp(266.7, z, 272, z);
+    addLamp(288, 82.6, 288, 88);
+    addLamp(288, 175.4, 288, 170);
+    // Altstadt: Laternen am Platz und in den Gassen.
+    for (const deg of [42, 138, 222, 318]) {
+      const a = (deg * Math.PI) / 180;
+      const lx = ALTSTADT_SQUARE.x + Math.cos(a) * 11.6;
+      const lz = ALTSTADT_SQUARE.z + Math.sin(a) * 11.6;
+      addLamp(lx, lz, ALTSTADT_SQUARE.x, ALTSTADT_SQUARE.z);
+    }
+    for (const [lx, lz, tx, tz] of [
+      [-366.2, -26, -370, -26], [-366.2, 44, -370, 44], [-297.8, -26, -294, -26], [-297.8, 44, -294, 44],
+    ]) addLamp(lx, lz, tx, tz);
   }
 
   // ---------- Leitplanke auf freien Außenabschnitten ----------
@@ -1526,6 +2128,13 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const conesMesh = addBuilt(bLampCones, coneMat, 'lamp-cones', { cast: false, receive: false, order: 4 });
   if (conesMesh) conesMesh.visible = false;
   addBuilt(bFountain, stoneMat, 'fountain', { cast: true, receive: true });
+  addBuilt(bCobble, cobbleMat, 'altstadt-pflaster', { cast: false, receive: true });
+  addBuilt(bTimber, timberMat, 'fachwerk-und-schilder-pfosten', { cast: true, receive: true });
+  addBuilt(bHarborSteel, lampMetalMat, 'hafen-stahl', { cast: true, receive: true });
+  addBuilt(bBoats, boatMat, 'hafen-boote', { cast: true, receive: true });
+  const contactMesh = addBuilt(bContact, contactMat, 'kontaktschatten', { cast: false, receive: false, order: 1 });
+  if (contactMesh) contactMesh.renderOrder = 1;
+  addBuilt(bDistrictSigns, districtSignMat, 'viertel-schilder', { cast: false, receive: true });
   addBuilt(wallB.plaster, wallMaterials.plaster, 'walls-plaster', { cast: true, receive: true });
   addBuilt(wallB.brick, wallMaterials.brick, 'walls-brick', { cast: true, receive: true });
   addBuilt(wallB.concrete, wallMaterials.concrete, 'walls-concrete', { cast: true, receive: true });
@@ -1551,6 +2160,14 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   paintMesh.renderOrder = 1;
   paintMesh.receiveShadow = true;
   group.add(paintMesh);
+  const containerMesh = makeInstanced(new THREE.BoxGeometry(1, 1, 1), containerMat, harborContainerItems, 'hafen-container');
+  containerMesh.castShadow = true;
+  containerMesh.receiveShadow = true;
+  group.add(containerMesh);
+  const bollardMesh = makeInstanced(bollardGeo, lampMetalMat, harborBollardItems, 'hafen-poller');
+  bollardMesh.castShadow = true;
+  bollardMesh.receiveShadow = true;
+  group.add(bollardMesh);
   const puddleMesh = makeInstanced(puddleGeo, puddleMat, puddleItems, 'puddles');
   puddleMesh.renderOrder = 2;
   group.add(puddleMesh);
@@ -1624,6 +2241,17 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     concreteMat.roughness = wet ? 0.62 : 0.94;
     concreteMat.color.set(wet ? 0x7d7b76 : 0xafaba2);
     concreteMat.envMapIntensity = wet ? 0.7 : 0.25;
+    // Kopfsteinpflaster der Altstadt: nass dunkler und glatter, Fugen bleiben rau.
+    cobbleMat.roughness = wet ? 0.42 : 0.86;
+    cobbleMat.color.set(wet ? 0x7e7469 : 0xb3a89b);
+    cobbleMat.envMapIntensity = wet ? 0.85 : 0.28;
+    altSquareMat.roughness = wet ? 0.42 : 0.84;
+    altSquareMat.color.set(wet ? 0x81766a : 0xb8aa99);
+    altSquareMat.envMapIntensity = wet ? 0.85 : 0.3;
+    // Hafenwasser: im Regen dunkler, unruhiger und glänzender.
+    harborWaterUniforms.uRain.value = wet ? 1 : 0;
+    harborWaterMat.envMapIntensity = wet ? 1.45 : 1.0;
+    harborWaterMat.color.set(wet ? 0x123b4a : 0x1b5a70);
   };
 
   const setFlash = (amount: number): void => {
@@ -1640,7 +2268,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     starMat.opacity = 0.9 * (1 - lightningFlash * 0.6);
   };
 
-  const update = (_dt: number, playerX: number, playerZ: number): void => {
+  const update = (dt: number, playerX: number, playerZ: number): void => {
+    harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
     sun.position.set(playerX + sunDir.x * 130, Math.max(8, sunDir.y * 130), playerZ + sunDir.z * 130);
     sun.target.position.set(playerX, 0, playerZ);
     sun.target.updateMatrixWorld();

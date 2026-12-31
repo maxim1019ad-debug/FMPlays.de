@@ -3,7 +3,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { VOLLGAS_ASSET_BASE } from '../shared/constants.ts';
 import type { MoodId } from '../sim/vehicles.ts';
 
-export type PbrName = 'asphalt' | 'concrete' | 'sand' | 'grass' | 'plaster' | 'brick';
+export type PbrName = 'asphalt' | 'concrete' | 'sand' | 'grass' | 'plaster' | 'brick' | 'cobble';
 
 export interface PbrSet {
   map: THREE.Texture;
@@ -169,6 +169,8 @@ const PBR_FILES: Record<PbrName, { diff: string; nor: string; rough: string; ao:
   grass: { diff: 'grass_diff.jpg', nor: 'grass_nor.jpg', rough: 'grass_rough.jpg', ao: 'grass_ao.jpg' },
   plaster: { diff: 'plaster_diff.jpg', nor: 'plaster_nor.jpg', rough: 'plaster_rough.jpg', ao: 'plaster_ao.jpg' },
   brick: { diff: 'brick_diff.jpg', nor: 'brick_nor.jpg', rough: 'brick_rough.jpg', ao: 'brick_ao.jpg' },
+  // Poly Haven cobblestone_floor_08 (CC0), Kopfsteinpflaster der Altstadt.
+  cobble: { diff: 'cobble_diff.jpg', nor: 'cobble_nor.jpg', rough: 'cobble_rough.jpg', ao: 'cobble_ao.jpg' },
 };
 
 /** Kopie einer Textur mit eigener Wiederholung (teilt das Bild mit dem Original). */
