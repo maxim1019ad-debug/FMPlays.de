@@ -1,5 +1,13 @@
 # Credits – FMPlays
 
+## Vollgas v1.15 – Alte Mucken aus v1.7/v1.8 ausgebügelt
+
+Eigene Umsetzung ohne fremde Marken: Im Hafen prüft die Kollision jetzt die ganze Fahrzeuglänge,
+so dass kein Wagen mehr halb in einem Container steht. Stadt- und Landschaftsbäume haben in der
+Nähe eine echte 3D-Krone mit drei Detailstufen, die mit dem Abstand kleiner und leichter werden.
+Der Schauraum zeigt alle 17 Fahrzeuge zum Anklicken mit Name, Preis und Werten, und der
+Stunt-Sprung zahlt nach der Landung wieder Punkte, Rekord, Sterne und Geld aus.
+
 ## Vollgas v1.14 – Schlankere Tankstellen, echte Reifenplatten, saubere Verfolger
 
 Eigene Umsetzung ohne fremde Marken: Tankstellen und Landschaft mit deutlich weniger Draw-Calls

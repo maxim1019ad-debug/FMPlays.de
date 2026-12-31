@@ -477,7 +477,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let chargeVisual: ChargeVisuals | null = null;
   let police: PoliceSystem | null = null;
   let policeVisual: PoliceVisuals | null = null;
-  let landscapeVisual: { update?(dt: number): void; dispose(): void } | null = null;
+  let landscapeVisual: { update?(dt: number, playerX?: number, playerZ?: number): void; dispose(): void } | null = null;
   // v1.10: Tankstand und Kilometer je Fahrzeug (localStorage), Kilometer-Prämie.
   const loadFuelStore = (): FuelStore => {
     if (typeof window === 'undefined') return emptyFuelStore();
@@ -1387,7 +1387,22 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
         wet: isWetMood(mood),
-        isBlocked: (bx, bz) => world!.isBlocked(bx, bz) || (police ? police.blocksAt(bx, bz) : false),
+        isBlocked: (bx, bz) => {
+          const blockedPoint = (cx: number, cz: number): boolean =>
+            world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
+          if (blockedPoint(bx, bz)) return true;
+          // v1.15: ganze Fahrzeuglänge prüfen, nicht nur den Mittelpunkt.
+          // world.isBlocked hat bereits 1,1 m Puffer (Fahrzeugbreite); vorn/hinten
+          // kommen Probepunkte um die Restlänge bis zur Stoßstange dazu.
+          const half = Math.max(0, spec.lengthM / 2 - 1.1);
+          if (half > 0.01) {
+            const fx = Math.sin(state.yaw);
+            const fz = Math.cos(state.yaw);
+            if (blockedPoint(bx + fx * half, bz + fz * half)) return true;
+            if (blockedPoint(bx - fx * half, bz - fz * half)) return true;
+          }
+          return false;
+        },
       }));
       if (spikeTimer > 0) {
         // Platter Reifen (v1.14): 4,5 s deutlich weniger Vortrieb und zusätzlicher Rollwiderstand.
@@ -1565,7 +1580,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     rainSys?.update(dt, state.x, state.z);
     trafficVisual?.update(simTime, state.x, state.z);
     highwayVisual?.update(dt);
-    landscapeVisual?.update?.(dt);
+    landscapeVisual?.update?.(dt, state.x, state.z);
     fuelVisual?.update(dt);
     chargeVisual?.update(dt);
     parkedVisual?.update(state.x, state.z);
@@ -1722,19 +1737,21 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           dt,
         );
         if (passed) audio.blip();
-        const res = missionRun.takeResult();
-        if (res) {
-          res.daily = missionRun.daily;
-          audio.chime(res.success);
-          updateMissionMarkers();
-          options.onMissionFinished?.(res);
-        }
       } else if (previewMissionId) {
         const def = getMission(previewMissionId);
         if (def) {
           const sp = missionStartPose(def);
           if (Math.hypot(state.x - sp.x, state.z - sp.z) < 7.5) beginMission(def, previewDaily);
         }
+      }
+      // v1.15: Auch Ergebnisse abholen, die außerhalb von update() entstehen
+      // (z. B. Stunt-Landung setzt den Status schon im Sprung-Block auf Erfolg).
+      const res = missionRun.takeResult();
+      if (res) {
+        res.daily = missionRun.daily;
+        audio.chime(res.success);
+        updateMissionMarkers();
+        options.onMissionFinished?.(res);
       }
       if (missionRun.status !== 'running' && !raceSession) {
         nearMissCooldown = Math.max(0, nearMissCooldown - dt);

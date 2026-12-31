@@ -1193,106 +1193,183 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
     addTree(x, z, y - 0.4, rnd() < 0.9 ? 0 : 1, 1.1 + rnd() * 0.9);
   }
 
-  const buildConifer = (): THREE.BufferGeometry => {
+  const paintGeo = (geoIn: THREE.BufferGeometry, color: number): THREE.BufferGeometry => {
+    const geo = geoIn.index ? geoIn.toNonIndexed() : geoIn;
+    const c = new THREE.Color(color);
+    const count = geo.getAttribute('position').count;
+    const col = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      col[i * 3] = c.r;
+      col[i * 3 + 1] = c.g;
+      col[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return geo;
+  };
+  // v1.15: drei Baumstufen – nah mit mehr Etagen/Blättern, mittel, weit ganz leicht.
+  const buildConifer = (lod: 0 | 1 | 2): THREE.BufferGeometry => {
     const parts: THREE.BufferGeometry[] = [];
-    const paint = (geoIn: THREE.BufferGeometry, color: number): THREE.BufferGeometry => {
-      const geo = geoIn.index ? geoIn.toNonIndexed() : geoIn;
-      const c = new THREE.Color(color);
-      const count = geo.getAttribute('position').count;
-      const col = new Float32Array(count * 3);
-      for (let i = 0; i < count; i += 1) {
-        col[i * 3] = c.r;
-        col[i * 3 + 1] = c.g;
-        col[i * 3 + 2] = c.b;
+    if (lod === 0) {
+      const trunk = new THREE.CylinderGeometry(0.24, 0.34, 2.8, 8, 2);
+      trunk.translate(0, 1.4, 0);
+      parts.push(paintGeo(trunk, 0x4a3b2c));
+      const tiers: Array<[number, number, number, number, number]> = [
+        [2.3, 2.9, 2.9, 10, 0x2c4429],
+        [1.95, 2.7, 4.35, 9, 0x324e2d],
+        [1.6, 2.5, 5.55, 9, 0x395834],
+        [1.2, 2.3, 6.65, 8, 0x415f3a],
+        [0.75, 2.1, 7.75, 8, 0x496742],
+      ];
+      for (const [r, h, y, seg, color] of tiers) {
+        const cone = new THREE.ConeGeometry(r, h, seg, 2, true);
+        cone.translate(0, y, 0);
+        parts.push(paintGeo(cone, color));
       }
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      return geo;
-    };
-    const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 4, 1);
-    trunk.translate(0, 1.3, 0);
-    parts.push(paint(trunk, 0x4a3b2c));
-    const c1 = new THREE.ConeGeometry(2.2, 3.4, 5, 1);
-    c1.translate(0, 3.3, 0);
-    parts.push(paint(c1, 0x2c4429));
-    const c2 = new THREE.ConeGeometry(1.65, 3.0, 5, 1);
-    c2.translate(0, 5.2, 0);
-    parts.push(paint(c2, 0x355030));
-    const c3 = new THREE.ConeGeometry(1.05, 2.6, 5, 1);
-    c3.translate(0, 7.0, 0);
-    parts.push(paint(c3, 0x3f5c38));
+    } else if (lod === 1) {
+      const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6, 1);
+      trunk.translate(0, 1.3, 0);
+      parts.push(paintGeo(trunk, 0x4a3b2c));
+      const tiers: Array<[number, number, number, number]> = [
+        [2.2, 3.4, 3.3, 0x2c4429],
+        [1.65, 3.0, 5.2, 0x355030],
+        [1.05, 2.6, 7.0, 0x3f5c38],
+      ];
+      for (const [r, h, y, color] of tiers) {
+        const cone = new THREE.ConeGeometry(r, h, 7, 1, true);
+        cone.translate(0, y, 0);
+        parts.push(paintGeo(cone, color));
+      }
+    } else {
+      const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 4, 1);
+      trunk.translate(0, 1.3, 0);
+      parts.push(paintGeo(trunk, 0x4a3b2c));
+      const c1 = new THREE.ConeGeometry(2.2, 3.8, 5, 1, true);
+      c1.translate(0, 3.5, 0);
+      parts.push(paintGeo(c1, 0x2f4a2c));
+      const c2 = new THREE.ConeGeometry(1.3, 3.2, 5, 1, true);
+      c2.translate(0, 6.2, 0);
+      parts.push(paintGeo(c2, 0x3b5735));
+    }
     const merged = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
     return merged;
   };
-  const buildBroadleaf = (): THREE.BufferGeometry => {
+  const buildBroadleaf = (lod: 0 | 1 | 2): THREE.BufferGeometry => {
     const parts: THREE.BufferGeometry[] = [];
-    const paint = (geoIn: THREE.BufferGeometry, color: number): THREE.BufferGeometry => {
-      const geo = geoIn.index ? geoIn.toNonIndexed() : geoIn;
-      const c = new THREE.Color(color);
-      const count = geo.getAttribute('position').count;
-      const col = new Float32Array(count * 3);
-      for (let i = 0; i < count; i += 1) {
-        col[i * 3] = c.r;
-        col[i * 3 + 1] = c.g;
-        col[i * 3 + 2] = c.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      return geo;
-    };
-    const trunk = new THREE.CylinderGeometry(0.28, 0.42, 3.4, 4, 1);
-    trunk.translate(0, 1.7, 0);
-    parts.push(paint(trunk, 0x4f4030));
-    const b1 = new THREE.IcosahedronGeometry(2.5, 0);
-    b1.scale(1.05, 0.9, 1.0);
-    b1.translate(0, 5.2, 0);
-    parts.push(paint(b1, 0x49603a));
-    const b2 = new THREE.IcosahedronGeometry(1.9, 0);
-    b2.translate(0.9, 6.2, 0.4);
-    parts.push(paint(b2, 0x526b40));
+    if (lod === 0) {
+      const trunk = new THREE.CylinderGeometry(0.27, 0.42, 3.6, 8, 2);
+      trunk.translate(0, 1.8, 0);
+      parts.push(paintGeo(trunk, 0x4f4030));
+      const blobs: Array<[number, number, number, number, number]> = [
+        [2.35, 1, 0, 5.1, 0.9],
+        [1.45, 0, 1.35, 4.4, 0.9],
+        [1.4, 0, -1.3, 4.55, 0.9],
+        [1.35, 0, 0.25, 6.35, 0.95],
+        [1.25, 0, -0.65, 5.65, 0.9],
+      ];
+      const colors = [0x49603a, 0x456238, 0x557545, 0x5c7d4a, 0x4f6b3f];
+      blobs.forEach(([r, detail, x, y, sy], i) => {
+        const blob = new THREE.IcosahedronGeometry(r, detail);
+        blob.scale(1, sy, 1);
+        blob.translate(x, y, i % 2 === 0 ? 0.4 : -0.35);
+        parts.push(paintGeo(blob, colors[i]!));
+      });
+    } else if (lod === 1) {
+      const trunk = new THREE.CylinderGeometry(0.26, 0.4, 3.4, 6, 1);
+      trunk.translate(0, 1.7, 0);
+      parts.push(paintGeo(trunk, 0x4f4030));
+      const b1 = new THREE.IcosahedronGeometry(2.5, 0);
+      b1.scale(1.05, 0.9, 1.0);
+      b1.translate(0, 5.2, 0);
+      parts.push(paintGeo(b1, 0x49603a));
+      const b2 = new THREE.IcosahedronGeometry(1.9, 0);
+      b2.translate(0.9, 6.2, 0.4);
+      parts.push(paintGeo(b2, 0x526b40));
+    } else {
+      const trunk = new THREE.CylinderGeometry(0.26, 0.4, 3.4, 4, 1);
+      trunk.translate(0, 1.7, 0);
+      parts.push(paintGeo(trunk, 0x4f4030));
+      const crown = new THREE.IcosahedronGeometry(2.7, 0);
+      crown.scale(1.05, 0.9, 1.0);
+      crown.translate(0, 5.3, 0);
+      parts.push(paintGeo(crown, 0x4c663c));
+    }
     const merged = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
     return merged;
   };
   const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.12, flatShading: true });
-  disposables.push(treeMat);
+  const treeNearMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.12 });
+  disposables.push(treeMat, treeNearMat);
   const coniferDefs = trees.filter((t) => t.kind === 0);
   const broadDefs = trees.filter((t) => t.kind === 1);
-  const coniferGeo = buildConifer();
-  const broadGeo = buildBroadleaf();
-  disposables.push(coniferGeo, broadGeo);
-  const conifers = new THREE.InstancedMesh(coniferGeo, treeMat, coniferDefs.length);
-  const broadleaf = new THREE.InstancedMesh(broadGeo, treeMat, broadDefs.length);
-  conifers.name = 'wald-nadelbaeume';
-  broadleaf.name = 'wald-laubbaeume';
-  conifers.castShadow = false;
-  broadleaf.castShadow = false;
-  conifers.receiveShadow = false;
-  broadleaf.receiveShadow = false;
+  const coniferGeos = [buildConifer(0), buildConifer(1), buildConifer(2)];
+  const broadGeos = [buildBroadleaf(0), buildBroadleaf(1), buildBroadleaf(2)];
+  disposables.push(...coniferGeos, ...broadGeos);
+  interface TreeLodSet {
+    defs: TreeDef[];
+    meshes: THREE.InstancedMesh[];
+  }
+  const makeTreeLodSet = (label: string, defs: TreeDef[], geos: THREE.BufferGeometry[]): TreeLodSet => {
+    const meshes = geos.map((geo, lod) => {
+      const mat = lod === 0 ? treeNearMat : treeMat;
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, defs.length));
+      mesh.name = `wald-${label}-lod${lod}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.visible = false;
+      group.add(mesh);
+      return mesh;
+    });
+    return { defs, meshes };
+  };
+  const treeSets: TreeLodSet[] = [
+    makeTreeLodSet('nadel', coniferDefs, coniferGeos),
+    makeTreeLodSet('laub', broadDefs, broadGeos),
+  ];
   const td = new THREE.Object3D();
   const tc = new THREE.Color();
-  const placeTrees = (mesh: THREE.InstancedMesh, defs: TreeDef[]) => {
-    defs.forEach((t, i) => {
-      td.position.set(t.x, t.y, t.z);
-      td.rotation.set(0, (i * 2.39996) % (Math.PI * 2), 0);
-      td.scale.set(t.s, t.s * (0.9 + (i % 5) * 0.05), t.s);
-      td.updateMatrix();
-      mesh.setMatrixAt(i, td.matrix);
-      tc.setScalar(t.tint);
-      mesh.setColorAt(i, tc);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    group.add(mesh);
+  let lastTreeLx = Infinity;
+  let lastTreeLz = Infinity;
+  const updateTreeLod = (px: number, pz: number, force = false) => {
+    if (!force && Math.hypot(px - lastTreeLx, pz - lastTreeLz) < 10) return;
+    lastTreeLx = px;
+    lastTreeLz = pz;
+    for (const set of treeSets) {
+      const counts = [0, 0, 0];
+      set.defs.forEach((t, i) => {
+        const d = Math.hypot(t.x - px, t.z - pz);
+        const lod = d < 60 ? 0 : d < 170 ? 1 : 2;
+        const mesh = set.meshes[lod]!;
+        const idx = counts[lod]!;
+        counts[lod] = idx + 1;
+        td.position.set(t.x, t.y, t.z);
+        td.rotation.set(0, (i * 2.39996) % (Math.PI * 2), 0);
+        td.scale.set(t.s, t.s * (0.9 + (i % 5) * 0.05), t.s);
+        td.updateMatrix();
+        mesh.setMatrixAt(idx, td.matrix);
+        tc.setScalar(t.tint);
+        mesh.setColorAt(idx, tc);
+      });
+      set.meshes.forEach((mesh, lod) => {
+        mesh.count = counts[lod]!;
+        mesh.visible = counts[lod]! > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      });
+    }
   };
-  placeTrees(conifers, coniferDefs);
-  placeTrees(broadleaf, broadDefs);
+  updateTreeLod(0, 0, true);
   void HW_RADIUS;
 
   return {
-    update(dt: number) {
+    update(dt: number, playerX?: number, playerZ?: number) {
       // Leichte Wellen: Normalmap langsam verschieben.
       waterNormalTex.offset.x = (waterNormalTex.offset.x + dt * 0.012) % 1;
       waterNormalTex.offset.y = (waterNormalTex.offset.y + dt * 0.007) % 1;
+      if (playerX !== undefined && playerZ !== undefined) updateTreeLod(playerX, playerZ);
     },
     dispose() {
       for (const d of disposables) d.dispose();

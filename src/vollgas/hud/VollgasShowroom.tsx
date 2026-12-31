@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { formatMoney } from '../sim/missions.ts';
 import { TEST_DRIVE_SECONDS, dealerStock, ownsVehicle, type Garage } from '../sim/garage.ts';
-import { formatTopSpeed, getVehicle, vehicleModelUrl, type VehicleId } from '../sim/vehicles.ts';
+import { estimateZeroToHundred } from '../sim/tuning.ts';
+import { VEHICLES, formatTopSpeed, getVehicle, vehicleModelUrl, type VehicleId } from '../sim/vehicles.ts';
 
 interface VollgasShowroomProps {
   money: number;
@@ -25,16 +26,26 @@ interface DisplayCar {
   yaw: number;
 }
 
-/** Sieben echte Fahrzeugmodelle stehen im begehbaren Raum (v1.13 mit beiden Elektroautos). */
-const DISPLAY: DisplayCar[] = [
-  { id: 'rally', x: -7.2, z: -3.4, yaw: 0.35 },
-  { id: 'keks', x: -2.2, z: -3.8, yaw: 0.15 },
-  { id: 'summ', x: 0.2, z: 3.0, yaw: 3.05 },
-  { id: 'coupe90', x: 3.0, z: -3.8, yaw: -0.2 },
-  { id: 'suv', x: 7.6, z: -3.2, yaw: -0.4 },
-  { id: 'pfeil', x: -4.6, z: 3.0, yaw: 2.75 },
-  { id: 'sturm', x: 4.4, z: 3.2, yaw: 2.95 },
-];
+/** v1.15: Alle Fahrzeuge aus dem Sortiment stehen im begehbaren Raum. */
+const DISPLAY: DisplayCar[] = (() => {
+  const out: DisplayCar[] = [];
+  const perRow = 6;
+  const spacing = 4.0;
+  const rowZ = [4.8, -0.6, -6.0];
+  for (let row = 0; row * perRow < VEHICLES.length; row += 1) {
+    const slice = VEHICLES.slice(row * perRow, (row + 1) * perRow);
+    const startX = -((slice.length - 1) * spacing) / 2;
+    slice.forEach((spec, col) => {
+      out.push({
+        id: spec.id,
+        x: startX + col * spacing,
+        z: rowZ[row] ?? -6.0,
+        yaw: (col % 2 === 0 ? 0.16 : -0.16),
+      });
+    });
+  }
+  return out;
+})();
 
 type MoveState = { fwd: boolean; back: boolean; left: boolean; right: boolean };
 const TOUCH: MoveState = { fwd: false, back: false, left: false, right: false };
@@ -44,7 +55,10 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [nearId, setNearId] = useState<VehicleId | null>(null);
+  const [pickedId, setPickedId] = useState<VehicleId | null>(null);
   const [loadedCount, setLoadedCount] = useState(0);
+  const pickedRef = useRef<VehicleId | null>(null);
+  pickedRef.current = pickedId;
   const stateRef = useRef({ money, garage, testDrive, nearId });
   stateRef.current = { money, garage, testDrive, nearId };
   const cbRef = useRef({ onBuy, onTestDrive, onDrive, onClose });
@@ -195,6 +209,10 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
           nz += dz * push;
         }
       }
+      if ((Math.abs(nx - px) > 0.0005 || Math.abs(nz - pz) > 0.0005) && pickedRef.current) {
+        pickedRef.current = null;
+        setPickedId(null);
+      }
       px = nx;
       pz = nz;
       camera.position.set(px, eye, pz);
@@ -233,9 +251,10 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
   }, []);
 
   const nearCar = nearId ? getVehicle(nearId) : null;
-  const nearOwned = nearCar ? ownsVehicle(garage, nearCar.id) : false;
-  const nearActive = nearCar ? garage.active === nearCar.id : false;
-  const nearShort = nearCar ? Math.max(0, nearCar.price - money) : 0;
+  const shownCar = pickedId ? getVehicle(pickedId) : nearCar;
+  const nearOwned = shownCar ? ownsVehicle(garage, shownCar.id) : false;
+  const nearActive = shownCar ? garage.active === shownCar.id : false;
+  const nearShort = shownCar ? Math.max(0, shownCar.price - money) : 0;
   const stock = dealerStock();
 
   return (
@@ -263,6 +282,25 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
         </div>
       )}
 
+      {/* v1.15: alle Autos anklickbar – Name, Preis und Werte erscheinen sofort. */}
+      <div data-testid="vollgas-showroom-picks" className="absolute inset-x-3 top-28 z-20 mx-auto flex max-w-4xl gap-1.5 overflow-x-auto pb-1 sm:top-[5.5rem]">
+        {DISPLAY.map((d) => {
+          const spec = getVehicle(d.id);
+          const active = shownCar?.id === d.id;
+          return (
+            <button
+              key={d.id}
+              type="button"
+              data-testid={`vollgas-showroom-pick-${d.id}`}
+              onClick={() => { pickedRef.current = d.id; setPickedId(d.id); }}
+              className={`min-h-[34px] shrink-0 rounded-full border px-2.5 text-[11px] font-bold backdrop-blur transition-colors ${active ? 'border-amber-300 bg-amber-300/25 text-amber-100' : 'border-white/15 bg-black/60 text-white/75 hover:border-amber-300/50'}`}
+            >
+              {spec.name}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Touch-Bewegungsknöpfe am Handy */}
       <div className="absolute bottom-3 left-3 grid grid-cols-3 gap-1.5 sm:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {([
@@ -286,27 +324,28 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
       </div>
 
       {/* Preis und Kaufen, sobald man nah am Auto steht */}
-      {nearCar ? (
+      {shownCar ? (
         <div data-testid="vollgas-showroom-near" className="absolute inset-x-2 bottom-3 z-10 mx-auto max-w-md rounded-xl border border-amber-300/50 bg-black/80 p-3 backdrop-blur sm:inset-x-auto sm:right-4 sm:bottom-4 sm:left-auto">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300">{nearCar.vehicleClass}</p>
-              <p className="text-lg font-extrabold leading-tight" data-testid="vollgas-showroom-car-name">{nearCar.name}</p>
-              <p className="text-xs text-white/65">{nearCar.ps} PS · {formatTopSpeed(nearCar)}</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300">{shownCar.vehicleClass}</p>
+              <p className="text-lg font-extrabold leading-tight" data-testid="vollgas-showroom-car-name">{shownCar.name}</p>
+              <p data-testid="vollgas-showroom-car-values" className="text-xs text-white/70">{shownCar.ps} PS · {formatTopSpeed(shownCar)} · {shownCar.driveLabel} · {shownCar.gearboxLabel}</p>
+              <p className="text-[11px] text-white/55">0–100 km/h: {estimateZeroToHundred(shownCar).toFixed(1).replace('.', ',')} s</p>
             </div>
-            <p className="font-display text-2xl font-extrabold text-amber-200" data-testid="vollgas-showroom-price">{nearCar.price === 0 ? 'Gratis' : formatMoney(nearCar.price)}</p>
+            <p className="font-display text-2xl font-extrabold text-amber-200" data-testid="vollgas-showroom-price">{shownCar.price === 0 ? 'Gratis' : formatMoney(shownCar.price)}</p>
           </div>
           {nearOwned ? (
-            <button type="button" data-testid="vollgas-showroom-drive" onClick={() => onDrive(nearCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm">
+            <button type="button" data-testid="vollgas-showroom-drive" onClick={() => onDrive(shownCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm">
               {nearActive ? 'In Garage · Fahren' : 'In Garage stellen und fahren'}
             </button>
           ) : (
             <>
-              <button type="button" data-testid="vollgas-showroom-buy" disabled={nearShort > 0} onClick={() => onBuy(nearCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm disabled:opacity-45">
-                {nearShort > 0 ? `Es fehlen ${formatMoney(nearShort)}` : `Kaufen · ${formatMoney(nearCar.price)}`}
+              <button type="button" data-testid="vollgas-showroom-buy" disabled={nearShort > 0} onClick={() => onBuy(shownCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm disabled:opacity-45">
+                {nearShort > 0 ? `Es fehlen ${formatMoney(nearShort)}` : `Kaufen · ${formatMoney(shownCar.price)}`}
               </button>
               {nearShort === 0 && (
-                <button type="button" data-testid="vollgas-showroom-test" onClick={() => onTestDrive(nearCar.id)} className="vg-btn vg-btn-secondary mt-1.5 min-h-[42px] w-full text-xs">
+                <button type="button" data-testid="vollgas-showroom-test" onClick={() => onTestDrive(shownCar.id)} className="vg-btn vg-btn-secondary mt-1.5 min-h-[42px] w-full text-xs">
                   Probefahrt ({TEST_DRIVE_SECONDS} s) starten
                 </button>
               )}

@@ -661,6 +661,8 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       envMapIntensity: 0.15,
     }),
   );
+  // v1.15: echte 3D-Baumkronen mit drei Detailstufen statt Pappaufsteller-Kreuzen.
+  const canopyMat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.15 }));
   const guardrailMat = keep(
     new THREE.MeshStandardMaterial({ color: 0xaeb3b8, roughness: 0.42, metalness: 0.75, envMapIntensity: 1.0, side: THREE.DoubleSide }),
   );
@@ -2313,12 +2315,12 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   );
   const trunkGeo = keep(new THREE.CylinderGeometry(0.13, 0.24, 3.8, 6).translate(0, 1.9, 0));
 
+  const cityTrees: Array<{ x: number; z: number; s: number; tint: V3 }> = [];
   const addTree = (x: number, z: number, scale: number) => {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), yawQuat(rng() * Math.PI * 2), new THREE.Vector3(scale, scale, scale));
     bTrunks.addGeometry(trunkGeo, m, colorWhite);
     const tint: V3 = [0.8 + rng() * 0.24, 0.86 + rng() * 0.18, 0.74 + rng() * 0.2];
-    tmpMatrix.compose(new THREE.Vector3(x, 4.7 * scale, z), yawQuat(rng() * Math.PI * 2), new THREE.Vector3(5.3 * scale, 5.5 * scale, 5.3 * scale));
-    bFoliage.addGeometry(foliageGeo, tmpMatrix, tint);
+    cityTrees.push({ x, z, s: scale, tint });
   };
   const addBush = (x: number, z: number, scale: number) => {
     const tint: V3 = [0.78 + rng() * 0.2, 0.84 + rng() * 0.16, 0.72 + rng() * 0.2];
@@ -2680,6 +2682,74 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   addBuilt(bSigns, signMat, 'signs', { cast: false, receive: true });
   addBuilt(bTrunks, trunkMat, 'tree-trunks', { cast: false, receive: true });
   addBuilt(bFoliage, foliageMat, 'foliage', { cast: false, receive: false });
+
+  // v1.15: Baumkronen in drei Stufen (nah rund und dicht, mittel, weit ganz leicht).
+  const buildCanopyGeo = (blobs: Array<{ r: number; detail: 0 | 1; x: number; y: number; z: number; sy?: number; color: number }>): THREE.BufferGeometry => {
+    const b = new Builder();
+    for (const blob of blobs) {
+      const ic = new THREE.IcosahedronGeometry(blob.r, blob.detail);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(blob.x, blob.y, blob.z), new THREE.Quaternion(), new THREE.Vector3(1, blob.sy ?? 1, 1));
+      b.addGeometry(ic, m, rgb(blob.color));
+      ic.dispose();
+    }
+    return b.build();
+  };
+  const canopyNearGeo = keep(buildCanopyGeo([
+    { r: 2.25, detail: 1, x: 0, y: 5.0, z: 0, sy: 0.9, color: 0x4d6b3d },
+    { r: 1.45, detail: 0, x: 1.35, y: 4.35, z: 0.65, color: 0x456238 },
+    { r: 1.4, detail: 0, x: -1.3, y: 4.55, z: -0.55, color: 0x557545 },
+    { r: 1.35, detail: 0, x: 0.25, y: 6.35, z: 0.25, color: 0x5c7d4a },
+    { r: 1.25, detail: 0, x: -0.7, y: 5.7, z: 1.15, color: 0x48653b },
+  ]));
+  const canopyMidGeo = keep(buildCanopyGeo([
+    { r: 2.5, detail: 0, x: 0, y: 5.0, z: 0, sy: 0.9, color: 0x4d6b3d },
+    { r: 1.55, detail: 0, x: 1.25, y: 4.55, z: 0.55, color: 0x557545 },
+    { r: 1.5, detail: 0, x: -1.15, y: 5.35, z: -0.5, color: 0x456238 },
+  ]));
+  const canopyFarGeo = keep(buildCanopyGeo([
+    { r: 2.7, detail: 0, x: 0, y: 5.1, z: 0, sy: 0.9, color: 0x4d6b3d },
+  ]));
+  const canopyGeos = [canopyNearGeo, canopyMidGeo, canopyFarGeo];
+  const canopyMeshes = canopyGeos.map((geo, lod) => {
+    const mesh = new THREE.InstancedMesh(geo, canopyMat, Math.max(1, cityTrees.length));
+    mesh.name = `stadtbaumkrone-lod${lod}`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    return mesh;
+  });
+  const canopyDummy = new THREE.Object3D();
+  const canopyColor = new THREE.Color();
+  let canopyLx = Infinity;
+  let canopyLz = Infinity;
+  const updateTreeCanopyLod = (px: number, pz: number, force = false) => {
+    if (!force && Math.hypot(px - canopyLx, pz - canopyLz) < 8) return;
+    canopyLx = px;
+    canopyLz = pz;
+    const counts = [0, 0, 0];
+    for (const t of cityTrees) {
+      const d = Math.hypot(t.x - px, t.z - pz);
+      const lod = d < 55 ? 0 : d < 160 ? 1 : 2;
+      const mesh = canopyMeshes[lod]!;
+      const idx = counts[lod]!;
+      counts[lod] = idx + 1;
+      canopyDummy.position.set(t.x, 0, t.z);
+      canopyDummy.rotation.set(0, (idx * 2.39996) % (Math.PI * 2), 0);
+      canopyDummy.scale.setScalar(t.s);
+      canopyDummy.updateMatrix();
+      mesh.setMatrixAt(idx, canopyDummy.matrix);
+      canopyColor.setRGB(t.tint[0], t.tint[1], t.tint[2]);
+      mesh.setColorAt(idx, canopyColor);
+    }
+    canopyMeshes.forEach((mesh, lod) => {
+      mesh.count = counts[lod]!;
+      mesh.visible = counts[lod]! > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
+  };
   addBuilt(bBenches, benchMat, 'benches', { cast: false, receive: true });
   addBuilt(bGuardrail, guardrailMat, 'guardrails', { cast: false, receive: false });
   addBuilt(bHillsGrass, hillGrassMat, 'hills-grass', { cast: false, receive: true });
@@ -2799,6 +2869,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const update = (dt: number, playerX: number, playerZ: number): void => {
     harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
+    updateTreeCanopyLod(playerX, playerZ);
     // Fenster-LOD v1.7: frueher auf die grobe Stufe (2 Dreiecke pro Fenster).
     const LOD_ENTER = 26 * 26;
     const LOD_LEAVE = 34 * 34;
