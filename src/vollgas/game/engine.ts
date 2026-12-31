@@ -502,6 +502,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let batterySaveTimer = 0;
   let regenActive = false;
   let charging: { stationId: string; x: number; z: number; fromKwh: number; toKwh: number; elapsed: number; duration: number } | null = null;
+  let spikeTimer = 0;
   const saveFuelStore = () => {
     if (typeof window === 'undefined') return;
     try {
@@ -1379,11 +1380,25 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const fuelPrevZ = state.z;
     const speedBefore = state.speed;
     if (!paused) {
+      if (spikeTimer > 0) {
+        spikeTimer = Math.max(0, spikeTimer - dt);
+        lastDrive.throttle *= 0.5;
+      }
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
         wet: isWetMood(mood),
         isBlocked: (bx, bz) => world!.isBlocked(bx, bz) || (police ? police.blocksAt(bx, bz) : false),
       }));
+      if (spikeTimer > 0) {
+        // Platter Reifen (v1.14): 4,5 s deutlich weniger Vortrieb und zusätzlicher Rollwiderstand.
+        const v = Math.hypot(state.vx, state.vz);
+        if (v > 0.001) {
+          const scale = Math.max(0, v - 3.2 * dt) / v;
+          state.vx *= scale;
+          state.vz *= scale;
+          state.speed *= scale;
+        }
+      }
       if (devAutopilot && raceSession?.route) {
         // Nur Test-Autopilot: weiche Leitplanke, damit der Wagen in engen Gassen nicht in der Wand hängt.
         const r = raceSession.route;
@@ -1621,7 +1636,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       });
       for (const ev of pev) {
         if (ev.type === 'spike') {
+          state.vx *= SPIKE_SLOW_FACTOR;
+          state.vz *= SPIKE_SLOW_FACTOR;
           state.speed *= SPIKE_SLOW_FACTOR;
+          spikeTimer = 4.5;
           trauma = Math.min(1, trauma + 0.25);
           audio.bump(0.8);
         } else if (ev.type === 'caught') {
@@ -1963,6 +1981,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           police: police
             ? {
                 ...police.debug(),
+                spikeList: police.spikes.map((s) => ({ x: Math.round(s.x * 10) / 10, z: Math.round(s.z * 10) / 10, used: s.used })),
                 heliPos: { x: Math.round(police.heli.x * 10) / 10, z: Math.round(police.heli.z * 10) / 10, y: Math.round(police.heli.y * 10) / 10 },
                 light: { x: Math.round(police.heli.lightX * 10) / 10, z: Math.round(police.heli.lightZ * 10) / 10 },
                 lastKnown: { x: Math.round(police.lastKnownX * 10) / 10, z: Math.round(police.lastKnownZ * 10) / 10 },
@@ -1972,6 +1991,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           physics: {
             speed: Math.round(state.speed * 100) / 100,
             kmh: Math.round(state.speed * 36) / 10,
+            puncture: Math.round(spikeTimer * 10) / 10,
             lateralSpeed: Math.round(state.lateralSpeed * 100) / 100,
             yawRate: Math.round(state.yawRate * 1000) / 1000,
             rpm: Math.round(state.rpm),

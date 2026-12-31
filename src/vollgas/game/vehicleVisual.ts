@@ -116,7 +116,9 @@ export function buildVehicleVisual(spec: VehicleSpec, scene: THREE.Group): Vehic
   model.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = true;
+    // v1.14: Performance – Fahrzeugmodelle werfen keinen eigenen Schatten mehr (der Kontaktschatten unten reicht),
+    // sonst kostet jedes Detail-Modell im Schattenlauf noch einmal 100+ Draw-Calls und ~130k Dreiecke.
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const next = mats.map((rawMat) => {

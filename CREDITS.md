@@ -1,5 +1,15 @@
 # Credits – FMPlays
 
+## Vollgas v1.14 – Schlankere Tankstellen, echte Reifenplatten, saubere Verfolger
+
+Eigene Umsetzung ohne fremde Marken: Tankstellen und Landschaft mit deutlich weniger Draw-Calls
+und Dreiecken (Fahrzeugmodelle werfen keinen doppelten Schatten mehr, Bäume, Sträucher und Schilf
+sind schlanker gebaut), Nagelbänder machen Reifen für 4,5 Sekunden platt (weniger Gas, mehr
+Rollwiderstand, sofortiger Tempoeinbruch), Straßensperren blockieren zuverlässig und lassen sich
+umfahren, Verfolger bleiben an Wänden hängen statt durchzufahren, und die Sirene wird mit
+Abstand hörbar leiser. Wer mit genug Tempo und Abstand unterwegs ist, kann Fahndungsstufe 5
+abschütteln – der Hubschrauber verschwindet mit sinkender Stufe.
+
 ## Vollgas v1.13 – Elektroautos
 
 Eigene Umsetzung ohne fremde Marken: zwei Elektroautos (Keks E und Summ 45) als eigene Klasse

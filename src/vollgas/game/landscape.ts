@@ -317,7 +317,7 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
       g.translate(ox, h / 2, oz);
       if (tilt) g.rotateZ(tilt);
       reedParts.push(reedPaint(g, 0x6b7a4a));
-      const head = new THREE.ConeGeometry(0.09, 0.42, 5, 1);
+      const head = new THREE.ConeGeometry(0.09, 0.42, 4, 1);
       head.translate(ox, h + 0.12, oz);
       reedParts.push(reedPaint(head, 0x7d6a44));
     }
@@ -1035,7 +1035,7 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
     buildBoxes(decoTrim, trimMat, 'fassaden-und-farben');
     buildBoxes(decoDark, darkMat, 'dunkle-deko');
 
-    const bushGeo = new THREE.IcosahedronGeometry(1, 1);
+    const bushGeo = new THREE.IcosahedronGeometry(1, 0);
     const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, flatShading: true, envMapIntensity: 0.35 });
     disposables.push(bushGeo, bushMat);
     if (decoBush.length) {
@@ -1208,16 +1208,16 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       return geo;
     };
-    const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 5, 1);
+    const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 4, 1);
     trunk.translate(0, 1.3, 0);
     parts.push(paint(trunk, 0x4a3b2c));
-    const c1 = new THREE.ConeGeometry(2.2, 3.4, 7, 1);
+    const c1 = new THREE.ConeGeometry(2.2, 3.4, 5, 1);
     c1.translate(0, 3.3, 0);
     parts.push(paint(c1, 0x2c4429));
-    const c2 = new THREE.ConeGeometry(1.65, 3.0, 7, 1);
+    const c2 = new THREE.ConeGeometry(1.65, 3.0, 5, 1);
     c2.translate(0, 5.2, 0);
     parts.push(paint(c2, 0x355030));
-    const c3 = new THREE.ConeGeometry(1.05, 2.6, 7, 1);
+    const c3 = new THREE.ConeGeometry(1.05, 2.6, 5, 1);
     c3.translate(0, 7.0, 0);
     parts.push(paint(c3, 0x3f5c38));
     const merged = mergeGeometries(parts, false)!;
@@ -1239,19 +1239,16 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       return geo;
     };
-    const trunk = new THREE.CylinderGeometry(0.28, 0.42, 3.4, 5, 1);
+    const trunk = new THREE.CylinderGeometry(0.28, 0.42, 3.4, 4, 1);
     trunk.translate(0, 1.7, 0);
     parts.push(paint(trunk, 0x4f4030));
     const b1 = new THREE.IcosahedronGeometry(2.5, 0);
     b1.scale(1.05, 0.9, 1.0);
     b1.translate(0, 5.2, 0);
     parts.push(paint(b1, 0x49603a));
-    const b2 = new THREE.IcosahedronGeometry(1.8, 0);
-    b2.translate(1.2, 6.4, 0.5);
+    const b2 = new THREE.IcosahedronGeometry(1.9, 0);
+    b2.translate(0.9, 6.2, 0.4);
     parts.push(paint(b2, 0x526b40));
-    const b3 = new THREE.IcosahedronGeometry(1.7, 0);
-    b3.translate(-1.1, 6.0, -0.6);
-    parts.push(paint(b3, 0x425836));
     const merged = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
     return merged;
