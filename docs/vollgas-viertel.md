@@ -43,6 +43,27 @@ Kartenanzeige in `src/vollgas/hud/VollgasMinimap.tsx`.
   `hafenrundkurs` (7 Ringe, mittel, 1.300 €), `kai-zeitrennen` (5 Ringe, mittel, 1.000 €),
   `gassen-sprint` (10 Ringe, hart, 1.900 €).
 
+## v1.1: Licht, Fassaden und Auftrags-Sperren
+
+- **Hafenlicht:** Abend-Sonne etwas schwächer, Bloom erst ab höherer Schwelle (1,06 statt 0,9),
+  Wasser deutlich matter und dunkler (Rauheit 0,3, Klarlack 0,3, Umgebung 0,55). Die
+  Wasserfläche spiegelt die Sonne als schmalen Streifen statt als weiße Wand. Tag und Regen
+  bekommen eigene Wasserfarben und Spiegelwerte.
+- **Altstadt-Fassaden:** Jedes Haus hat jetzt echte Fensterrahmen (zwei Pfosten, Sturz),
+  vorstehende Sohlbänke, teils Fensterläden und Blumenkästen. Haustüren haben Holzrahmen,
+  Füllungen, Klinke und zwei Steinstufen. Dazu Traufen mit Rinne und Fallrohr, Hängeschilder,
+  Markisen, Wandlaternen, Sitzgruppen mit Tisch und Stühlen sowie Wäscheleinen über den Gassen.
+  Drei Putz-/Backstein-Paletten je Gasse, zwei bis drei Geschosse und leicht versetzte
+  Fassaden brechen die Reihen auf. Rinnsteine und Bordsteine an den Gassenrändern geben Tiefe.
+- **Türen im Shader:** Die Fassaden-Shader bekommen ein Attribut `aDoor`, damit unter der Tür
+  kein Erdgeschossfenster mehr herausragt.
+- **Aufträge:** `kai-zeitrennen` ist leicht und ab 0 ★ frei, `hafenrundkurs` ab 1 ★,
+  `gassen-sprint` ab 2 ★. Gesperrte Aufträge bleiben ausgegraut mit „ab X ★“ im Menü sichtbar.
+  Die Sternezeile nennt die nächste Freischaltung mit Namen; der Start ist auch im Code gesperrt.
+- **Leuchtfleck:** Weicheres Scheinwerferlicht, matteres Brunnen-Gestein und dunkleres
+  Brunnenwasser der Altstadt; Bloom im Abendlicht erst über 1,06. Der helle Fleck vor dem
+  Brunnen ist weg.
+
 ## Performance
 
 Alles Wiederholte ist verschmolzen oder instanced: Container und Poller als InstancedMesh,

@@ -468,6 +468,8 @@ export default function VollgasPage() {
     (id: string) => {
       const engine = engineRef.current;
       if (!engine) return;
+      const def = getMission(id);
+      if (!def || totalStars(saveRef.current) < def.requiredStars) return;
       engine.setMissionTarget(id, id === dailyId);
       engine.setDealerTarget(false);
       setMissionsOpen(false);
@@ -482,6 +484,8 @@ export default function VollgasPage() {
     (id: string) => {
       const engine = engineRef.current;
       if (!engine) return;
+      const def = getMission(id);
+      if (!def || totalStars(saveRef.current) < def.requiredStars) return;
       engine.startMission(id, id === dailyId);
       setMissionsOpen(false);
       engine.startAudio();
