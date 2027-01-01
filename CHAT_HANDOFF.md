@@ -14,7 +14,8 @@
 - **Handy 390×844 (nur emuliert, kein echtes Gerät):** Fluchtfahrt-HUD sichtbar, `innerWidth 390 / scrollWidth 390`, HUD `vollgas-version` = v1.20, Mission-HUD 203×149 px bei x175/y301, kein Testid außerhalb des Viewports; Screenshot `vollgas-v120-handy-390.png`. Keine Touch-Fahrt, nur Layout/HUD.
 - **Screenshots (4):** `docs/screenshots/vollgas-v120-rennen-stadt.png`, `-fluchtfahrt.png`, `-kurierhatz.png`, `-handy-390.png`.
 - **Tests:** `npx tsc --noEmit` grün; `npx vitest run` **217/217** (21 Dateien); `npm test` **130/130**; `npm run build` grün (nur bekannte Chunk-Warnung >500 kB, `VollgasPage-B-isJkJL.js`).
-- **Ehrlich offen:** Alle Fahrten mit externem Tastatur-Regel-Skript (echte KeyboardEvents, kein Autopilot-Modus, aber kein freihändiges Fahren); Abstände aus KI-Position/Solltempo geschätzt; Handy 390 nur CDP-emuliert und ohne Touch-Fahrt; Fluchtfahrt-Erfolg mit DEV-Telemetrie zum Umfahren der Sperren (Steuerung per A/D, kein Stufen-Hook); Live-Prüfung folgt nach Push.
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit 662a130):** HTML lädt `assets/main-sK5rklp8.js` → `assets/VollgasPage-B-isJkJL.js` (579.392 Bytes, 2× v1.20, 0× v1.19, 0× `__vollgasDebug`). Browser auf der Live-Seite: Titel „Vollgas v1.20 – FMPlays“, HUD `vollgas-version` = „v1.20“, `__vollgasDebug` nicht vorhanden, Aufträge-Knopf vorhanden.
+- **Ehrlich offen:** Alle Fahrten mit externem Tastatur-Regel-Skript (echte KeyboardEvents, kein Autopilot-Modus, aber kein freihändiges Fahren); Abstände aus KI-Position/Solltempo geschätzt; Handy 390 nur CDP-emuliert und ohne Touch-Fahrt; Fluchtfahrt-Erfolg mit DEV-Telemetrie zum Umfahren der Sperren (Steuerung per A/D, kein Stufen-Hook).
 
 ## Runde: Vollgas v1.19 (01.01.2027) – drei Rennen gewinnbar, Drift bis Gold, Autobahn mit Spurwechsel
 
