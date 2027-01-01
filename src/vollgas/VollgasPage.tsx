@@ -45,6 +45,14 @@ import {
   type TuningStore,
 } from './sim/tuning.ts';
 import {
+  DAMAGE_STORAGE_KEY,
+  emptyDamageStore,
+  parseDamageStore,
+  repairVehicle,
+  serializeDamageStore,
+  type DamageStore,
+} from './sim/damage.ts';
+import {
   PROGRESS_STORAGE_KEY,
   applyMissionResult,
   dailyMissionFor,
@@ -150,6 +158,15 @@ function readTuning(): TuningStore {
   }
 }
 
+function readDamage(): DamageStore {
+  if (typeof window === 'undefined') return emptyDamageStore();
+  try {
+    return parseDamageStore(window.localStorage.getItem(DAMAGE_STORAGE_KEY));
+  } catch {
+    return emptyDamageStore();
+  }
+}
+
 function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapshot {
   const vehicle = getVehicle(vehicleId);
   return {
@@ -196,6 +213,7 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     police: { level: 0, maxLevel: 5, heat: 0, heatPercent: 0, chaseUnits: 0, totalUnits: 0, helicopter: false, seen: false, unseen: 0, grace: 0, bust: 0, message: null, messageKey: 0, sirenDistance: null },
     npcNear: null,
     npcDialog: null,
+    damage: { condition: 100, level: 'none', powerFactor: 1, maxSpeedFactor: 1, steerFactor: 1, smoke: 0, stalled: false, stuttering: false },
   };
 }
 
@@ -266,6 +284,8 @@ export default function VollgasPage() {
   if (!initialGarageRef.current) initialGarageRef.current = readGarage();
   const initialTuningRef = useRef<TuningStore | null>(null);
   if (!initialTuningRef.current) initialTuningRef.current = readTuning();
+  const initialDamageRef = useRef<DamageStore | null>(null);
+  if (!initialDamageRef.current) initialDamageRef.current = readDamage();
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -292,6 +312,8 @@ export default function VollgasPage() {
   const [dealerNotice, setDealerNotice] = useState<string | null>(null);
   const tuningRef = useRef<TuningStore>(initialTuningRef.current);
   const [tuning, setTuning] = useState<TuningStore>(initialTuningRef.current);
+  const damageRef = useRef<DamageStore>(initialDamageRef.current);
+  const [damage, setDamage] = useState<DamageStore>(initialDamageRef.current);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [workshopNotice, setWorkshopNotice] = useState<string | null>(null);
   const [missionsOpen, setMissionsOpen] = useState(false);
@@ -328,6 +350,10 @@ export default function VollgasPage() {
   const saveTuning = useCallback((next: TuningStore) => {
     tuningRef.current = next;
     setTuning(next);
+  }, []);
+  const saveDamage = useCallback((next: DamageStore) => {
+    damageRef.current = next;
+    setDamage(next);
   }, []);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -392,6 +418,15 @@ export default function VollgasPage() {
       // Speichern ist optional.
     }
   }, [tuning]);
+
+  // v1.26: Schadensstände (pro Auto) in eigenem Schlüssel sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DAMAGE_STORAGE_KEY, serializeDamageStore(damage));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [damage]);
 
   useEffect(() => {
     if (!toast) return;
@@ -587,8 +622,9 @@ export default function VollgasPage() {
     [showToast],
   );
 
-  const engineCbRef = useRef({ finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward });
-  engineCbRef.current = { finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward };
+  const handleDamageChange = useCallback((next: DamageStore) => saveDamage(next), [saveDamage]);
+  const engineCbRef = useRef({ finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward, damage: handleDamageChange });
+  engineCbRef.current = { finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward, damage: handleDamageChange };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -931,6 +967,31 @@ export default function VollgasPage() {
     [commitSave, saveTuning, showToast],
   );
 
+  const handleRepair = useCallback(() => {
+    const currentGarage = garageRef.current ?? emptyGarage();
+    const currentMoney = (progressRef.current ?? { money: 0, best: {} }).money;
+    const result = repairVehicle(damageRef.current, currentGarage.active, currentMoney);
+    if (!result.ok) {
+      if (result.reason === 'not-enough-money') {
+        setWorkshopNotice(`Nicht genug Geld. Es fehlen ${formatMoney(result.shortfall)} für die Reparatur.`);
+      } else if (result.reason === 'not-needed') {
+        setWorkshopNotice('Dein Auto ist schon in Bestzustand (100 %).');
+      }
+      return;
+    }
+    const current = progressRef.current ?? { money: 0, best: {} };
+    commitSave({ ...current, money: result.money });
+    saveDamage(result.store);
+    engineRef.current?.setDamage(result.store);
+    setWorkshopNotice(null);
+    const vehicleName = getVehicle(currentGarage.active).name;
+    showToast({
+      kind: 'success',
+      title: 'Reparatur abgeschlossen',
+      text: `-${formatMoney(result.cost)} · ${vehicleName} wieder 100 % · kein Qualm mehr`,
+    });
+  }, [commitSave, saveDamage, showToast]);
+
   const handleSelectMood = useCallback((next: MoodId) => {
     // Eine feste Stimmung schaltet die dynamische Tageszeit aus.
     setDynamic(false);
@@ -1086,6 +1147,7 @@ export default function VollgasPage() {
         dynamic: initial.dynamic,
         steeringAssist: initial.assist,
         tuning: initialTuningRef.current!,
+        damage: initialDamageRef.current!,
         onProgress: (fraction) => setLoadProgress(fraction),
         onReady: () => setLoading(false),
         onError: (message) => {
@@ -1102,6 +1164,7 @@ export default function VollgasPage() {
         onCaught: (fine, level) => engineCbRef.current.caught(fine, level),
         onNpcReward: (reward) => engineCbRef.current.npcReward(reward),
         onTestDriveEnd: (info) => engineCbRef.current.testEnd(info),
+        onDamageChange: (store) => engineCbRef.current.damage(store),
       });
     } catch (err) {
       console.error('[Vollgas] Start fehlgeschlagen:', err);
@@ -1192,6 +1255,7 @@ export default function VollgasPage() {
             onAbortMission={handleAbortMission}
             owned={garage.owned}
             tuning={tuning}
+            damage={damage}
             onOpenDealer={handleOpenDealer}
             onOpenWorkshop={handleOpenWorkshop}
             onToggleDealerTarget={handleToggleDealerTarget}
@@ -1254,6 +1318,7 @@ export default function VollgasPage() {
           owned={garage.owned}
           garage={garage}
           tuning={tuning}
+          damage={damage}
           testDrive={snapshot.testDrive}
           dealerNotice={dealerNotice}
           onBuy={handleBuyVehicle}
@@ -1285,11 +1350,13 @@ export default function VollgasPage() {
         <VollgasWerkstatt
           garage={garage}
           tuning={tuning}
+          damage={damage}
           money={save.money}
           notice={workshopNotice}
           onClose={closeWorkshop}
           onBuyUpgrade={handleBuyUpgrade}
           onBuyPaint={handleBuyPaint}
+          onRepair={handleRepair}
         />
       )}
 
@@ -1322,7 +1389,7 @@ export default function VollgasPage() {
           }`}
         >
           <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-75">
-            {toast.kind === 'success' ? (toast.title.startsWith('Gekauft') ? 'Garage' : 'Auftrag geschafft') : toast.kind === 'fail' ? 'Fehlschlag' : 'Info'}
+            {toast.kind === 'success' ? (toast.title.startsWith('Gekauft') ? 'Garage' : toast.title.startsWith('Reparatur') ? 'Werkstatt' : 'Auftrag geschafft') : toast.kind === 'fail' ? 'Fehlschlag' : 'Info'}
           </p>
           <p className="mt-0.5 text-base font-extrabold leading-tight">{toast.title}</p>
           <p className="mt-1 font-mono text-xs font-bold">{toast.text}</p>

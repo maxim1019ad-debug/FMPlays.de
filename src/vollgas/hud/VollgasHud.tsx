@@ -3,6 +3,7 @@ import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageC
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { hasAnyTuning, statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
+import { conditionFor, type DamageStore } from '../sim/damage.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud, type MissionType } from '../sim/missions.ts';
 import type { StuntMode } from '../sim/stuntpark.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
@@ -55,6 +56,8 @@ interface VollgasHudProps {
   owned: VehicleId[];
   /** Tuning-Stände aller Autos für die Anzeige in der Garage. */
   tuning: TuningStore;
+  /** Schadensstände aller Autos für die Garagenliste (v1.26). */
+  damage: DamageStore;
   onOpenDealer: () => void;
   onOpenWorkshop: () => void;
   onToggleDealerTarget: () => void;
@@ -337,6 +340,7 @@ export function VollgasHud({
   onAbortMission,
   owned,
   tuning,
+  damage,
   onOpenDealer,
   onOpenWorkshop,
   onToggleDealerTarget,
@@ -368,9 +372,10 @@ export function VollgasHud({
           zeroBase: stats.zeroBase,
           tunedAny: hasAnyTuning(car),
           summary: tuningSummary(car),
+          condition: conditionFor(damage, id),
         };
       }),
-    [owned, tuning],
+    [owned, tuning, damage],
   );
   const moodLabel = `${weatherMoodLabel(snapshot.mood)}${snapshot.dynamic ? ' · Dynamisch' : ''}`;
   const showStats = statsVisible();
@@ -380,6 +385,8 @@ export function VollgasHud({
   const fuel = snapshot.fuel;
   const isEV = fuel.electric;
   const fuelPct = Math.round(fuel.percent);
+  const damageCondition = snapshot.damage.condition;
+  const damageColor = damageCondition >= 80 ? '#3f9c63' : damageCondition >= 50 ? '#c6a15b' : '#b54b3c';
   const station = snapshot.station;
   const chargeStation = snapshot.chargingStation;
   const fuelVehicle = getVehicle(snapshot.vehicleId);
@@ -1280,6 +1287,36 @@ export function VollgasHud({
                 </span>
               </div>
             )}
+            {/* v1.26: Zustandsbalken neben dem Tank, grün/gelb/rot */}
+            <div data-testid="vollgas-damage-row" data-condition={damageCondition} className="mt-2 border-t border-[#2f3b34]/70 pt-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[8px] font-black uppercase tracking-[0.14em]" style={{ color: damageColor }}>Zustand</span>
+                <div
+                  data-testid="vollgas-damage-bar"
+                  data-percent={damageCondition}
+                  data-level={snapshot.damage.level}
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#2f3b34]"
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-200"
+                    style={{ width: `${Math.max(2, Math.min(100, damageCondition))}%`, background: damageColor }}
+                  />
+                </div>
+                <span data-testid="vollgas-damage-percent" className="font-mono text-[9px] font-bold leading-none tabular-nums" style={{ color: damageColor }}>
+                  {damageCondition} %
+                </span>
+                {(snapshot.damage.stalled || snapshot.damage.stuttering) && (
+                  <span data-testid="vollgas-damage-stall" className="animate-pulse rounded bg-[#b54b3c] px-1 py-0.5 text-[7px] font-black uppercase tracking-wider text-white">
+                    {snapshot.damage.stalled ? 'Motor aus' : 'Stottert'}
+                  </span>
+                )}
+                {damageCondition < 25 && !snapshot.damage.stalled && !snapshot.damage.stuttering && (
+                  <span data-testid="vollgas-damage-smoke" className="rounded bg-white/10 px-1 py-0.5 text-[7px] font-black uppercase tracking-wider text-[#c6a15b]">
+                    Qualm
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#2f3b34] pt-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#a8ada3]">
@@ -1324,7 +1361,7 @@ export function VollgasHud({
           </div>
 
           <div className="space-y-1.5">
-            {ownedStats.map(({ vehicle, tuned, zero, zeroBase, tunedAny, car, summary }) => {
+            {ownedStats.map(({ vehicle, tuned, zero, zeroBase, tunedAny, car, summary, condition }) => {
               const selected = vehicle.id === snapshot.vehicleId;
               const Icon = vehicle.kind === 'car' ? Car : Bike;
               const paint = car.paint;
@@ -1368,6 +1405,14 @@ export function VollgasHud({
                     >
                       Werkstatt: {summary}
                     </span>
+                    <span
+                      data-testid={`vollgas-garage-damage-${vehicle.id}`}
+                      data-condition={condition}
+                      className="block text-[10px] font-bold leading-snug"
+                      style={{ color: condition >= 80 ? '#8fa66c' : condition >= 50 ? '#c6a15b' : '#d46a5a' }}
+                    >
+                      Zustand: {condition} %{condition < 25 ? ' · stark beschädigt' : condition < 50 ? ' · beschädigt' : ''}
+                    </span>
                   </span>
                   {selected && <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#c6a15b]">Aktiv</span>}
                 </button>
@@ -1384,7 +1429,7 @@ export function VollgasHud({
             data-testid="vollgas-garage-workshop-btn"
             className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2f3b34] bg-[#2f6b4b] px-3 py-2 text-[11px] font-extrabold text-[#f3efe4] hover:bg-[#2f6b4b]"
           >
-            <Wrench className="h-3.5 w-3.5" /> Werkstatt: {ownedStats.find((o) => o.id === snapshot.vehicleId)?.vehicle.name ?? ''} tunen
+            <Wrench className="h-3.5 w-3.5" /> Werkstatt: {ownedStats.find((o) => o.id === snapshot.vehicleId)?.vehicle.name ?? ''} tunen & reparieren
           </button>
           <button
             type="button"

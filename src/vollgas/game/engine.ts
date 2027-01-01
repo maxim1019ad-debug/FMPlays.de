@@ -33,6 +33,20 @@ import { buildDealer, type DealerVisual } from './dealer.ts';
 import { buildWorkshop, type WorkshopVisual } from './workshopVisual.ts';
 import { emptyTuning, tuningFor, tunedSpecFor, type TuningStore } from '../sim/tuning.ts';
 import {
+  DAMAGE_STORAGE_KEY,
+  applyDamageToSpec,
+  applyImpactDamage,
+  conditionFor,
+  damageModifiers,
+  emptyDamageStore,
+  initialStallState,
+  parseDamageStore,
+  stepStallState,
+  type DamageLevel,
+  type DamageStore,
+  type ImpactKind,
+} from '../sim/damage.ts';
+import {
   STUNT_RAMP,
   MissionRun,
   checkpointCount,
@@ -208,6 +222,19 @@ export interface VollgasSnapshot {
   npcNear: NpcNearest | null;
   /** Offenes Gespräch mit einer Person (v1.12). */
   npcDialog: NpcDialogView | null;
+  /** Zustand und Schadensfolgen des aktiven Fahrzeugs (v1.26). */
+  damage: DamageHud;
+}
+
+export interface DamageHud {
+  condition: number;
+  level: DamageLevel;
+  powerFactor: number;
+  maxSpeedFactor: number;
+  steerFactor: number;
+  smoke: number;
+  stalled: boolean;
+  stuttering: boolean;
 }
 
 const EMPTY_POLICE_HUD: PoliceHud = {
@@ -286,6 +313,10 @@ export interface VollgasEngineOptions {
   steeringAssist?: boolean;
   /** Tuning-Stände aller Autos (Werkstatt). */
   tuning?: TuningStore;
+  /** Schadensstände aller Autos (v1.26). */
+  damage?: DamageStore;
+  /** Meldet geänderten Schaden (nach Aufprall) für Speicherung und HUD. */
+  onDamageChange?: (store: DamageStore) => void;
   cameraMode?: CameraMode;
   onSnapshot?: (snapshot: VollgasSnapshot) => void;
   onProgress?: (fraction: number) => void;
@@ -318,6 +349,8 @@ export interface VollgasEngine {
   setSteeringAssist(on: boolean): void;
   /** Übernimmt neue Tuning-Stände und Lackfarben (Werkstatt). */
   setTuning(store: TuningStore): void;
+  /** Übernimmt neue Schadensstände (Reparatur oder Laden, v1.26). */
+  setDamage(store: DamageStore): void;
   setCameraMode(mode: CameraMode): void;
   cycleCamera(): CameraMode;
   resetVehicle(): void;
@@ -439,6 +472,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setDynamic: noop,
       setSteeringAssist: noop,
       setTuning: noop,
+      setDamage: noop,
       setCameraMode: noop,
       cycleCamera: () => 'chase',
       resetVehicle: noop,
@@ -494,12 +528,26 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let mood: MoodId = options.mood;
   let cameraMode: CameraMode = options.cameraMode ?? 'chase';
   let tuningStore: TuningStore = options.tuning ? { ...options.tuning } : emptyTuning();
-  const specFor = (id: VehicleId): VehicleSpec => tunedSpecFor(tuningStore, id);
+  const loadDamageStore = (): DamageStore => {
+    if (typeof window === 'undefined') return emptyDamageStore();
+    try {
+      return parseDamageStore(window.localStorage.getItem(DAMAGE_STORAGE_KEY));
+    } catch {
+      return emptyDamageStore();
+    }
+  };
+  let damageStore: DamageStore = options.damage ? { ...options.damage } : loadDamageStore();
+  const specFor = (id: VehicleId): VehicleSpec => applyDamageToSpec(tunedSpecFor(tuningStore, id), conditionFor(damageStore, id));
   let spec: VehicleSpec = specFor(vehicleId);
+  let stallState = initialStallState();
+  let contactCooldown = 0;
+  let damageSmokeAccum = 0;
+  let lastImpact: { kind: ImpactKind; impactKmh: number; damage: number; condition: number } | null = null;
   let assets: VollgasAssets | null = null;
   let world: VollgasWorld | null = null;
   let particles: ParticleSystem | null = null;
   let sparks: ParticleSystem | null = null;
+  let damageSmoke: ParticleSystem | null = null;
   let network: TrafficNetwork | null = null;
   let traffic: TrafficSystem | null = null;
   let trafficVisual: TrafficVisuals | null = null;
@@ -706,6 +754,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     camera.updateProjectionMatrix();
     if (particles) (particles.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
     if (sparks) (sparks.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
+    if (damageSmoke) (damageSmoke.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
   };
   resize();
   window.addEventListener('resize', resize);
@@ -720,6 +769,21 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   };
 
   const npcDialogOpen = () => npcs.isOpen();
+
+  const currentDamageHud = (): DamageHud => {
+    const condition = conditionFor(damageStore, vehicleId);
+    const mods = damageModifiers(condition);
+    return {
+      condition,
+      level: mods.level,
+      powerFactor: mods.powerFactor,
+      maxSpeedFactor: mods.maxSpeedFactor,
+      steerFactor: mods.steerFactor,
+      smoke: mods.smoke,
+      stalled: stallState.cutoff,
+      stuttering: stallState.stutterTime > 0,
+    };
+  };
 
   const pushSnapshot = () => {
     const drive = lastDrive;
@@ -765,6 +829,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       police: police ? police.hud() : EMPTY_POLICE_HUD,
       npcNear: npcDialogOpen() ? null : npcs.nearest(state.x, state.z),
       npcDialog: npcs.view(),
+      damage: currentDamageHud(),
       dynamic,
       timeOfDay: Math.round(phase * 1000) / 1000,
       rain,
@@ -823,6 +888,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     }
     vehicleId = id;
     spec = specFor(id);
+    stallState = initialStallState();
+    contactCooldown = 0;
+    damageSmokeAccum = 0;
     charging = null;
     regenActive = false;
     if (cameraMode === 'cockpit' && spec.kind !== 'motorcycle') {
@@ -1106,6 +1174,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const resetVehicleInternal = () => {
     resetVehicleState(state, respawnPose(state.x, state.z), spec);
     emitAccum = 0;
+    stallState = initialStallState();
+    contactCooldown = 0;
+    damageSmokeAccum = 0;
     trauma = 0;
     prevWheelie = 0;
     accelSmooth = 0;
@@ -1273,6 +1344,90 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         [1.0, 0.68 + Math.random() * 0.2, 0.28],
         0.95,
         -9.5,
+      );
+    }
+  };
+
+  /** v1.26: Schaden anwenden, Fahrwerte neu berechnen und an Page melden. */
+  const applyDamageInternal = (impactKmh: number, kind: ImpactKind): void => {
+    if (paused || testDrive) return;
+    const res = applyImpactDamage(damageStore, vehicleId, impactKmh, kind);
+    if (res.damage <= 0) return;
+    damageStore = res.store;
+    lastImpact = { kind, impactKmh: Math.round(impactKmh * 10) / 10, damage: res.damage, condition: res.condition };
+    spec = specFor(vehicleId);
+    options.onDamageChange?.(damageStore);
+    pushSnapshot();
+  };
+
+  /** v1.26: Kontakt mit Verkehrs- und Polizeiautos kostet je nach relativem Tempo Zustand. */
+  const checkVehicleContacts = (): void => {
+    if (paused || jump.active || contactCooldown > 0) return;
+    const reach = spec.kind === 'motorcycle' ? 1.9 : 2.7;
+    const tryContact = (x: number, z: number, yaw: number, otherSpeed: number, kind: ImpactKind): boolean => {
+      const dx = state.x - x;
+      const dz = state.z - z;
+      if (Math.hypot(dx, dz) > reach) return false;
+      const ovx = Math.sin(yaw) * otherSpeed;
+      const ovz = Math.cos(yaw) * otherSpeed;
+      const relKmh = Math.hypot(state.vx - ovx, state.vz - ovz) * 3.6;
+      if (relKmh < 15) return false;
+      contactCooldown = 0.9;
+      applyDamageInternal(relKmh, kind);
+      const fx = Math.sin(state.yaw);
+      const fz = Math.cos(state.yaw);
+      // Sanft abbremsen statt durchfahren; das Auto bleibt fahrbar (kein Reset).
+      state.vx = state.vx * 0.55 + ovx * 0.25;
+      state.vz = state.vz * 0.55 + ovz * 0.25;
+      state.speed = state.vx * fx + state.vz * fz;
+      state.lateralSpeed = state.vx * -fz + state.vz * fx;
+      trauma = Math.min(1, trauma + 0.22);
+      audio.impact(Math.min(1, relKmh / 80));
+      burstSparks(fx, fz, 8, 0.65);
+      return true;
+    };
+    if (!raceSession && traffic) {
+      for (const bot of traffic.bots) {
+        if (tryContact(bot.x, bot.z, bot.yaw, bot.v, 'traffic')) return;
+      }
+    }
+    if (police) {
+      for (const car of police.cars) {
+        if (car.mode === 'idle') continue;
+        if (tryContact(car.x, car.z, car.yaw, car.speed, 'police')) return;
+      }
+    }
+  };
+
+  const emitDamageSmoke = (dt: number) => {
+    if (!damageSmoke) return;
+    const mods = damageModifiers(conditionFor(damageStore, vehicleId));
+    if (paused || mods.smoke <= 0) {
+      damageSmokeAccum = 0;
+      return;
+    }
+    const density = mods.smoke;
+    damageSmokeAccum += dt * (16 + density * 42);
+    const fx = Math.sin(state.yaw);
+    const fz = Math.cos(state.yaw);
+    const rear = spec.wheelBase * 0.5 + 0.15;
+    while (damageSmokeAccum >= 1) {
+      damageSmokeAccum -= 1;
+      const px = state.x - fx * rear + (Math.random() - 0.5) * 0.55;
+      const pz = state.z - fz * rear + (Math.random() - 0.5) * 0.55;
+      const g = 0.11 + Math.random() * 0.13;
+      damageSmoke.emit(
+        px,
+        ySmooth + 0.42 + Math.random() * 0.28,
+        pz,
+        state.vx * 0.12 + (Math.random() - 0.5) * 1.3,
+        1.0 + density * 0.55 + Math.random() * 0.9,
+        state.vz * 0.12 + (Math.random() - 0.5) * 1.3,
+        1.0 + density * 0.7 + Math.random() * 0.9,
+        1.1 + density * 0.35 + Math.random() * 0.7,
+        [g + 0.045, g + 0.045, g + 0.06],
+        Math.min(0.85, 0.3 + density * 0.22),
+        0.9,
       );
     }
   };
@@ -1473,6 +1628,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     jump.y = 0;
     jump.vy = 0;
     jump.flightTime = 0;
+    // v1.26: Harte Landung oder Container-Kontakt kostet Zustand nach Aufprallgeschwindigkeit.
+    if (grade.hard || contact) applyDamageInternal(landingSpeed * 3.6, 'landing');
     if (contact) {
       // Nicht im Container stecken bleiben: sicher vor dem Stapel absetzen.
       state.x = STUNTPARK_CONTAINER.x - 10;
@@ -1585,6 +1742,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const dt = Math.min(0.05, rawDt);
     lastNow = now;
     shakeTime += dt;
+    contactCooldown = Math.max(0, contactCooldown - dt);
 
     input.speedKmh = Math.abs(state.speed) * 3.6;
     lastDrive = paused ? makeInput() : input.read(dt);
@@ -1612,6 +1770,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         ? isBatteryEmpty(batteryEntry(batteryStore, spec).kwh)
         : isFuelEmpty(fuelEntry(fuelStore, spec).liters);
       if (empty) lastDrive.throttle = 0;
+      // v1.26: Unter 10 % Zustand stottert der Motor und geht bei zu viel Gas aus (Auto rollt aus).
+      if (!jump.active) {
+        const stall = stepStallState(stallState, conditionFor(damageStore, vehicleId), lastDrive.throttle, dt);
+        stallState = stall.state;
+        lastDrive.throttle = stall.throttle;
+      }
     }
     // v1.12: Beim Reden steht das Auto – kein Gas, Handbremse hält es fest.
     if (!paused && npcs.isOpen()) {
@@ -1827,6 +1991,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       burstSparks(fx, fz, 14, 1.0);
       // v1.17: Aufprall auch hörbar (vorher nur Funken und Kamerawackeln).
       audio.impact(Math.min(1, Math.abs(speedBefore) / 16));
+      // v1.26: Wandaufprall kostet Zustand nach Aufprallgeschwindigkeit (unter 15 km/h kein Schaden).
+      applyDamageInternal(Math.abs(speedBefore) * 3.6, 'wall');
     }
     if (!paused && lastSurface === 'offroad' && speedNow > 5) {
       trauma = Math.min(0.55, trauma + dt * 0.5);
@@ -1967,6 +2133,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         }
       }
     }
+    checkVehicleContacts();
     policeVisual?.update(dt, state.x, state.z);
     if (devSirenDistance !== null) {
       audio.setSiren(true, devSirenDistance, paused, dt);
@@ -2078,8 +2245,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     applyVisual(dt, lastSurface);
     world.update(dt, state.x, state.z);
     emitParticles(dt);
+    emitDamageSmoke(dt);
     particles.update(dt);
     sparks.update(dt);
+    damageSmoke?.update(dt);
     updateCamera(dt);
     updatePlayerLod();
     audio.update(state, spec, lastDrive.throttle, paused, dt);
@@ -2185,6 +2354,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       scene.add(particles.points);
       sparks = createParticles(64, { additive: true });
       scene.add(sparks.points);
+      damageSmoke = createParticles(160);
+      damageSmoke.points.name = 'damage-smoke';
+      (damageSmoke.points.material as THREE.ShaderMaterial).uniforms.uPixelRatio!.value = renderer.getPixelRatio();
+      scene.add(damageSmoke.points);
       rainSys = createRain(scene, 1150);
       rainSys.setCount(rainDropCount(mood, coarse));
 
@@ -2359,6 +2532,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           },
           dealer: { ...dealerInfo(), distance: Math.round(dealerInfo().distance * 10) / 10 },
           workshop: { ...workshopInfo(), distance: Math.round(workshopInfo().distance * 10) / 10 },
+          damage: {
+            ...currentDamageHud(),
+            maxSpeedKmh: Math.round(spec.maxSpeed * 36) / 10,
+            store: { ...damageStore },
+            lastImpact,
+          },
           testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: Math.round(testDrive.timeLeft * 100) / 100, previous: testDrive.previous } : null,
           weather: {
             mood,
@@ -2437,6 +2616,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       tuningStore = { ...store };
       spec = specFor(vehicleId);
       visuals.get(vehicleId)?.setPaint(tuningFor(tuningStore, vehicleId).paint);
+      updateCameraMount();
+      pushSnapshot();
+    },
+    setDamage: (store: DamageStore) => {
+      damageStore = { ...store };
+      stallState = initialStallState();
+      contactCooldown = 0;
+      damageSmokeAccum = 0;
+      spec = specFor(vehicleId);
       updateCameraMount();
       pushSnapshot();
     },
@@ -2583,6 +2771,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       audio.dispose();
       particles?.dispose();
       sparks?.dispose();
+      damageSmoke?.dispose();
       rainSys?.dispose();
       trafficVisual?.dispose();
       highwayVisual?.dispose();

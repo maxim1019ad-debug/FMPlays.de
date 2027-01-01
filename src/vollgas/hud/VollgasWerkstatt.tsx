@@ -18,16 +18,19 @@ import {
   type TuningStore,
 } from '../sim/tuning.ts';
 import type { Garage } from '../sim/garage.ts';
+import { conditionFor, repairQuote, type DamageStore } from '../sim/damage.ts';
 import { getVehicle } from '../sim/vehicles.ts';
 
 interface VollgasWerkstattProps {
   garage: Garage;
   tuning: TuningStore;
+  damage: DamageStore;
   money: number;
   notice: string | null;
   onClose: () => void;
   onBuyUpgrade: (category: TuningCategory) => void;
   onBuyPaint: (color: number) => void;
+  onRepair: () => void;
 }
 
 function fmtZero(value: number): string {
@@ -62,8 +65,8 @@ function effectText(category: TuningCategory, level: number): string {
   return `Aktuell Dämpfung +${Math.round(level * TUNING_EFFECT.suspensionDamping * 100)} % · Anti-Roll +${Math.round(level * TUNING_EFFECT.suspensionAntiRoll * 100)} % · Hochtempo-Stabilität +${Math.round(level * TUNING_EFFECT.suspensionHighSpeed * 100)} %`;
 }
 
-/** v1.25: Werkstatt am Rolltor – Motor, Reifen, Fahrwerk in Stufen und Lackwahl für das aktive Auto. */
-export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuyUpgrade, onBuyPaint }: VollgasWerkstattProps) {
+/** v1.25/v1.26: Werkstatt am Rolltor – Reparatur, Motor, Reifen, Fahrwerk in Stufen und Lackwahl für das aktive Auto. */
+export function VollgasWerkstatt({ garage, tuning, damage, money, notice, onClose, onBuyUpgrade, onBuyPaint, onRepair }: VollgasWerkstattProps) {
   const activeId = garage.active;
   const base = getVehicle(activeId);
   const car = tuningFor(tuning, activeId);
@@ -72,6 +75,11 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
   const tunedAny = hasAnyTuning(car);
   const currentPaint = paintOption(car.paint);
   const paintAffordable = money >= PAINT_COST;
+  const condition = conditionFor(damage, activeId);
+  const quote = repairQuote(condition);
+  const repairAffordable = money >= quote.cost;
+  const repairRest = money - quote.cost;
+  const conditionColor = condition >= 80 ? '#8fa66c' : condition >= 50 ? '#c6a15b' : '#d46a5a';
 
   return (
     <div
@@ -164,6 +172,57 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             <span data-testid="vollgas-werkstatt-yaw-base" className="text-right font-mono font-bold text-white/55">{stats.yawBase}°/s</span>
             <span data-testid="vollgas-werkstatt-yaw" className="text-right font-mono font-black text-white">{stats.yawTuned}°/s</span>
           </div>
+        </div>
+
+        {/* v1.26: Reparatur nach Schaden */}
+        <div data-testid="vollgas-werkstatt-repair" data-condition={condition} className="mt-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Gauge className="h-4 w-4 text-amber-200" />
+            <h3 className="text-sm font-extrabold text-white">Reparatur</h3>
+            <span data-testid="vollgas-werkstatt-condition" className="font-mono text-xs font-black" style={{ color: conditionColor }}>
+              Zustand {condition} %
+            </span>
+            <span className="ml-auto font-mono text-xs font-black text-amber-200">
+              {condition >= 100 ? 'Keine Reparatur nötig' : formatMoney(quote.cost)}
+            </span>
+          </div>
+          <div
+            data-testid="vollgas-werkstatt-condition-bar"
+            data-percent={condition}
+            className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"
+          >
+            <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.max(2, condition)}%`, background: conditionColor }} />
+          </div>
+          <p className="mt-1.5 text-[11px] leading-snug text-white/60">
+            {condition >= 100
+              ? 'Dein Auto ist in Bestzustand. Nach Unfällen repariert die Werkstatt für 40 € pro fehlendem Prozentpunkt.'
+              : `40 € pro fehlendem Prozentpunkt · es fehlen ${quote.missingPercent} %. Danach: 100 %, kein Qualm und wieder volle Leistung.`}
+          </p>
+          <button
+            type="button"
+            onClick={onRepair}
+            disabled={condition >= 100}
+            data-testid="vollgas-werkstatt-repair-btn"
+            className={`mt-2 inline-flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-1.5 text-xs font-extrabold ${
+              condition >= 100
+                ? 'cursor-not-allowed border border-white/10 bg-white/[0.04] text-white/35'
+                : repairAffordable
+                  ? 'bg-gradient-to-r from-amber-300 to-orange-400 text-[#1a1206] hover:from-amber-200 hover:to-orange-300'
+                  : 'border border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/[0.1]'
+            }`}
+          >
+            <span>{condition >= 100 ? 'Auto ist in Bestzustand' : `Für ${formatMoney(quote.cost)} reparieren`}</span>
+            {condition < 100 && (
+              <span
+                data-testid="vollgas-werkstatt-repair-rest"
+                className={`text-[10px] font-bold ${repairAffordable ? 'opacity-80' : 'text-amber-100'}`}
+              >
+                {repairAffordable
+                  ? `Restgeld danach: ${formatMoney(repairRest)}`
+                  : `Nicht genug Geld · es fehlen ${formatMoney(-repairRest)}`}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Tuning-Stufen */}
@@ -262,7 +321,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
         </div>
 
         <p className="mt-3 text-[11px] leading-snug text-white/50">
-          Geld kommt aus Aufträgen. Tuning wirkt sofort auf Motor, Reifen und Fahrwerk des aktiven Autos. Bei Regen bleibt der Nässe-Abzug (Grip 0,85) erhalten.
+          Geld kommt aus Aufträgen. Reparatur (40 € pro fehlendem Prozentpunkt) und Tuning wirken sofort auf das aktive Auto. Bei Regen bleibt der Nässe-Abzug (Grip 0,85) erhalten.
         </p>
       </section>
     </div>

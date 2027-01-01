@@ -1,5 +1,63 @@
 # Credits – FMPlays
 
+## Vollgas v1.26 – Schäden, Reparatur und Motorstottern
+
+**Schadensmodell:** `sim/damage.ts` hält je Fahrzeug einen Zustand von 100 bis 0 % in `localStorage`
+(`fmplays_vollgas_damage_v1`, pro Fahrzeug, kaputte/fremde Einträge werden ignoriert). Wandaufprall,
+Kontakt mit Verkehrs- und Polizeiautos sowie harte Landungen ziehen je nach Aufprallgeschwindigkeit
+Zustand ab; unter 15 km/h gibt es keinen Schaden. Faktoren: Wand 0,9, Polizei 0,8, Landung 0,85,
+Verkehr 0,7 (Schaden = gerundet `(km/h − 15) × Faktor`).
+
+**Folgen nach Schwellen:** ab 80 % nichts; unter 80 % Leistung 0,88 / Lenkung 0,9 / Vmax 0,95;
+unter 50 % Leistung 0,62 / Lenkung 0,62 / Vmax 0,62; unter 25 % zusätzlich starker Qualm am Heck
+(Dichte steigt bis 2,0 bei 0 %); unter 10 % stottert der Motor bei über 55 % Gas und geht nach 0,7 s aus
+(Gas 0, Auto rollt aus, kein Reset, startet nach 0,35 s mit Gas unter 25 % wieder). Die Werte wirken
+über `applyDamageToSpec` direkt in `spec.maxSpeed`, `torquePeak`, `accel`, `steerMax` und `ps`.
+
+**HUD, Garage, Werkstatt:** Zustandsbalken im HUD neben dem Tank (grün ab 80 %, gelb ab 50 %, rot
+darunter, Prozentwert, Hinweis „Qualm“, „Stottert“ oder „Motor aus“). Garage-Panel und Menü zeigen den
+Zustand je Auto („Zustand: 56 %“). Die Werkstatt repariert für **40 € pro fehlendem Prozentpunkt**
+(0 % = 4.000 €); ohne genug Geld gibt es eine Meldung mit Fehlbetrag und keinen Abzug. Nach der
+Reparatur: 100 %, Qualm aus, volle Fahrwerte, Speichereintrag gelöscht. Version v1.26 in Titel,
+Ladebildschirm, HUD, Menü und Einstellungen.
+
+**Gemessen (Gipfel GT mit Motor 2, Reifen 1, Fahrwerk 1; Unit-Test):** 0–100 km/h **3,67 s** bei 100 %,
+**3,92 s** bei 79–50 % (leicht), **5,00 s** bei 49–38 % (stark), **6,52 s** bei 24–10 %, **11,18 s** bei
+9–0 %; Höchsttempo **288,1 → 273,7 → 178,6 → 144,1 → 115,3 km/h**. Schaden: 30 km/h Wand = 14 %,
+50 km/h Wand = 32 %, 100 km/h Wand = 77 %; 50 km/h Verkehr = 25 %, Polizei = 28 %, Landung = 30 %.
+
+**Browser (Playwright, Dev-Server, echte Tastatur/Klicks):**
+- Kontakt mit Verkehrsauto: **48,2 km/h → 23 % Schaden** (100 → 77 %), HUD 77 %, gelb.
+- Echter Wandcrash mit `KeyW` (Start `?spawn=-64,187,0`): letzter Wandaufprall **28,6 km/h → 12 %**
+  (bzw. 18,9 km/h → 4 %); ein Lauf aus 100 % endete bei **56 %**, ein weiterer bei **38 %**.
+- Leistungsbremse im Browser gemessen: 0–100 km/h **3,7 s bei 100 %** gegen **4,9 s bei 38 %**
+  (gleiche Methode, echte `KeyW`-Fahrt); Debug-Höchsttempo **288,1 → 178,6 km/h**.
+- Qualm bei 0 %: dichte dunkle Partikelwolke am Heck (`damage-smoke`, 160 Partikel), HUD rot „0 %“,
+  Label „Qualm“; Screenshot `vollgas-v126-smoke.png`.
+- Motorstottern bei 0 %: mit gehaltenem `KeyW` erst `stuttering`, dann `stalled` („Motor aus“) bei
+  **16,1 km/h**; eine Sekunde später weiter `stalled`, **15,4 km/h**, Auto von z 2,5 auf 7,2 gerollt;
+  nach Loslassen des Gases wieder `stalled=false`.
+- Reparatur per echtem Klick bei **0 %**: Preis **4.000 €**, Guthaben **4.545 → 545 €**, Zustand 100 %,
+  Qualm 0, Höchsttempo wieder 288,1 km/h, Speicher `{"v":1,"cars":{}}`.
+- Kein Kauf ohne Geld: bei **56 %** (Preis **1.760 €**) und 545 € Guthaben → Meldung „Nicht genug Geld.
+  Es fehlen 1.215 € für die Reparatur.“, Zustand 56 % und 545 € unverändert.
+- Garage: Gipfel GT „Zustand: 56 %“ (rot markiert), andere Autos 100 %; Wechsel auf Keks E → 100 %,
+  zurück auf Gipfel GT → 56 %, Zustand bleibt nach Reload erhalten.
+- Handygrößen per Viewport-Resize (kein Touch-Test): **390×844** `scrollWidth 390/390`, Werkstatt
+  `375/375`, Knopf 42–333 innerhalb; **360×780** `360/360`, Werkstatt `345/345`, Knopf 42–303;
+  Zustandsbalken 29–221 px, kein Überlauf, gelb bei 56 %.
+
+Screenshots (selbst angesehen): `vollgas-v126-smoke.png`, `vollgas-v126-werkstatt-repair.png`,
+`vollgas-v126-werkstatt-repaired.png`, `vollgas-v126-werkstatt-nomoney.png`,
+`vollgas-v126-garage.png`, `vollgas-v126-mobile-390.png`, `vollgas-v126-mobile-360.png`,
+`vollgas-v126-mobile-390-werkstatt.png`, `vollgas-v126-mobile-360-werkstatt.png`,
+`vollgas-v126-live.png`. Handoff: `docs/vollgas-v126-handoff.md`.
+
+**Offen / Hinweise:** Polizeikontakt und harte Landungen sind als Schadensereignisse verdrahtet und per
+Unit-Test (Faktoren/Schwelle) abgedeckt, aber nicht separat im Browser ausgelöst. Dellen/Kratzer am Auto
+wurden nicht gebaut (optional). Handy nur per Viewport-Resize geprüft, kein Touch-Test in v1.26; ein
+frischer Mobile-Kontext lief beim Laden in den Timeout. Bei 0 % ist die Qualmwolke sehr dicht.
+
 ## Vollgas v1.25 – Werkstatt-Gebäude und echtes Tuning
 
 **Werkstatt-Kurvenwerk:** Eigene Halle westlich vom Autohaus an der Nordgeraden (x 6, z 199) mit Rolltor,

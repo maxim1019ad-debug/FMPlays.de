@@ -4,6 +4,7 @@ import { VOLLGAS_TITLE, VOLLGAS_VERSION } from '../shared/constants.ts';
 import { formatMoney } from '../sim/missions.ts';
 import type { Garage } from '../sim/garage.ts';
 import { statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
+import { conditionFor, type DamageStore } from '../sim/damage.ts';
 import {
   VEHICLES,
   formatLength,
@@ -56,6 +57,7 @@ interface VollgasMenuProps {
   owned: VehicleId[];
   garage: Garage;
   tuning: TuningStore;
+  damage: DamageStore;
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
   dealerNotice: string | null;
   onBuy: (id: VehicleId) => void;
@@ -107,6 +109,7 @@ export function VollgasMenu({
   owned,
   garage,
   tuning,
+  damage,
   testDrive,
   dealerNotice,
   onBuy,
@@ -120,6 +123,7 @@ export function VollgasMenu({
   const activeVehicle = getVehicle(vehicleId);
   const data = statsFor(tuning, vehicleId);
   const activeCar = tuningFor(tuning, vehicleId);
+  const activeCondition = conditionFor(damage, vehicleId);
   const garageIds = garage.owned;
   void owned;
 
@@ -215,6 +219,7 @@ export function VollgasMenu({
                   const isActive = garage.active === id;
                   const st = statsFor(tuning, id);
                   const car = tuningFor(tuning, id);
+                  const condition = conditionFor(damage, id);
                   return (
                     <article key={id} data-testid={`vollgas-menu-vehicle-${id}`} className="vg-card overflow-hidden" style={{ outline: isActive ? '1px solid #c6a15b' : undefined }}>
                       <div className="vg-studio aspect-[10/7] w-full overflow-hidden">
@@ -230,6 +235,14 @@ export function VollgasMenu({
                         </div>
                         <p data-testid={`vollgas-menu-vehicle-tuning-${id}`} className="mt-2 truncate text-[11px] font-semibold" style={{ color: '#c6a15b' }}>
                           Werkstatt: {tuningSummary(car)}
+                        </p>
+                        <p
+                          data-testid={`vollgas-menu-vehicle-damage-${id}`}
+                          data-condition={condition}
+                          className="mt-0.5 text-[11px] font-bold"
+                          style={{ color: condition >= 80 ? '#8fa66c' : condition >= 50 ? '#c6a15b' : '#d46a5a' }}
+                        >
+                          Zustand: {condition} %{condition < 25 ? ' · stark beschädigt' : condition < 50 ? ' · beschädigt' : ''}
                         </p>
                         <div className="mt-3 flex items-center justify-between gap-2">
                           {isActive ? (
@@ -273,6 +286,14 @@ export function VollgasMenu({
                     <p className="mt-2 max-w-[52ch] text-sm" style={{ color: '#a8ada3' }}>{activeVehicle.tagline}</p>
                     <p data-testid="vollgas-menu-tuning-state" className="mt-1 text-[11px] font-semibold" style={{ color: '#c6a15b' }}>
                       Werkstatt: {tuningSummary(activeCar)}
+                    </p>
+                    <p
+                      data-testid="vollgas-menu-damage-state"
+                      data-condition={activeCondition}
+                      className="mt-0.5 text-[11px] font-bold"
+                      style={{ color: activeCondition >= 80 ? '#8fa66c' : activeCondition >= 50 ? '#c6a15b' : '#d46a5a' }}
+                    >
+                      Zustand: {activeCondition} %{activeCondition < 100 ? ' · in der Werkstatt reparieren' : ' · Bestzustand'}
                     </p>
 
                     <dl className="vg-num mt-4 grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-sm sm:grid-cols-3" style={{ borderColor: '#2f3b34' }}>
