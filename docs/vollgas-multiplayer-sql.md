@@ -1,6 +1,11 @@
-# Vollgas v1.31: Mehrspieler-SQL für Supabase
+# Vollgas v1.32: Mehrspieler-SQL für Supabase
 
-Anleitung für Max: In Supabase das Projekt öffnen, links **SQL Editor → New query** wählen,
+**Stand v1.32:** Die Tabellen `public.vollgas_rooms` und `public.vollgas_players` sind im Projekt
+`mmqcrvynlqrokameoywk` bereits angelegt (SQL von Max ausgeführt), RLS ist aktiv und Realtime ist
+für beide Tabellen eingeschaltet. Der Block unten bleibt für ein Neuaufsetzen oder ein anderes
+Projekt erhalten.
+
+Anleitung: In Supabase das Projekt öffnen, links **SQL Editor → New query** wählen,
 den kompletten Block unten einfügen und **Run** drücken. Danach sind beide Tabellen da,
 Row-Level-Security ist aktiv und Realtime ist für beide Tabellen eingeschaltet.
 
