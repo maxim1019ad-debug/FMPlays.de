@@ -1,5 +1,18 @@
 # Credits – FMPlays
 
+## Vollgas v1.18 – Lenkhilfe-Performance und Flucht aus Stufe 5
+
+Die Lenkhilfe tastet Wände nicht mehr mit bis zu 23 Abfragen pro Bild ab, sondern führt höchstens
+zwei Kollisionsabfragen pro Bild aus (eine bei Schrittgeschwindigkeit) und speichert die elf
+Wandfühler reihum zwischen. Die Abstände und Lenk-/Bremswirkung bleiben dieselben; im
+Rückwärtsgang bremst die Wandhilfe nicht mehr, damit man nach einem Aufprall von der Wand
+zurücksetzen kann. Für die Flucht
+aus Fahndungsstufe 5 ist die Sichtverlust-Zeit kürzer (Stufe 5: 1,2 s statt 4 s), die Wärme sinkt
+außer Sicht schneller, bei über 144 km/h reißt der Sichtkontakt der Verfolger schon bei 65 % der
+Sichtweite ab, der Hubschrauber-Scheinwerfer ist kleiner und langsamer, und Verfolger sind auf
+Stufe 5 mit 28 m/s (Handy 26 m/s) langsamer als 150 km/h. Eigene Umsetzung, keine fremden Marken
+oder Dateien.
+
 ## Vollgas v1.17 – Sound, Sirene und Gamepad
 
 Eigene Umsetzung ohne fremde Marken und ohne neue Tondateien: Der Wind ist lauter und steigt mit

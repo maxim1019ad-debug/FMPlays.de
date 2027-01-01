@@ -20,7 +20,7 @@ export const POLICE_LEVEL_MESSAGES = [
 export const CHASE_COUNTS_DESKTOP = [0, 1, 2, 3, 4, 5] as const;
 export const CHASE_COUNTS_MOBILE = [0, 1, 2, 2, 3, 4] as const;
 export const SIREN_RANGE = 230;
-export const HELI_LIGHT_RADIUS = 60;
+export const HELI_LIGHT_RADIUS = 48;
 export const SIGHT_RANGE = 95;
 export const CAUGHT_AFTER = 1.8;
 export const SPIKE_SLOW_FACTOR = 0.55;
@@ -331,8 +331,9 @@ export function levelForHeat(heat: number): number {
 /** Wie viele Sekunden außer Sicht, bevor die Fahndung sinkt. */
 export function evadeGrace(level: number): number {
   if (level <= 0) return 0;
-  if (level >= 5) return 4;
-  return 2.5 + level * 1.0;
+  // v1.18: kürzere Sichtverlust-Zeit, damit Wegfahren mit >150 km/h auch aus Stufe 5 zügig wirkt.
+  if (level >= 5) return 1.2;
+  return 1.0 + level * 0.15;
 }
 
 export function chaseCountFor(level: number, mobile: boolean): number {
@@ -659,6 +660,8 @@ export class PoliceSystem {
     let groundSeen = false;
     let nearestSiren = Infinity;
     const sight = this.sightRange();
+    // v1.18: Bei mehr als 144 km/h reißt der Sichtkontakt der Verfolger früher ab (65 % der Sichtweite).
+    const chaseSight = Math.abs(input.speed) > 40 ? sight * 0.65 : sight;
     for (const car of this.cars) {
       if (car.mode === 'idle') {
         car.seenPlayer = false;
@@ -668,7 +671,7 @@ export class PoliceSystem {
       let sees = false;
       if (this.level > 0) {
         if (car.mode === 'chase') {
-          sees = d <= sight;
+          sees = d <= chaseSight;
           if (d < nearestSiren) nearestSiren = d;
         } else if (car.mode === 'blockade') sees = d <= 50;
         else sees = d <= 58;
@@ -692,7 +695,7 @@ export class PoliceSystem {
       } else {
         this.unseen += dt;
         if (this.unseen >= evadeGrace(this.level) && this.time >= this.graceUntil) {
-          this.heat = Math.max(0, this.heat - (5.5 + this.level * 0.9) * dt);
+          this.heat = Math.max(0, this.heat - (10 + this.level * 2.5) * dt);
           const next = levelForHeat(this.heat);
           const dropTo = next < this.level && this.heat < POLICE_LEVEL_HEAT[this.level]! - 3 ? this.level - 1 : this.level;
           if (dropTo < this.level) this.applyLevel(dropTo, events);
@@ -793,7 +796,7 @@ export class PoliceSystem {
     const dx = p.x - h.lightX;
     const dz = p.z - h.lightZ;
     const dist = Math.hypot(dx, dz);
-    const step = (this.mobile ? 15.5 : 17.5) * dt;
+    const step = (this.mobile ? 14 : 15.5) * dt;
     if (dist <= step) {
       h.lightX = p.x;
       h.lightZ = p.z;
@@ -830,7 +833,7 @@ export class PoliceSystem {
         for (const car of this.cars) {
           if (car.mode !== 'patrol') continue;
           const d = Math.hypot(car.x - ax, car.z - az);
-          if (d < bestD && d < 210) {
+          if (d < bestD && d < 60) {
             bestD = d;
             best = car;
           }
@@ -985,7 +988,7 @@ export class PoliceSystem {
     const kz = knowsPlayer ? p.z : this.lastKnownZ;
     // Stufe 1 fährt ruhig hinterher, ab Stufe 3 zügig, Stufe 5 hält mit dem Hubschrauber mit.
     // Stufe 1 ist ein ruhiger Streifenwagen, danach wird es zügiger; Stufe 5 hält mit.
-    const pace = this.mobile ? [0, 23, 30, 35, 39, 43] : [0, 25, 33, 39, 43, 47];
+    const pace = this.mobile ? [0, 22, 23, 24, 25, 26] : [0, 24, 25, 26, 27, 28];
     const baseMax = pace[clamp(level, 0, 5)]!;
     let targetSpeed = baseMax;
     let tx = kx;

@@ -18,6 +18,153 @@ export interface AssistContext {
   isBlocked: (x: number, z: number) => boolean;
   route?: RaceRoute | null;
   arena?: AssistArena | null;
+  /** v1.18: Sensor-Zwischenspeicher (max. 1–2 Kollisionsabfragen pro Bild statt bis zu 23). */
+  cache?: AssistCache;
+}
+
+export interface AssistCache {
+  centerNear: boolean;
+  centerMid: boolean;
+  centerFar: boolean;
+  leftNear: boolean;
+  leftFar: boolean;
+  rightNear: boolean;
+  rightFar: boolean;
+  cornerFL: boolean;
+  cornerFR: boolean;
+  sideL: boolean;
+  sideR: boolean;
+  cursor: number;
+  /** Gezählte Kollisionsabfragen seit Erstellung. */
+  queries: number;
+  /** Bilder, in denen der Speicher aktualisiert wurde. */
+  frames: number;
+  /** Abfragen im letzten Bild (1 oder 2). */
+  budget: number;
+  lastX: number;
+  lastZ: number;
+  primed: boolean;
+}
+
+/** Leerer Sensor-Speicher; bei Bedarf pro Engine (oder Test) neu anlegen. */
+export function createAssistCache(): AssistCache {
+  return {
+    centerNear: false,
+    centerMid: false,
+    centerFar: false,
+    leftNear: false,
+    leftFar: false,
+    rightNear: false,
+    rightFar: false,
+    cornerFL: false,
+    cornerFR: false,
+    sideL: false,
+    sideR: false,
+    cursor: 0,
+    queries: 0,
+    frames: 0,
+    budget: 0,
+    lastX: 0,
+    lastZ: 0,
+    primed: false,
+  };
+}
+
+const ASSIST_PROBE_COUNT = 11;
+let fallbackCache: AssistCache | null = null;
+
+function clearAssistCache(cache: AssistCache): void {
+  cache.centerNear = false;
+  cache.centerMid = false;
+  cache.centerFar = false;
+  cache.leftNear = false;
+  cache.leftFar = false;
+  cache.rightNear = false;
+  cache.rightFar = false;
+  cache.cornerFL = false;
+  cache.cornerFR = false;
+  cache.sideL = false;
+  cache.sideR = false;
+  cache.cursor = 0;
+}
+
+/**
+ * v1.18: Führt pro Bild höchstens 2 Sonden aus (bei Schrittgeschwindigkeit 1) und
+ * verteilt die 11 Wandfühler reihum. Jeder Fühler wird so etwa alle 5–6 Bilder
+ * erneuert (bei 60 fps rund 0,09 s); das Ergebnis bleibt zwischengespeichert.
+ */
+function updateAssistCache(
+  cache: AssistCache,
+  isBlocked: (x: number, z: number) => boolean,
+  state: VehicleState,
+  fx: number,
+  fz: number,
+  rx: number,
+  rz: number,
+  speed: number,
+): void {
+  if (cache.primed) {
+    const dx = state.x - cache.lastX;
+    const dz = state.z - cache.lastZ;
+    // Nach Zurücksetzen/Teleport sind alte Sonden ungültig.
+    if (dx * dx + dz * dz > 36 * 36) clearAssistCache(cache);
+  } else {
+    clearAssistCache(cache);
+    cache.primed = true;
+  }
+  cache.lastX = state.x;
+  cache.lastZ = state.z;
+  cache.frames += 1;
+  const budget = speed < 3 ? 1 : 2;
+  cache.budget = budget;
+  const ray = (angle: number, dist: number): boolean => {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return isBlocked(state.x + (fx * c + rx * s) * dist, state.z + (fz * c + rz * s) * dist);
+  };
+  for (let n = 0; n < budget; n += 1) {
+    const idx = cache.cursor % ASSIST_PROBE_COUNT;
+    cache.cursor = (idx + 1) % ASSIST_PROBE_COUNT;
+    let hit = false;
+    switch (idx) {
+      case 0: // vordere linke Ecke
+        hit = isBlocked(state.x + fx * 2.5 - rx * 1.05, state.z + fz * 2.5 - rz * 1.05);
+        cache.cornerFL = hit;
+        break;
+      case 1: // Mitte nah (alte 2,8–4,2 m)
+        cache.centerNear = ray(0, 4.2);
+        break;
+      case 2: // vordere rechte Ecke
+        hit = isBlocked(state.x + fx * 2.5 + rx * 1.05, state.z + fz * 2.5 + rz * 1.05);
+        cache.cornerFR = hit;
+        break;
+      case 3: // links nah
+        cache.leftNear = ray(-0.36, 4.2);
+        break;
+      case 4: // mittlere linke Seite
+        cache.sideL = isBlocked(state.x - rx * 1.15, state.z - rz * 1.15);
+        break;
+      case 5: // rechts nah
+        cache.rightNear = ray(0.36, 4.2);
+        break;
+      case 6: // mittlere rechte Seite
+        cache.sideR = isBlocked(state.x + rx * 1.15, state.z + rz * 1.15);
+        break;
+      case 7: // Mitte mittel (alte 5,6–7,0 m)
+        cache.centerMid = ray(0, 6.9);
+        break;
+      case 8: // links fern (alte 8,4–9,8 m)
+        cache.leftFar = ray(-0.36, 9.8);
+        break;
+      case 9: // rechts fern
+        cache.rightFar = ray(0.36, 9.8);
+        break;
+      default: // Mitte fern (alte 8,4–11,2 m)
+        cache.centerFar = ray(0, 10.5);
+        break;
+    }
+    cache.queries += 1;
+  }
 }
 
 function wrapAngle(a: number): number {
@@ -96,41 +243,33 @@ export function applySteeringAssist(input: VehicleInput, state: VehicleState, sp
     }
   }
 
-  // 2) Wände: drei Fühler nach vorn (links, Mitte, rechts) und die vorderen Ecken.
+  // 2) Wände: dieselben Fühler wie bisher, aber mit Sensor-Speicher und höchstens 2 Abfragen pro Bild.
   if (ctx.isBlocked) {
-    const ray = (angle: number, dist: number): boolean => {
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      const dx = fx * c + rx * s;
-      const dz = fz * c + rz * s;
-      return ctx.isBlocked(state.x + dx * dist, state.z + dz * dist);
-    };
-    const firstHit = (angle: number, maxDist: number): number => {
-      for (let d = 2.8; d <= maxDist; d += 1.4) {
-        if (ray(angle, d)) return d;
+    if (!fallbackCache) fallbackCache = createAssistCache();
+    const cache = ctx.cache ?? fallbackCache;
+    updateAssistCache(cache, ctx.isBlocked, state, fx, fz, rx, rz, speed);
+    // Abstände aus den zwischengespeicherten Bändern (entsprechen den alten firstHit-Werten).
+    const center = cache.centerNear ? 4.2 : cache.centerMid ? 6.9 : cache.centerFar ? 10.5 : 13;
+    const left = cache.leftNear ? 4.2 : cache.leftFar ? 9.8 : 11;
+    const right = cache.rightNear ? 4.2 : cache.rightFar ? 9.8 : 11;
+    // v1.18: Im Rückwärtsgang greift die Wandhilfe nicht ein, sonst bremst sie gegen die
+    // Wand und man kommt nach einem Aufprall nicht mehr weg (Rückwärtsgang + Gas).
+    const reversing = out.gearSelector === -1 || state.speed < -0.5;
+    if (!reversing) {
+      if (center <= 12) {
+        if (right > center + 1.4 && right >= left) addSteer(0.8, 0.82);
+        else if (left > center + 1.4 && left > right) addSteer(-0.8, 0.82);
+        if (center < 4.4) brakeAdd = Math.max(brakeAdd, 0.9);
+        else if (center < 7) brakeAdd = Math.max(brakeAdd, 0.35);
       }
-      return maxDist + 1;
-    };
-    const center = firstHit(0, 12);
-    const left = firstHit(-0.36, 10);
-    const right = firstHit(0.36, 10);
-    if (center <= 12) {
-      if (right > center + 1.4 && right >= left) addSteer(0.8, 0.82);
-      else if (left > center + 1.4 && left > right) addSteer(-0.8, 0.82);
-      if (center < 4.4) brakeAdd = Math.max(brakeAdd, 0.9);
-      else if (center < 7) brakeAdd = Math.max(brakeAdd, 0.35);
+      if (left < 3 && right < 3) brakeAdd = Math.max(brakeAdd, 0.85);
+      // Vordere und mittlere Ecken: an einer Wand entlangschrammen, ohne hängen zu bleiben.
+      const leftBlocked = cache.cornerFL || cache.sideL;
+      const rightBlocked = cache.cornerFR || cache.sideR;
+      if (leftBlocked && !rightBlocked) addSteer(0.85, 0.88);
+      else if (rightBlocked && !leftBlocked) addSteer(-0.85, 0.88);
+      else if (leftBlocked && rightBlocked && speed > 2) brakeAdd = Math.max(brakeAdd, 0.7);
     }
-    if (left < 3 && right < 3) brakeAdd = Math.max(brakeAdd, 0.85);
-    // Vordere und mittlere Ecken: an einer Wand entlangschrammen, ohne hängen zu bleiben.
-    const leftBlocked =
-      ctx.isBlocked(state.x + fx * 2.5 - rx * 1.05, state.z + fz * 2.5 - rz * 1.05) ||
-      ctx.isBlocked(state.x - rx * 1.15, state.z - rz * 1.15);
-    const rightBlocked =
-      ctx.isBlocked(state.x + fx * 2.5 + rx * 1.05, state.z + fz * 2.5 + rz * 1.05) ||
-      ctx.isBlocked(state.x + rx * 1.15, state.z + rz * 1.15);
-    if (leftBlocked && !rightBlocked) addSteer(0.85, 0.88);
-    else if (rightBlocked && !leftBlocked) addSteer(-0.85, 0.88);
-    else if (leftBlocked && rightBlocked && speed > 2) brakeAdd = Math.max(brakeAdd, 0.7);
   }
 
   // 3) Drift-Platz: am weichen Rand sanft nach innen lenken und bei zu grossem

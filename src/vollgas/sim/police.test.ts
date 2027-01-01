@@ -251,6 +251,34 @@ describe('Polizei-Verhalten', () => {
     expect(sys.heli.active).toBe(false);
   });
 
+  it('Stufe 5: mit 150 km/h auf freier Strecke kommt man Stufe für Stufe bis 0 frei', () => {
+    const sys = makeSystem();
+    sys.devSetLevel(5);
+    let t = 0;
+    let px = 0;
+    let pz = 0;
+    let busted = false;
+    let freed = false;
+    const drops: number[] = [];
+    let last = sys.level;
+    for (let i = 0; i < 600 && sys.level > 0; i += 1) {
+      t += 0.05;
+      px += 42 * 0.05; // 151,2 km/h in +x
+      const ev = step(sys, t, { x: px, z: pz, yaw: Math.PI / 2, speed: 42, vx: 42, vz: 0 });
+      if (ev.some((e) => e.type === 'caught')) busted = true;
+      if (ev.some((e) => e.type === 'freed')) freed = true;
+      if (sys.level !== last) {
+        drops.push(sys.level);
+        last = sys.level;
+      }
+    }
+    expect(busted).toBe(false);
+    expect(sys.level).toBe(0);
+    expect(drops).toEqual([4, 3, 2, 1, 0]);
+    expect(freed).toBe(true);
+    expect(sys.heat).toBe(0);
+  });
+
   it('Erwischt: lange direkt dahinter gibt Strafe und beendet die Fahndung', () => {
     const sys = makeSystem();
     sys.devSetLevel(1);

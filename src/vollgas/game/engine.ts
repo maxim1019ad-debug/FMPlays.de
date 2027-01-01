@@ -21,7 +21,7 @@ import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type 
 import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { isNpcNight, NpcSystem, type NpcDialogView, type NpcNearest, type NpcReward } from '../sim/npcs.ts';
 import { DEALER, MANHOLES, PLAZA, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
-import { applySteeringAssist } from '../sim/assist.ts';
+import { applySteeringAssist, createAssistCache } from '../sim/assist.ts';
 import {
   DEALER_RETURN_RADIUS,
   startTestDrive as createTestDrive,
@@ -617,6 +617,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   // Stimmung, dynamische Tageszeit und Blitz.
   let dynamic = options.dynamic === true;
   let steeringAssist = options.steeringAssist !== false;
+  const assistCache = createAssistCache();
+  let assistChecksLast = 0;
   let phase = phaseForMood(options.mood);
   let rain = isWetMood(options.mood);
   let lightningFlash = 0;
@@ -1408,17 +1410,25 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (steeringAssist && !devAutopilot && world) {
         const blockedPoint = (cx: number, cz: number): boolean =>
           world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
+        let checks = 0;
         lastDrive = applySteeringAssist(
           lastDrive,
           state,
           spec,
           {
-            isBlocked: blockedPoint,
+            isBlocked: (cx, cz) => {
+              checks += 1;
+              return blockedPoint(cx, cz);
+            },
             route: raceSession?.route ?? null,
             arena: driftRunning ? { x: PLAZA.x, z: PLAZA.z, radius: PLAZA.radius + 0.8 } : null,
+            cache: assistCache,
           },
           dt,
         );
+        assistChecksLast = checks;
+      } else {
+        assistChecksLast = 0;
       }
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
@@ -2100,6 +2110,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           manholes: MANHOLES.length,
           district: districtAt(state.x, state.z),
           assist: steeringAssist,
+          assistPerf: {
+            checksLast: assistChecksLast,
+            queries: assistCache.queries,
+            frames: assistCache.frames,
+            budget: assistCache.budget,
+            cursor: assistCache.cursor,
+          },
           districts: {
             hafenBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtHafen').length : 0,
             altstadtBots: traffic ? traffic.bots.filter((b) => b.loopId === 'districtAltstadt').length : 0,
