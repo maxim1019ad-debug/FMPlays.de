@@ -24,9 +24,10 @@
 - **Reload-Gegenprobe:** Nach zweimaligem Neuladen bleibt `fmplays_vollgas_championship_v1` mit allen drei Rennen (`place:1, points:10, time:129.61/129.63/129.61, order:[3,0,1,2]`) und `title:true, bonusPaid:true`; Geld bleibt **161.000 €**, keine Doppelauszahlung. Menü zeigt „Meistertitel: Autobahn-Meister · +30.000 € erhalten“.
 - **Touch-Layout:** 390×844 und 360×780 je `innerWidth = scrollWidth` (390/390, 360/360). Für den Tipp-Test wurde der Autobahn-Eintrag kurz auf leer gesetzt, weil eine abgeschlossene Liga keine Startknöpfe mehr zeigt; danach wurde der Meisterstand wiederhergestellt (Geld 161.000 €, Titel/Prämie da). In beiden Breiten Startknopf in der Autobahn-Karte angetippt → Rennen startet mit Countdown „2 BEREIT MACHEN“, Route `autobahn`. Screenshots `vollgas-v130-touch-390-card.png`, `vollgas-v130-touch-390-start.png`, `vollgas-v130-touch-360-card.png`, `vollgas-v130-touch-360-start.png`.
 
-## Live
+## Live (fm-plays-de.vercel.app/vollgas, Commit 2b1bb0f)
 
-- Wird nach dem Push auf `main` geprüft und hier sowie im Abschlussbericht ergänzt.
+- `assets/main-BjxMs6uu.js` → `assets/VollgasPage-BCZlVCq0.js` (HTTP 200, **681.628 Bytes**, `v1.30` 2×, `v1.29` 0×).
+- Browser auf der Live-Seite: Titel „Vollgas v1.30 – FMPlays“, HUD `vollgas-version` = `v1.30`, Seitentext v1.30/kein v1.29, kein Debug-Hook. Screenshot `vollgas-v130-live.png`.
 
 ## Offen
 
