@@ -14,6 +14,8 @@
 - **Screenshots (5, selbst angesehen):** `vollgas-v122-stuntpark.png` (Parkfläche, Schanzen, Flutlicht, Reifenstapel, HUD v1.22), `vollgas-v122-container.png` (Containerstapel, Schild „ACHTUNG CONTAINER“, Stadt), `vollgas-v122-erfolg.png` (Luftshow 99 Punkte, +3.400 €), `vollgas-v122-fehlschlag.png` (Schanzensprung „Schief gelandet“, sichtbar schräges Auto), `vollgas-v122-handy.png` (390×844 Erfolgs-Overlay).
 - **FPS / Renderer:** Software-WebGL im Cloud-Preview im Stuntpark etwa 6–20 fps je Blick (Debug-Anzeige 6, 7, 13, 20 fps in den Screenshots); Fahrten daher mit Render aus in Echtzeit, Screenshots kurz mit Render an. Nicht auf echter GPU gemessen.
 - **Offen / Hinweise:** Passkurier im Browser nicht durchgefahren (nur Start/HUD + Unit-Test); Handy nur CDP-emuliert ohne Touch-Fahrt; FPS im Preview niedrig; die Stunt-Fahrten nutzten einen externen Tastatur-Regler (Spurregler bei Luftshow), keine freihändige Fahrt.
+- **Tests / Build:** `npx tsc --noEmit` grün; `npx vitest run` **230/230** (23 Dateien); `npm test` **130/130**; `npm run build` grün (nur bekannte Chunk-Warnung >500 kB), `VollgasPage-DFGF-ZwR.js` 615,78 kB.
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit 34ad8bd):** HTML lädt `assets/main-CJ2ecTea.js` → `assets/VollgasPage-DFGF-ZwR.js` (HTTP 200, 615.789 Bytes, v1.22 2×, v1.21 0×, v1.20 0×, Stuntpark/Schanzensprung/Luftshow/Container-Rampe/Passkurier enthalten, `__vollgasDebug` 0×). Browser auf der Live-Seite: Titel „Vollgas v1.22 – FMPlays“, HUD `vollgas-version` = „v1.22“, Seitentext ohne v1.21, Aufträge-Knopf vorhanden, kein DEV-Debug-Hook.
 
 ## Runde: Vollgas v1.21 (01.01.2027) – Bergstrecke, Physik-Steigung, Passjagd
 
