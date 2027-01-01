@@ -10,7 +10,7 @@
 - **Screenshots (selbst angesehen):** `vollgas-v127-locked.png`, `vollgas-v127-race2-result.png`, `vollgas-v127-champion.png`, `vollgas-v127-menu-champion.png`, `vollgas-v127-bestenliste.png`, `vollgas-v127-mobile-390.png`, `vollgas-v127-mobile-360.png`, `vollgas-v127-live.png`.
 - **Offen / Hinweise:** Stadt-Liga und Berg-Liga nicht im Browser gefahren (nur Unit-Test/Aufbau); „Liga beendet, nicht Meister“ nur Unit-Test; Überspringen/Doppelt-Fahren/kaputte Speicherstände/Punkte ab Platz 5 nur Unit-Test. Polizeipatrouillen kreuzen die Hafenrunde und verursachten in Testläufen Kontakt (39 % bei 63,6 km/h); Testprofil zwischen Rennen zurückgesetzt. Fahrten mit externem Tastatur-Regler, kein freihändiges Fahren; Handy nur per Viewport-Resize; v1.24-Punkte nicht angefasst.
 - **Tests / Build:** `npx tsc --noEmit` grün; `npx vitest run` **265/265** (27 Dateien; `championship.test.ts` 10); `npm test` **130/130**; `npm run build` grün (bekannte Chunk-Warnung >500 kB), `VollgasPage-DOYQ8_0e.js` 678,30 kB.
-- **Live:** wird nach Push auf main ergänzt.
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit 4c488a3):** `assets/main-oHFdRi9D.js` (337.440 Bytes) → `assets/VollgasPage-DOYQ8_0e.js` (HTTP 200, **678.306 Bytes**, `v1.27` 2×, `v1.26` 0×, `__vollgasDebug` 0×, Key 1×, „Meisterschaften“ 2×); Browser: Titel „Vollgas v1.27 – FMPlays“, HUD `vollgas-version` = „v1.27“, kein v1.26, kein Debug-Hook; live Menü: Stadt-Start Rennen 1, Hafen „Ab 8 Sternen – du hast 0“, Berg „Ab 24 Sternen – du hast 0“; Screenshots `vollgas-v127-live.png`, `vollgas-v127-live-menu.png`.
 
 ## Runde: Vollgas v1.26 (01.01.2027) – Schäden, Reparatur, Motorstottern, v1.26
 

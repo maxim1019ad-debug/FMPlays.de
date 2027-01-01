@@ -114,4 +114,11 @@ Polizei-Startposition zurückgesetzt), der Meisterschaftsstand blieb dabei erhal
 
 ## Live
 
-Wird nach dem Push auf main ergänzt (siehe Schlussbericht / Commit).
+Commit `4c488a3` auf main. `https://fm-plays-de.vercel.app/vollgas` lädt `assets/main-oHFdRi9D.js`
+(**337.440 Bytes**) → `assets/VollgasPage-DOYQ8_0e.js` (HTTP 200, **678.306 Bytes**; `v1.27` 2×,
+`v1.26` 0×, `__vollgasDebug` 0×, `fmplays_vollgas_championship_v1` 1×, „Meisterschaften“ 2×). Browser
+auf der Live-Seite: Titel „Vollgas v1.27 – FMPlays“, HUD `vollgas-version` = „v1.27“, Seitentext
+enthält v1.27 und kein v1.26, kein DEV-Debug-Hook (`undefined`). Auftrags-Menü live: „Meisterschaften“
+mit Stadt-Liga (Start Rennen 1), Hafen-Liga „Ab 8 Sternen – du hast 0“, Berg-Liga „Ab 24 Sternen –
+du hast 0“. Screenshots `vollgas-v127-live.png` (HUD v1.27) und `vollgas-v127-live-menu.png`
+(Meisterschaften live).

@@ -36,8 +36,12 @@ nächste Rennen. Handy per Viewport-Resize: **390×844** Menü/Bestenliste `390/
 
 Screenshots (selbst angesehen): `vollgas-v127-locked.png`, `vollgas-v127-race2-result.png`,
 `vollgas-v127-champion.png`, `vollgas-v127-menu-champion.png`, `vollgas-v127-bestenliste.png`,
-`vollgas-v127-mobile-390.png`, `vollgas-v127-mobile-360.png`, `vollgas-v127-live.png`. Handoff:
-`docs/vollgas-v127-handoff.md`.
+`vollgas-v127-mobile-390.png`, `vollgas-v127-mobile-360.png`, `vollgas-v127-live.png`,
+`vollgas-v127-live-menu.png`. Handoff: `docs/vollgas-v127-handoff.md`. Live geprüft (01.01.2027,
+Commit `4c488a3`): `assets/main-oHFdRi9D.js` (337.440 Bytes) → `assets/VollgasPage-DOYQ8_0e.js`
+(HTTP 200, 678.306 Bytes, `v1.27` 2×, `v1.26` 0×, `__vollgasDebug` 0×, Key 1×); Titel „Vollgas v1.27 –
+FMPlays“, HUD `vollgas-version` = „v1.27“, live Menü mit Stadt-Start und Sperrtexten „Ab 8 Sternen –
+du hast 0“ / „Ab 24 Sternen – du hast 0“, kein Debug-Hook.
 
 **Offen / Hinweise:** Stadt-Liga und Berg-Liga sind implementiert und per Unit-Test geprüft, aber
 nicht im Browser gefahren; „Liga beendet, nicht Meister“ (kein Titel/Preisgeld) nur Unit-Test.
