@@ -35,8 +35,9 @@ Screenshots (selbst angesehen): `vollgas-v125-werkstatt-auffahrt.png`, `vollgas-
 `vollgas-v125-werkstatt-panel-vorher.png`, `vollgas-v125-werkstatt-panel.png`,
 `vollgas-v125-rally-rubin.png`, `vollgas-v125-garage-zustand.png`, `vollgas-v125-minimap.png`,
 `vollgas-v125-handy-390x844.png`, `vollgas-v125-handy-panel-390x844.png`,
-`vollgas-v125-handy-360x780.png`, `vollgas-v125-handy-panel-360x780.png`.
-Kurzer Handoff: `docs/vollgas-v125-handoff.md`.
+`vollgas-v125-handy-360x780.png`, `vollgas-v125-handy-panel-360x780.png`, `vollgas-v125-live.png`.
+Kurzer Handoff: `docs/vollgas-v125-handoff.md`. Live geprüft: `assets/main-DdNYXDUw.js` →
+`assets/VollgasPage-D70EZdRy.js` (646.643 Bytes), Titel und HUD v1.25.
 
 **Offen / Hinweise:** Die Browser-Wirkung kommt aus denselben Physik-Simulationsfunktionen, die das Panel
 nutzt; es gab keine echte Stoppuhr-Messung auf der Strecke. Fahrwerk wirkt bei Motorrädern auf die

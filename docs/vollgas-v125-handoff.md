@@ -76,7 +76,7 @@ Screenshots in `docs/screenshots/` (selbst angesehen): `vollgas-v125-werkstatt-a
 `vollgas-v125-werkstatt-panel.png`, `vollgas-v125-rally-rubin.png`,
 `vollgas-v125-garage-zustand.png`, `vollgas-v125-minimap.png`, `vollgas-v125-handy-390x844.png`,
 `vollgas-v125-handy-panel-390x844.png`, `vollgas-v125-handy-360x780.png`,
-`vollgas-v125-handy-panel-360x780.png`.
+`vollgas-v125-handy-panel-360x780.png`, `vollgas-v125-live.png`.
 
 ## Offen / ehrlich
 
@@ -98,4 +98,8 @@ Screenshots in `docs/screenshots/` (selbst angesehen): `vollgas-v125-werkstatt-a
 
 ## Live
 
-Wird nach dem Push auf main geprüft und hier nachgetragen.
+Commit `12bebe4` auf main. `https://fm-plays-de.vercel.app/vollgas` lädt `assets/main-DdNYXDUw.js`
+(336.381 Bytes) → `assets/VollgasPage-D70EZdRy.js` (HTTP 200, **646.643 Bytes**, `v1.25` 2×, `v1.24` 0×,
+`__vollgasDebug` 0×, `WERKSTATT` 4×). Browser auf der Live-Seite: Titel „Vollgas v1.25 – FMPlays“,
+HUD `vollgas-version` = „v1.25“, Seitentext enthält v1.25 und kein v1.24, kein DEV-Debug-Hook;
+Screenshot `docs/screenshots/vollgas-v125-live.png`.
