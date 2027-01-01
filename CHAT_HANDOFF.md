@@ -15,6 +15,8 @@
   - **360x780:** Gas per Touch → 10,55 m/s; Links per Touch beim Rollen → yaw 1,57 → 1,92; Schanzensprung nur mit Touch-Gas → Flughoehe max. 9,35 m, **60,6 m, 3 ★, +1.500 €**, 7,52 s; Overlay 360x780; `innerWidth/scrollWidth 360/360`; Touch-Tasten Gas 268–348×687–767, Links 12–76×682–746, Handbremse 235–348×635–679 voll im Viewport.
 - **Screenshots (4, selbst angesehen):** `vollgas-v123-stuntpark.png`, `vollgas-v123-passkurier-erfolg.png`, `vollgas-v123-touch-390.png`, `vollgas-v123-touch-360.png`.
 - **Offen / Hinweise:** Passkurier mit externem Tastatur-Wegpunktregler gefahren, nicht freihändig; Touch nur per CDP emuliert, kein physisches Geraet; 360er Touch-Lenkung nacheinander (Gas, dann Links beim Rollen), 390er Multitouch; Software-FPS im Preview nicht belastbar; kurzer Handoff in `docs/vollgas-v123-handoff.md`.
+- **Tests / Build:** `npx tsc --noEmit` gruen; `npx vitest run` **230/230** (23 Dateien); `npm test` **130/130**; `npm run build` gruen (nur bekannte Chunk-Warnung >500 kB), `VollgasPage-DuZnPCut.js` 618,24 kB.
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit e86837e):** HTML laedt `assets/main-D_lkBixM.js` → `assets/VollgasPage-DuZnPCut.js` (HTTP 200, 618.248 Bytes, v1.23 2×, v1.22 0×, v1.21 0×, `__vollgasDebug` 0×, Passkurier/Stuntpark enthalten). Browser: Titel „Vollgas v1.23 – FMPlays“, HUD `vollgas-version` = „v1.23“, Auftraege-Knopf vorhanden, kein DEV-Debug-Hook, kein v1.22 im Seitentext.
 
 ## Runde: Vollgas v1.22 (01.01.2027) – Stuntpark, Flugphase, drei Stunt-Aufträge, Passkurier
 

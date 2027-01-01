@@ -31,6 +31,11 @@ FPS im Cloud-Preview schwanken stark je Lauf und Blick (Messwerte 3–70 fps); d
 - `npm test` 130/130 grün
 - `npm run build` grün
 
+## Live-Check (fm-plays-de.vercel.app/vollgas, Commit e86837e)
+
+- HTML lädt `assets/main-D_lkBixM.js` → `assets/VollgasPage-DuZnPCut.js` (HTTP 200, 618.248 Bytes, v1.23 2×, v1.22 0×, v1.21 0×, `__vollgasDebug` 0×, Passkurier/Stuntpark enthalten).
+- Browser auf der Live-Seite: Titel „Vollgas v1.23 – FMPlays“, HUD `vollgas-version` = „v1.23“, Aufträge-Knopf vorhanden, kein DEV-Debug-Hook, kein v1.22 im Seitentext.
+
 ## Offen / Hinweise
 
 - Passkurier wurde mit externem Tastatur-Wegpunktregler gefahren (echte KeyboardEvents, kein Erfolgs-Hook), nicht freihändig.
