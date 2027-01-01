@@ -7,6 +7,7 @@ import { VollgasHud, type MissionOutcome } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
 import { VollgasMultiplayerPanel } from './hud/VollgasMultiplayerPanel.tsx';
+import { VollgasMultiplayerRaceOverlay } from './hud/VollgasMultiplayerRaceOverlay.tsx';
 import { createVollgasRoomSession, type RoomSessionSnapshot } from './multiplayer/roomService.ts';
 import {
   CHALLENGE_STORAGE_KEY,
@@ -222,6 +223,7 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     missionTarget: null,
     race: null,
     raceResult: null,
+    multiplayerRace: null,
     freeRideCombo: 0,
     playerX: 0,
     playerZ: 0,
@@ -367,6 +369,10 @@ export default function VollgasPage() {
   const [mpSnap, setMpSnap] = useState<RoomSessionSnapshot>(() => mpSession.getSnapshot());
   const mpOpenRef = useRef(mpOpen);
   mpOpenRef.current = mpOpen;
+  const mpSnapRef = useRef(mpSnap);
+  mpSnapRef.current = mpSnap;
+  const mpRaceStartedRef = useRef<string | null>(null);
+  const mpFinishSentRef = useRef<string | null>(null);
   useEffect(() => mpSession.subscribe(setMpSnap), [mpSession]);
 
   const menuModeRef = useRef<VollgasMenuMode | null>(menuMode);
@@ -481,6 +487,18 @@ export default function VollgasPage() {
     const send = () => {
       const s = snapshotRef.current;
       const paint = tuningFor(tuningRef.current, s.vehicleId).paint ?? null;
+      const activeRace = mpSnapRef.current.race;
+      const mpr = s.multiplayerRace;
+      const racePayload = mpr && activeRace && activeRace.phase !== 'lobby' && mpr.routeId === activeRace.routeId
+        ? {
+            raceId: activeRace.raceId,
+            lap: mpr.lap,
+            laps: mpr.laps,
+            progress: mpr.progress,
+            finished: mpr.finished,
+            finishTimeMs: mpr.finishTime !== null ? Math.max(0, Math.round(mpr.finishTime * 1000)) : null,
+          }
+        : undefined;
       mpSession.sendPosition({
         x: s.playerX,
         z: s.playerZ,
@@ -489,6 +507,7 @@ export default function VollgasPage() {
         paint,
         speed: s.speedKmh / 3.6,
         brake: s.brake > 0.1,
+        ...(racePayload ? { race: racePayload } : {}),
       });
     };
     send();
@@ -509,6 +528,49 @@ export default function VollgasPage() {
       engineRef.current?.setRemotePlayers([]);
     };
   }, [mpSnap.code, mpSession]);
+
+  // v1.33: Mehrspieler-Rennen – Engine bei Countdown-Start starten, bei Lobby/Ende wieder stoppen.
+  const mpRaceId = mpSnap.race?.raceId ?? null;
+  const mpRacePhase = mpSnap.race?.phase ?? null;
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const active = mpSnapRef.current.race;
+    if (!active || active.phase === 'lobby') {
+      if (mpRaceStartedRef.current) {
+        mpRaceStartedRef.current = null;
+        engine.stopMultiplayerRace();
+      }
+      return;
+    }
+    if (active.phase !== 'countdown' || mpRaceStartedRef.current === active.raceId) return;
+    mpRaceStartedRef.current = active.raceId;
+    const mine = mpSnapRef.current.members.find((member) => member.id === mpSession.selfId);
+    engine.startMultiplayerRace({ routeId: active.routeId, laps: active.laps, slot: mine?.slot ?? 0, countdownSeconds: 3.2 });
+    setMpOpen(false);
+    setGarageOpen(false);
+    setMissionsOpen(false);
+    setDealerOpen(false);
+    setWorkshopOpen(false);
+    setMenuMode(null);
+    engine.startAudio();
+    engine.setPaused(false);
+  }, [mpRaceId, mpRacePhase, mpSession]);
+
+  // v1.33: Eigene Zielzeit einmal je Rennen in den Raum und in die Tabelle schreiben.
+  useEffect(() => {
+    const mpr = snapshot.multiplayerRace;
+    const active = mpSnap.race;
+    if (!mpr || !active || active.phase === 'lobby' || mpRaceStartedRef.current !== active.raceId) return;
+    if (!mpr.finished || mpr.finishTime === null) return;
+    if (mpFinishSentRef.current === active.raceId) return;
+    mpFinishSentRef.current = active.raceId;
+    void mpSession.finishRace({
+      timeMs: Math.max(0, Math.round(mpr.finishTime * 1000)),
+      laps: mpr.laps,
+      routeId: mpr.routeId,
+    });
+  }, [snapshot.multiplayerRace, mpSnap.race, mpSession]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1562,6 +1624,20 @@ export default function VollgasPage() {
 
       {!loading && !error && mpOpen && (
         <VollgasMultiplayerPanel session={mpSession} snapshot={mpSnap} onClose={closeMultiplayer} />
+      )}
+
+      {!loading && !error && mpSnap.race && (
+        <VollgasMultiplayerRaceOverlay
+          race={mpSnap.race}
+          selfId={mpSnap.selfId}
+          isHost={mpSnap.isHost}
+          isReady={mpSnap.race.readyIds.includes(mpSnap.selfId)}
+          localRace={snapshot.multiplayerRace}
+          onToggleReady={() => mpSession.setRaceReady(!mpSnap.race?.readyIds.includes(mpSnap.selfId))}
+          onForceStart={() => mpSession.forceStartRace()}
+          onRematch={() => mpSession.rematchRace()}
+          onBack={() => mpSession.leaveRace()}
+        />
       )}
 
       {!loading && !error && toast && (

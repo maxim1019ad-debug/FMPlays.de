@@ -78,7 +78,8 @@ import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } fr
 import { highwayRaceBlocked, onHighway } from '../sim/highway.ts';
 import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
 import { createPoliceVisuals, type PoliceVisuals } from './policeVisual.ts';
-import { RaceSession, projectOnRoute, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
+import { RaceSession, getRaceRoute, projectOnRoute, raceGrid, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
+import { currentRaceLap, normalizeMpRaceLaps, type MpRaceRouteId } from '../multiplayer/raceLogic.ts';
 import { championshipRaceMission, type LeagueId } from '../sim/championship.ts';
 import {
   VEHICLES,
@@ -160,6 +161,21 @@ import {
   stepPhase,
 } from '../sim/weather.ts';
 
+/** v1.33: Laufendes Mehrspieler-Rennen (ohne KI; Zeit und Runden rechnet jeder Browser selbst). */
+export interface MultiplayerRaceHud {
+  routeId: MpRaceRouteId;
+  routeName: string;
+  phase: 'countdown' | 'running' | 'finished';
+  countdown: number;
+  go: number;
+  elapsed: number;
+  lap: number;
+  laps: number;
+  progress: number;
+  finished: boolean;
+  finishTime: number | null;
+}
+
 export interface VollgasSnapshot {
   version: string;
   vehicleId: VehicleId;
@@ -212,6 +228,8 @@ export interface VollgasSnapshot {
   race: RaceHud | null;
   /** Auswertung nach dem Zieleinlauf (bis Neustart oder Verlassen). */
   raceResult: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null;
+  /** v1.33: Mehrspieler-Rennphase (Countdown, Runde, Zeit) oder null in freier Fahrt. */
+  multiplayerRace: MultiplayerRaceHud | null;
   /** Tank, Reichweite und Gesamtstrecke des aktiven Fahrzeugs (v1.10). */
   fuel: FuelHud;
   /** Nächste Tankstelle in der Nähe (für das Tanken-Panel; nur Verbrenner). */
@@ -368,6 +386,10 @@ export interface VollgasEngine {
   closeNpcDialog(): void;
   /** Startet das letzte Rennen neu (nach dem Ziel, ohne Neuladen). */
   restartRace(): void;
+  /** v1.33: Startet die lokale Rennphase für ein Mehrspieler-Rennen. */
+  startMultiplayerRace(config: { routeId: MpRaceRouteId; laps: number; slot?: number; countdownSeconds?: number }): void;
+  /** v1.33: Beendet die Mehrspieler-Rennphase (zurück zur freien Fahrt). */
+  stopMultiplayerRace(): void;
   startAudio(): void;
   setMuted(muted: boolean): void;
   setVolume(volume: number): void;
@@ -488,6 +510,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       answerNpc: () => null,
       closeNpcDialog: noop,
       restartRace: noop,
+      startMultiplayerRace: noop,
+      stopMultiplayerRace: noop,
       startAudio: noop,
       setMuted: noop,
       setVolume: noop,
@@ -705,6 +729,39 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let raceDef: MissionDef | null = null;
   let raceDaily = false;
   let raceOutcome: { place: number; timeUsed: number; stars: number; prize: number; total: number } | null = null;
+  interface MpRaceInternal {
+    route: ReturnType<typeof getRaceRoute>;
+    routeId: MpRaceRouteId;
+    laps: number;
+    slot: number;
+    phase: 'countdown' | 'running' | 'finished';
+    countdown: number;
+    go: number;
+    elapsed: number;
+    completedLaps: number;
+    s: number;
+    lastRawS: number;
+    progress: number;
+    finished: boolean;
+    finishTime: number | null;
+  }
+  let mpRace: MpRaceInternal | null = null;
+  const mpRaceHud = (): MultiplayerRaceHud | null => {
+    if (!mpRace) return null;
+    return {
+      routeId: mpRace.routeId,
+      routeName: mpRace.route.name,
+      phase: mpRace.phase,
+      countdown: mpRace.countdown,
+      go: mpRace.go,
+      elapsed: mpRace.elapsed,
+      lap: currentRaceLap(mpRace.completedLaps, mpRace.laps),
+      laps: mpRace.laps,
+      progress: mpRace.progress,
+      finished: mpRace.finished,
+      finishTime: mpRace.finishTime,
+    };
+  };
   const raceOpponents: Array<{ visual: VehicleVisual; detail: VehicleVisual | null; model: VehicleId }> = [];
   const racePaints = [0xd9482f, 0x2f7fd9, 0xe8c33a];
   const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'rally'];
@@ -833,6 +890,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
       race: raceSession ? raceSession.hud() : null,
       raceResult: raceOutcome,
+      multiplayerRace: mpRaceHud(),
       fuel: fuelHud(),
       station: electric ? null : stationNear(state.x, state.z, simTime),
       chargingStation: electric ? chargingStationNear(state.x, state.z) : null,
@@ -1161,11 +1219,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   /** v1.29: Auf der Autobahn gelten zusätzlich die Leitplanken der Außenfahrbahn als Wand. */
   const raceBlockedAt = (x: number, z: number): boolean => {
     if (world!.isBlocked(x, z)) return true;
-    return raceSession?.route?.id === 'autobahn' && highwayRaceBlocked(x, z);
+    const routeId = raceSession?.route?.id ?? mpRace?.routeId;
+    return routeId === 'autobahn' && highwayRaceBlocked(x, z);
   };
 
   const clearRace = () => {
     raceSession = null;
+    mpRace = null;
     raceDef = null;
     raceOutcome = null;
     setRacePoliceSuspended(false);
@@ -1173,6 +1233,61 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     highwayVisual?.setRaceMode(false);
     highwayVisual?.setHidden(false);
     updateRaceVisuals();
+  };
+
+  const stopMpRaceInternal = () => {
+    if (!mpRace) return;
+    mpRace = null;
+    setRacePoliceSuspended(false);
+    trafficVisual?.setHidden(false);
+    highwayVisual?.setRaceMode(false);
+    highwayVisual?.setHidden(false);
+    updateRaceVisuals();
+    updateMissionMarkers();
+    pushSnapshot();
+  };
+
+  const startMpRaceInternal = (config: { routeId: MpRaceRouteId; laps: number; slot?: number; countdownSeconds?: number }) => {
+    const route = getRaceRoute(config.routeId);
+    const laps = normalizeMpRaceLaps(config.laps, 2);
+    const slot = Math.max(0, Math.min(3, Math.floor(config.slot ?? 0)));
+    if (raceSession) clearRace();
+    mpRace = null;
+    if (missionRun.status === 'running') {
+      missionRun.abort();
+      missionRun.takeResult();
+    }
+    previewMissionId = null;
+    previewDaily = false;
+    const grid = raceGrid(route);
+    const slotPose = grid[slot] ?? grid[3]!;
+    const wrappedS = ((slotPose.s % route.length) + route.length) % route.length;
+    teleportTo({ x: slotPose.x, z: slotPose.z, yaw: slotPose.yaw });
+    mpRace = {
+      route,
+      routeId: config.routeId,
+      laps,
+      slot,
+      phase: 'countdown',
+      countdown: Math.max(0.5, config.countdownSeconds ?? 3.2),
+      go: 0,
+      elapsed: 0,
+      completedLaps: 0,
+      s: slotPose.s,
+      lastRawS: wrappedS,
+      progress: slotPose.s,
+      finished: false,
+      finishTime: null,
+    };
+    setRacePoliceSuspended(true);
+    trafficVisual?.setHidden(true);
+    highwayVisual?.setRaceMode(false);
+    highwayVisual?.setHidden(true);
+    freeCombo = 0;
+    nearMissCooldown = 0;
+    updateRaceVisuals();
+    updateMissionMarkers();
+    pushSnapshot();
   };
 
   const restartRaceInternal = () => {
@@ -1194,6 +1309,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
   const startRaceInternal = (def: MissionDef, daily: boolean) => {
     if (!def.raceTrack) return;
+    mpRace = null;
     raceDef = def;
     raceDaily = daily;
     raceOutcome = null;
@@ -1571,12 +1687,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       burstSparks(fx, fz, 8, 0.65);
       return true;
     };
-    if (!raceSession && traffic) {
+    if (!raceSession && !mpRace && traffic) {
       for (const bot of traffic.bots) {
         if (tryContact(bot.x, bot.z, bot.yaw, bot.v, 'traffic')) return;
       }
     }
-    if (police && !raceSession) {
+    if (police && !raceSession && !mpRace) {
       for (const car of police.cars) {
         if (car.mode === 'idle') continue;
         if (tryContact(car.x, car.z, car.yaw, car.speed, 'police')) return;
@@ -1735,6 +1851,40 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     missionRoot.add(opp);
     opponentGroup = opp;
     scene.add(missionRoot);
+  };
+
+  /** Test-Autopilot (nur DEV) für das Mehrspieler-Rennen: gleiche Strecke, eigene Eingaben. */
+  const autoMpRaceInput = (speed: number, dt: number): VehicleInput => {
+    if (!mpRace) return makeInput();
+    const route = mpRace.route;
+    const input = makeInput();
+    const proj = projectOnRoute(route, state.x, state.z);
+    const look = Math.min(12, 6.5 + Math.abs(speed) * 0.32);
+    const targetPose = routePoseAt(route, proj.s + look, Math.max(-0.8, Math.min(0.8, -proj.lateral * 0.35)));
+    const desired = Math.atan2(targetPose.x - state.x, targetPose.z - state.z);
+    const err = wrapBearing(desired - state.yaw);
+    input.steer = Math.max(-1, Math.min(1, -err * 1.8));
+    let cap = 21;
+    for (let d = 4; d <= 40; d += 4) {
+      const p1 = routePoseAt(route, proj.s + d, 0);
+      const p2 = routePoseAt(route, proj.s + d + 4, 0);
+      const turn = Math.abs(wrapBearing(p2.yaw - p1.yaw));
+      const cs = turn > 0.02 ? Math.sqrt((12 * 4) / turn) * 0.58 : 40;
+      const allowed = Math.sqrt(cs * cs + 2 * 16 * Math.max(0, d - 4));
+      if (allowed < cap) cap = Math.min(cap, allowed);
+    }
+    if (Math.abs(err) > 0.45) cap = Math.min(cap, 4.0);
+    input.throttle = speed < cap - 0.15 ? 1 : 0;
+    input.brake = speed > cap + 0.5 ? 1 : 0;
+    if (speed < 0.25 && input.throttle > 0 && state.collision) devAutoStuck += dt;
+    else devAutoStuck = Math.max(0, devAutoStuck - dt * 2);
+    if (devAutoStuck > 1.2) {
+      input.throttle = 0;
+      input.brake = 1;
+      input.steer = -input.steer;
+      if (devAutoStuck > 2.6) devAutoStuck = 0;
+    }
+    return input;
   };
 
   /** Test-Autopilot (nur DEV): fährt die Rennstrecke über echte Eingaben und Physik. */
@@ -1942,13 +2092,15 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       options.onCameraChange?.(camNext);
       pushSnapshot();
     }
-    if (raceSession && raceSession.phase !== 'running') {
+    if ((raceSession && raceSession.phase !== 'running') || (mpRace && mpRace.phase !== 'running')) {
       // Vor dem Start und nach dem Ziel: kein Gas, Handbremse hält das Auto auf dem Startplatz.
       const hold = makeInput();
       hold.handbrake = true;
       lastDrive = hold;
     } else if (devAutopilot && raceSession) {
       lastDrive = paused ? makeInput() : autoRaceInput(raceSession, state.speed, dt);
+    } else if (devAutopilot && mpRace) {
+      lastDrive = paused ? makeInput() : autoMpRaceInput(state.speed, dt);
     }
     // v1.10/v1.13: Leerer Tank oder leerer Akku -> Motor nimmt kein Gas mehr an (Auto rollt aus).
     if (!paused) {
@@ -1986,7 +2138,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const driftRunning = missionRun.status === 'running' && missionRun.def?.type === 'drift';
       if (steeringAssist && !devAutopilot && world) {
         const blockedPoint = (cx: number, cz: number): boolean =>
-          raceBlockedAt(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
+          raceBlockedAt(cx, cz) || (!raceSession && !mpRace && police ? police.blocksAt(cx, cz) : false);
         let checks = 0;
         lastDrive = applySteeringAssist(
           lastDrive,
@@ -1997,7 +2149,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
               checks += 1;
               return blockedPoint(cx, cz);
             },
-            route: raceSession?.route ?? null,
+            route: raceSession?.route ?? mpRace?.route ?? null,
             arena: driftRunning ? { x: PLAZA.x, z: PLAZA.z, radius: PLAZA.radius + 0.8 } : null,
             cache: assistCache,
           },
@@ -2013,7 +2165,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         grade: bergGradeAt(px, pz, state.yaw),
         isBlocked: (bx, bz) => {
           const blockedPoint = (cx: number, cz: number): boolean =>
-            raceBlockedAt(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
+            raceBlockedAt(cx, cz) || (!raceSession && !mpRace && police ? police.blocksAt(cx, cz) : false);
           if (blockedPoint(bx, bz)) return true;
           // v1.15: ganze Fahrzeuglänge prüfen, nicht nur den Mittelpunkt.
           // world.isBlocked hat bereits 1,1 m Puffer (Fahrzeugbreite); vorn/hinten
@@ -2064,9 +2216,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           state.speed *= scale;
         }
       }
-      if (devAutopilot && raceSession?.route) {
+      if (devAutopilot && (raceSession?.route || mpRace?.route)) {
         // Nur Test-Autopilot: weiche Leitplanke, damit der Wagen in engen Gassen nicht in der Wand hängt.
-        const r = raceSession.route;
+        const r = raceSession?.route ?? mpRace!.route;
         const pj = projectOnRoute(r, state.x, state.z);
         const limit = r.maxLat + 0.8;
         if (Math.abs(pj.lateral) > limit) {
@@ -2206,7 +2358,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     // Verkehr und Fußgänger laufen nur, solange das Spiel läuft (nicht im Pausenmenü).
     if (!paused) {
       simTime += dt;
-      if (!raceSession) traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
+      if (!raceSession && !mpRace) traffic?.update(dt, simTime, { x: state.x, z: state.z, vx: state.vx, vz: state.vz });
       peds?.update(dt, simTime);
       // Dynamische Tageszeit: langsam durchlaufen (Tag -> Abend -> Nacht -> Tag).
       if (dynamic) {
@@ -2378,6 +2530,45 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       updateRaceVisuals();
     }
 
+    // v1.33: Mehrspieler-Rennen – Countdown, Runden und eigene Zeit laufen im eigenen Browser.
+    if (!paused && mpRace) {
+      if (mpRace.phase === 'countdown') {
+        mpRace.countdown -= dt;
+        if (mpRace.countdown <= 0) {
+          mpRace.countdown = 0;
+          mpRace.phase = 'running';
+          mpRace.go = 1.1;
+          mpRace.elapsed = 0;
+          audio.blip();
+        }
+      } else if (mpRace.phase === 'running') {
+        mpRace.elapsed += dt;
+        if (mpRace.go > 0) mpRace.go = Math.max(0, mpRace.go - dt);
+        const route = mpRace.route;
+        const proj = projectOnRoute(route, state.x, state.z);
+        let delta = proj.s - mpRace.lastRawS;
+        const half = route.length / 2;
+        if (delta < -half) delta += route.length;
+        if (delta > half) delta -= route.length;
+        mpRace.lastRawS = proj.s;
+        mpRace.s += delta;
+        if (mpRace.s >= route.length) {
+          mpRace.s -= route.length;
+          mpRace.completedLaps += 1;
+          if (mpRace.completedLaps >= mpRace.laps) {
+            mpRace.completedLaps = mpRace.laps;
+            mpRace.s = 0;
+            mpRace.progress = mpRace.laps * route.length;
+            mpRace.finished = true;
+            mpRace.finishTime = mpRace.elapsed;
+            mpRace.phase = 'finished';
+            audio.chime(true);
+          }
+        }
+        if (!mpRace.finished) mpRace.progress = mpRace.completedLaps * route.length + mpRace.s;
+      }
+    }
+
     // Aufträge und freie Fahrt.
     if (!paused) {
       if (missionRun.status === 'running' && missionRun.def) {
@@ -2402,7 +2593,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         updateMissionMarkers();
         options.onMissionFinished?.(res);
       }
-      if (missionRun.status !== 'running' && !raceSession) {
+      if (missionRun.status !== 'running' && !raceSession && !mpRace) {
         nearMissCooldown = Math.max(0, nearMissCooldown - dt);
         let nearMiss = false;
         if (traffic && speedNow > 9 && nearMissCooldown <= 0) {
@@ -2849,6 +3040,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       return next;
     },
     resetVehicle: () => {
+      if (mpRace) return;
       if (raceSession && raceSession.phase === 'finished') {
         restartRaceInternal();
         return;
@@ -2888,7 +3080,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     talk: () => {
       if (paused || npcs.isOpen()) return false;
-      if (raceSession || missionRun.status === 'running') return false;
+      if (raceSession || mpRace || missionRun.status === 'running') return false;
       const near = npcs.nearest(state.x, state.z);
       if (!near) return false;
       npcs.open(near.id, isNpcNight(mood, phase));
@@ -2909,6 +3101,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     },
     restartRace: () => {
       restartRaceInternal();
+    },
+    startMultiplayerRace: (config) => {
+      startMpRaceInternal(config);
+    },
+    stopMultiplayerRace: () => {
+      stopMpRaceInternal();
     },
     startAudio: () => audio.start(),
     setMuted: (muted: boolean) => audio.setMuted(muted),
@@ -2938,6 +3136,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
     },
     abortMission: () => {
+      if (mpRace) {
+        stopMpRaceInternal();
+        return;
+      }
       if (raceSession) {
         clearRace();
         updateMissionMarkers();

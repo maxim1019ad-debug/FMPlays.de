@@ -16,6 +16,18 @@ import {
   type RoomMember,
 } from './roomLogic.ts';
 import {
+  MP_RACE_COUNTDOWN_MS,
+  allMembersReady,
+  getMpRaceTrack,
+  isMpRaceRouteId,
+  mpRaceRouteName,
+  normalizeMpRaceLaps,
+  type MpRacePhase,
+  type MpRaceRouteId,
+  type RaceTelemetry,
+  type RoomRaceSnapshot,
+} from './raceLogic.ts';
+import {
   sanitizeVehiclePosition,
   type NetVehiclePosition,
   type RemoteRenderPlayer,
@@ -46,6 +58,17 @@ export interface RoomSessionSnapshot {
   notice: string | null;
   tableWarning: string | null;
   slot: number;
+  /** v1.33: Laufendes oder vorgeschlagenes Mehrspieler-Rennen. */
+  race: RoomRaceSnapshot | null;
+}
+
+export interface VollgasRaceTelemetryPayload {
+  raceId: string;
+  lap: number;
+  laps: number;
+  progress: number;
+  finished: boolean;
+  finishTimeMs: number | null;
 }
 
 export interface VollgasPositionPayload {
@@ -56,6 +79,7 @@ export interface VollgasPositionPayload {
   paint: number | null;
   speed: number;
   brake: boolean;
+  race?: VollgasRaceTelemetryPayload;
 }
 
 export interface VollgasRoomSession {
@@ -69,6 +93,18 @@ export interface VollgasRoomSession {
   closeRoom(): Promise<void>;
   sendPosition(position: VollgasPositionPayload): void;
   getRemotePlayers(now: number): RemoteRenderPlayer[];
+  /** v1.33: Spielleitung schlägt Strecke und Runden vor (Lobby). */
+  proposeRace(routeId: MpRaceRouteId, laps: number): boolean;
+  /** v1.33: Eigenen Bereit-Status in der Lobby setzen. */
+  setRaceReady(ready: boolean): void;
+  /** v1.33: Spielleitung startet notfalls auch, wenn nicht alle bereit sind. */
+  forceStartRace(): void;
+  /** v1.33: Neues Rennen mit gleicher Strecke und gleichen Runden. */
+  rematchRace(): void;
+  /** v1.33: Rennen für alle beenden und zurück zur freien Fahrt. */
+  leaveRace(): void;
+  /** v1.33: Eigene Zielzeit melden und in die Tabelle schreiben. */
+  finishRace(result: { timeMs: number; laps: number; routeId: MpRaceRouteId }): Promise<void>;
 }
 
 const POSITION_STALE_MS = 4500;
@@ -134,6 +170,53 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   let introduceTimeout: ReturnType<typeof setTimeout> | null = null;
   let joinResolve: ((result: { ok: boolean; error?: string }) => void) | null = null;
 
+  interface InternalRace {
+    raceId: string;
+    routeId: MpRaceRouteId;
+    laps: number;
+    phase: MpRacePhase;
+    ready: Set<string>;
+    countdownTimer: ReturnType<typeof setTimeout> | null;
+  }
+  interface InternalTelemetry {
+    raceId: string;
+    lap: number;
+    laps: number;
+    progress: number;
+    finished: boolean;
+    finishTimeMs: number | null;
+  }
+  let race: InternalRace | null = null;
+  const raceTelemetry = new Map<string, InternalTelemetry>();
+  let lastRaceNotify = 0;
+
+  function buildRaceSnapshot(): RoomRaceSnapshot | null {
+    if (!race) return null;
+    const active = race;
+    const racers: RaceTelemetry[] = members.map((member) => {
+      const t = raceTelemetry.get(member.id);
+      const same = t && t.raceId === active.raceId;
+      return {
+        id: member.id,
+        name: member.name,
+        lap: same ? Math.max(1, Math.min(active.laps, t.lap)) : 1,
+        laps: active.laps,
+        progress: same ? t.progress : 0,
+        finished: same ? t.finished : false,
+        finishTimeMs: same ? t.finishTimeMs : null,
+      };
+    });
+    return {
+      raceId: active.raceId,
+      routeId: active.routeId,
+      routeName: mpRaceRouteName(active.routeId),
+      laps: active.laps,
+      phase: active.phase,
+      readyIds: [...active.ready].filter((id) => members.some((member) => member.id === id)),
+      racers,
+    };
+  }
+
   function snapshot(): RoomSessionSnapshot {
     return {
       status,
@@ -148,12 +231,242 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       notice,
       tableWarning,
       slot,
+      race: buildRaceSnapshot(),
     };
   }
 
   function notify(): void {
     const snap = snapshot();
     for (const listener of listeners) listener(snap);
+  }
+
+  function notifyRace(): void {
+    const now = Date.now();
+    if (now - lastRaceNotify < 180) return;
+    lastRaceNotify = now;
+    notify();
+  }
+
+  function clearRaceCountdown(): void {
+    if (race?.countdownTimer) {
+      clearTimeout(race.countdownTimer);
+      race.countdownTimer = null;
+    }
+  }
+
+  function resetRaceLocal(): void {
+    clearRaceCountdown();
+    race = null;
+    raceTelemetry.clear();
+  }
+
+  function broadcastRace(payload: Record<string, unknown>): void {
+    if (!channel || !code || status !== 'connected') return;
+    try {
+      void channel.send({ type: 'broadcast', event: 'race', payload });
+    } catch {
+      // Nächster Startversuch oder Zuruf über Realtime.
+    }
+  }
+
+  function armRaceCountdown(raceId: string): void {
+    if (!race || race.raceId !== raceId) return;
+    if (race.countdownTimer) clearTimeout(race.countdownTimer);
+    race.countdownTimer = setTimeout(() => {
+      if (!race || race.raceId !== raceId) return;
+      race.countdownTimer = null;
+      if (race.phase === 'countdown') {
+        race.phase = 'running';
+        notify();
+      }
+    }, MP_RACE_COUNTDOWN_MS);
+  }
+
+  async function clearOwnRaceResult(): Promise<void> {
+    if (!tableAvailable || !code) return;
+    const roomCode = code;
+    try {
+      await getSupabaseClient()
+        .from(VOLLGAS_PLAYERS_TABLE)
+        .update({ race_id: null, race_route: null, race_laps: null, race_time_ms: null, race_finished_at: null })
+        .eq('room_code', roomCode)
+        .eq('player_id', selfId);
+    } catch {
+      // Tabellen sind optional; das Rennen läuft auch ohne Eintrag.
+    }
+  }
+
+  async function saveOwnRaceResult(active: InternalRace, timeMs: number): Promise<void> {
+    if (!tableAvailable || !code) return;
+    const roomCode = code;
+    const mine = members.find((member) => member.id === selfId);
+    const nowIso = new Date().toISOString();
+    try {
+      await getSupabaseClient()
+        .from(VOLLGAS_PLAYERS_TABLE)
+        .upsert(
+          {
+            room_code: roomCode,
+            player_id: selfId,
+            name: mine?.name ?? name,
+            color: mine?.color ?? color,
+            slot: mine?.slot ?? slot,
+            vehicle_id: 'rally',
+            last_seen_at: nowIso,
+            race_id: active.raceId,
+            race_route: active.routeId,
+            race_laps: active.laps,
+            race_time_ms: timeMs,
+            race_finished_at: nowIso,
+          },
+          { onConflict: 'room_code,player_id' },
+        );
+    } catch {
+      // Tabellen sind optional; die Ergebnisliste im Raum bleibt.
+    }
+  }
+
+  function enterCountdown(raceId: string): void {
+    if (!race || race.raceId !== raceId) return;
+    clearRaceCountdown();
+    race.phase = 'countdown';
+    race.ready.clear();
+    raceTelemetry.clear();
+    armRaceCountdown(raceId);
+    void clearOwnRaceResult();
+    notify();
+  }
+
+  function beginRaceCountdown(): void {
+    if (!race || race.phase !== 'lobby') return;
+    const { raceId, routeId, laps } = race;
+    enterCountdown(raceId);
+    broadcastRace({ kind: 'start', from: selfId, raceId, routeId, laps, countdownMs: MP_RACE_COUNTDOWN_MS });
+  }
+
+  function maybeAutoStart(): void {
+    if (!race || race.phase !== 'lobby' || hostId !== selfId || selfId === '') return;
+    if (allMembersReady(members.map((member) => member.id), [...race.ready])) beginRaceCountdown();
+  }
+
+  function handleRaceBroadcast(p: Record<string, unknown>): void {
+    const kind = typeof p.kind === 'string' ? p.kind : '';
+    const from = typeof p.from === 'string' ? p.from : '';
+    if (!kind || !from) return;
+    if (kind === 'propose') {
+      if (from !== hostId || !isMpRaceRouteId(p.routeId)) return;
+      const track = getMpRaceTrack(p.routeId);
+      if (!track) return;
+      clearRaceCountdown();
+      const raceId = typeof p.raceId === 'string' && p.raceId ? p.raceId : `${from}-${Date.now()}`;
+      race = {
+        raceId,
+        routeId: track.id,
+        laps: normalizeMpRaceLaps(p.laps, track.defaultLaps),
+        phase: 'lobby',
+        ready: new Set(),
+        countdownTimer: null,
+      };
+      raceTelemetry.clear();
+      notify();
+      return;
+    }
+    if (kind === 'start') {
+      if (from !== hostId || !isMpRaceRouteId(p.routeId)) return;
+      const nextLaps = normalizeMpRaceLaps(p.laps, 2);
+      const raceId = typeof p.raceId === 'string' && p.raceId ? p.raceId : '';
+      if (!raceId) return;
+      if (race && race.raceId === raceId) {
+        race.routeId = p.routeId;
+        race.laps = nextLaps;
+        enterCountdown(raceId);
+      } else {
+        clearRaceCountdown();
+        race = { raceId, routeId: p.routeId, laps: nextLaps, phase: 'countdown', ready: new Set(), countdownTimer: null };
+        raceTelemetry.clear();
+        armRaceCountdown(raceId);
+        void clearOwnRaceResult();
+        notify();
+      }
+      return;
+    }
+    if (!race) return;
+    if (kind === 'ready') {
+      if (p.raceId !== race.raceId || race.phase !== 'lobby') return;
+      if (!members.some((member) => member.id === from)) return;
+      if (p.ready === true) race.ready.add(from);
+      else race.ready.delete(from);
+      notify();
+      maybeAutoStart();
+      return;
+    }
+    if (kind === 'finish') {
+      if (p.raceId !== race.raceId) return;
+      if (!members.some((member) => member.id === from)) return;
+      const timeMs = typeof p.timeMs === 'number' && Number.isFinite(p.timeMs) ? Math.max(0, Math.round(p.timeMs)) : null;
+      if (timeMs === null) return;
+      const prev = raceTelemetry.get(from);
+      raceTelemetry.set(from, {
+        raceId: race.raceId,
+        lap: race.laps,
+        laps: race.laps,
+        progress: prev?.progress ?? 0,
+        finished: true,
+        finishTimeMs: timeMs,
+      });
+      notify();
+      return;
+    }
+    if (kind === 'rematch') {
+      if (!members.some((member) => member.id === from)) return;
+      if (p.oldRaceId !== race.raceId || !isMpRaceRouteId(p.routeId)) return;
+      clearRaceCountdown();
+      const nextId = typeof p.raceId === 'string' && p.raceId ? p.raceId : `${from}-${Date.now()}`;
+      race = {
+        raceId: nextId,
+        routeId: p.routeId,
+        laps: normalizeMpRaceLaps(p.laps, race.laps),
+        phase: 'lobby',
+        ready: new Set(),
+        countdownTimer: null,
+      };
+      raceTelemetry.clear();
+      notify();
+      return;
+    }
+    if (kind === 'back') {
+      if (!members.some((member) => member.id === from)) return;
+      clearRaceCountdown();
+      race = null;
+      raceTelemetry.clear();
+      notify();
+    }
+  }
+
+  function telemetryFromPos(id: string, raw: unknown): void {
+    if (!race || !raw || typeof raw !== 'object') return;
+    const r = raw as Record<string, unknown>;
+    if (r.raceId !== race.raceId) return;
+    if (!members.some((member) => member.id === id)) return;
+    const prev = raceTelemetry.get(id);
+    const finished = prev?.finished === true || r.finished === true;
+    const finishRaw = r.finishTimeMs;
+    const finishTimeMs = prev?.finished
+      ? prev.finishTimeMs
+      : typeof finishRaw === 'number' && Number.isFinite(finishRaw)
+        ? Math.max(0, Math.round(finishRaw))
+        : prev?.finishTimeMs ?? null;
+    const lapRaw = typeof r.lap === 'number' && Number.isFinite(r.lap) ? Math.floor(r.lap) : prev?.lap ?? 1;
+    const progressRaw = typeof r.progress === 'number' && Number.isFinite(r.progress) ? r.progress : prev?.progress ?? 0;
+    raceTelemetry.set(id, {
+      raceId: race.raceId,
+      lap: Math.max(1, Math.min(race.laps, lapRaw)),
+      laps: race.laps,
+      progress: Math.max(-100000, Math.min(10000000, progressRaw)),
+      finished,
+      finishTimeMs,
+    });
+    notifyRace();
   }
 
   async function checkTable(): Promise<boolean> {
@@ -298,7 +611,16 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     for (const id of [...remotePositions.keys()]) {
       if (!present.has(id)) remotePositions.delete(id);
     }
+    for (const id of [...raceTelemetry.keys()]) {
+      if (!present.has(id)) raceTelemetry.delete(id);
+    }
+    if (race) {
+      for (const id of [...race.ready]) {
+        if (!present.has(id)) race.ready.delete(id);
+      }
+    }
     notify();
+    maybeAutoStart();
     const nextKey = members.map((m) => `${m.id}:${m.name}:${m.color}:${m.slot}`).join('|');
     if (nextKey !== memberKey) schedulePersist();
     if (introducing && members.some((member) => member.id === selfId) && members.some((member) => member.id !== selfId)) {
@@ -382,6 +704,12 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       const pos = sanitizeVehiclePosition(payload, payload.id);
       if (!pos) return;
       remotePositions.set(payload.id, pos);
+      telemetryFromPos(payload.id, payload.race);
+    });
+    ch.on('broadcast', { event: 'race' }, (message) => {
+      const payload = message?.payload as Record<string, unknown> | undefined;
+      if (!payload || typeof payload.kind !== 'string') return;
+      handleRaceBroadcast(payload);
     });
     ch.on('broadcast', { event: 'msg' }, (message) => {
       const payload = message?.payload as { from?: unknown; event?: unknown } | undefined;
@@ -455,6 +783,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       else await deletePlayerRow(roomCode, selfId);
     }
     remotePositions.clear();
+    resetRaceLocal();
     code = null;
     members = [];
     hostId = '';
@@ -642,11 +971,24 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (!channel || !code || status !== 'connected') return;
     const pos = sanitizeVehiclePosition(position, selfId);
     if (!pos) return;
+    let raceInfo: VollgasRaceTelemetryPayload | null = null;
+    const r = position.race;
+    if (r && race && r.raceId === race.raceId) {
+      raceInfo = {
+        raceId: race.raceId,
+        lap: Math.max(1, Math.min(race.laps, Number.isFinite(r.lap) ? Math.floor(r.lap) : 1)),
+        laps: race.laps,
+        progress: Number.isFinite(r.progress) ? Math.max(-100000, Math.min(10000000, r.progress)) : 0,
+        finished: r.finished === true,
+        finishTimeMs: typeof r.finishTimeMs === 'number' && Number.isFinite(r.finishTimeMs) ? Math.max(0, Math.round(r.finishTimeMs)) : null,
+      };
+      telemetryFromPos(selfId, raceInfo);
+    }
     try {
       void channel.send({
         type: 'broadcast',
         event: 'pos',
-        payload: { id: selfId, ...pos },
+        payload: { id: selfId, ...pos, ...(raceInfo ? { race: raceInfo } : {}) },
       });
     } catch {
       // Nächster Takt versucht es erneut.
@@ -713,5 +1055,66 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     closeRoom,
     sendPosition,
     getRemotePlayers,
+    proposeRace: (routeId: MpRaceRouteId, laps: number) => {
+      if (!code || status !== 'connected' || hostId !== selfId) return false;
+      const track = getMpRaceTrack(routeId);
+      if (!track) return false;
+      clearRaceCountdown();
+      const raceId = `${selfId.slice(0, 8)}-${Date.now().toString(36)}`;
+      const cleanLaps = normalizeMpRaceLaps(laps, track.defaultLaps);
+      race = { raceId, routeId: track.id, laps: cleanLaps, phase: 'lobby', ready: new Set(), countdownTimer: null };
+      raceTelemetry.clear();
+      broadcastRace({ kind: 'propose', from: selfId, raceId, routeId: track.id, laps: cleanLaps });
+      notify();
+      return true;
+    },
+    setRaceReady: (ready: boolean) => {
+      if (!race || race.phase !== 'lobby' || !code) return;
+      if (ready) race.ready.add(selfId);
+      else race.ready.delete(selfId);
+      broadcastRace({ kind: 'ready', from: selfId, raceId: race.raceId, ready });
+      notify();
+      maybeAutoStart();
+    },
+    forceStartRace: () => {
+      if (hostId !== selfId || !race || race.phase !== 'lobby') return;
+      beginRaceCountdown();
+    },
+    rematchRace: () => {
+      if (!race || !code) return;
+      const oldRaceId = race.raceId;
+      const { routeId, laps } = race;
+      clearRaceCountdown();
+      const raceId = `${selfId.slice(0, 8)}-${Date.now().toString(36)}`;
+      race = { raceId, routeId, laps, phase: 'lobby', ready: new Set(), countdownTimer: null };
+      raceTelemetry.clear();
+      broadcastRace({ kind: 'rematch', from: selfId, oldRaceId, raceId, routeId, laps });
+      notify();
+    },
+    leaveRace: () => {
+      if (!race) return;
+      clearRaceCountdown();
+      race = null;
+      raceTelemetry.clear();
+      broadcastRace({ kind: 'back', from: selfId });
+      notify();
+    },
+    finishRace: async (result) => {
+      if (!race || !code) return;
+      const active = race;
+      const timeMs = Math.max(0, Math.round(Number.isFinite(result.timeMs) ? result.timeMs : 0));
+      const prev = raceTelemetry.get(selfId);
+      raceTelemetry.set(selfId, {
+        raceId: active.raceId,
+        lap: active.laps,
+        laps: active.laps,
+        progress: prev?.progress ?? 0,
+        finished: true,
+        finishTimeMs: timeMs,
+      });
+      broadcastRace({ kind: 'finish', from: selfId, raceId: active.raceId, timeMs, laps: active.laps });
+      notify();
+      await saveOwnRaceResult(active, timeMs);
+    },
   };
 }

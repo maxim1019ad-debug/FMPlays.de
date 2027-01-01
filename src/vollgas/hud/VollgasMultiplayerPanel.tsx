@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Crown, DoorClosed, LogIn, LogOut, Plus, UserRound, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { Check, Copy, Crown, DoorClosed, Flag, LogIn, LogOut, Play, Plus, UserRound, Users, Wifi, WifiOff, X } from 'lucide-react';
+import { MP_RACE_LAP_OPTIONS, MP_RACE_TRACKS, getMpRaceTrack, type MpRaceRouteId } from '../multiplayer/raceLogic.ts';
 import {
   MAX_NAME_LENGTH,
   NAME_STORAGE_KEY,
@@ -48,13 +49,15 @@ const SECONDARY =
 const FIELD =
   'min-h-[46px] w-full min-w-0 rounded-lg border border-[#2f3b34] bg-[#101513] px-3 text-base font-bold text-[#f3efe4] outline-none placeholder:text-[#a8ada3]/60 focus:border-[#c6a15b]';
 
-/** Mehrspieler-Panel (v1.32): Name, großer Raumcode, Teilnehmer, klare Raum-Aktionen. */
+/** Mehrspieler-Panel (v1.33): Name, Raumcode, Teilnehmer, Rennen starten und Raum-Aktionen. */
 export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasMultiplayerPanelProps) {
   const [name, setName] = useState(() => readStoredName());
   const [codeInput, setCodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState<MpRaceRouteId>('altstadt');
+  const [selectedLaps, setSelectedLaps] = useState(2);
 
   useEffect(() => {
     void session.probeTables();
@@ -74,6 +77,10 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
   const shownError = localError ?? snapshot.error;
   const tone = statusTone(snapshot.status);
   const connectionText = connectionLabel(snapshot.status);
+  const race = snapshot.race;
+  const raceReady = race ? race.readyIds.includes(snapshot.selfId) : false;
+  const selectedTrack = getMpRaceTrack(selectedRoute) ?? MP_RACE_TRACKS[0]!;
+  const raceLapLabel = race ? `${race.laps} ${race.laps === 1 ? 'Runde' : 'Runden'}` : '';
 
   function cleanName(): string | null {
     if (!isValidPlayerName(name)) {
@@ -159,7 +166,7 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
             <div className="min-w-0">
               <h2 className="font-display text-xl font-extrabold italic tracking-tight text-[#f3efe4]">Mehrspieler</h2>
               <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[#c6a15b]">
-                {inRoom ? 'Freie Fahrt · im Raum' : 'Raum erstellen oder beitreten'}
+                {inRoom ? (race ? 'Rennen · im Raum' : 'Freie Fahrt · im Raum') : 'Raum erstellen oder beitreten'}
               </p>
             </div>
           </div>
@@ -345,6 +352,125 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
                 </li>
               ))}
             </ul>
+
+            <div data-testid="vollgas-mp-race-box" className="space-y-2 rounded-xl border border-[#c6a15b]/35 bg-[#101513]/85 p-2.5">
+              <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">
+                <Flag className="h-3.5 w-3.5" /> Rennen im Raum
+              </p>
+              {!race && snapshot.isHost && (
+                <div className="space-y-2">
+                  <div>
+                    <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.12em] text-[#a8ada3]">Strecke</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {MP_RACE_TRACKS.map((track) => (
+                        <button
+                          key={track.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRoute(track.id);
+                            setSelectedLaps(track.defaultLaps);
+                          }}
+                          aria-pressed={selectedRoute === track.id}
+                          data-testid={`vollgas-mp-track-${track.id}`}
+                          className={`min-h-[44px] min-w-0 rounded-lg border px-1.5 py-1.5 text-[11px] font-extrabold leading-tight transition-colors ${
+                            selectedRoute === track.id
+                              ? 'border-[#2f6b4b] bg-[#2f6b4b] text-[#f3efe4]'
+                              : 'border-[#2f3b34] bg-[#1a211d] text-[#f3efe4] hover:border-[#c6a15b]'
+                          }`}
+                        >
+                          {track.shortName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="mb-1 block text-[10px] font-bold uppercase tracking-[0.12em] text-[#a8ada3]">Runden</span>
+                    <div className="flex gap-1.5">
+                      {MP_RACE_LAP_OPTIONS.map((laps) => (
+                        <button
+                          key={laps}
+                          type="button"
+                          onClick={() => setSelectedLaps(laps)}
+                          aria-pressed={selectedLaps === laps}
+                          data-testid={`vollgas-mp-laps-${laps}`}
+                          className={`min-h-[44px] flex-1 rounded-lg border text-sm font-extrabold transition-colors ${
+                            selectedLaps === laps
+                              ? 'border-[#2f6b4b] bg-[#2f6b4b] text-[#f3efe4]'
+                              : 'border-[#2f3b34] bg-[#1a211d] text-[#f3efe4] hover:border-[#c6a15b]'
+                          }`}
+                        >
+                          {laps}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => session.proposeRace(selectedRoute, selectedLaps)}
+                    data-testid="vollgas-mp-propose-btn"
+                    className={PRIMARY}
+                  >
+                    <Flag className="h-4 w-4" /> Rennen starten
+                  </button>
+                  <p className="px-1 text-[10px] leading-snug text-[#a8ada3]">
+                    {selectedTrack.name}, {selectedLaps} {selectedLaps === 1 ? 'Runde' : 'Runden'} · alle Fahrer bekommen Strecke und Countdown.
+                  </p>
+                </div>
+              )}
+              {!race && !snapshot.isHost && (
+                <p data-testid="vollgas-mp-wait-host" className="text-[11px] font-bold leading-relaxed text-[#f3efe4]">
+                  Die Spielleitung kann jetzt ein Rennen starten. Strecke, Runden und Countdown kommen automatisch hier an.
+                </p>
+              )}
+              {race && race.phase === 'lobby' && (
+                <div className="space-y-2">
+                  <p data-testid="vollgas-mp-lobby-info" className="text-xs font-extrabold text-[#f3efe4]">
+                    {race.routeName} · {raceLapLabel}
+                  </p>
+                  <ul className="space-y-1">
+                    {race.racers.map((racer) => {
+                      const ready = race.readyIds.includes(racer.id);
+                      return (
+                        <li key={racer.id} className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#f3efe4]">
+                          <span className="min-w-0 truncate">
+                            {racer.name}
+                            {racer.id === snapshot.selfId ? ' (Du)' : ''}
+                          </span>
+                          <span className={ready ? 'shrink-0 text-[#8fd6a4]' : 'shrink-0 text-[#a8ada3]'}>{ready ? 'Bereit ✓' : 'wartet'}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={() => session.setRaceReady(!raceReady)}
+                    data-testid="vollgas-mp-ready-btn"
+                    className={raceReady ? `${SECONDARY} border-[#2f6b4b] bg-[#2f6b4b]/20` : PRIMARY}
+                  >
+                    {raceReady ? <Check className="h-4 w-4" /> : null}
+                    {raceReady ? 'Bereit ✓' : 'Bereit'}
+                  </button>
+                  {snapshot.isHost && (
+                    <button
+                      type="button"
+                      onClick={() => session.forceStartRace()}
+                      data-testid="vollgas-mp-force-btn"
+                      className={SECONDARY}
+                    >
+                      <Play className="h-4 w-4" /> Jetzt starten
+                    </button>
+                  )}
+                  <p className="px-1 text-[10px] leading-snug text-[#a8ada3]">
+                    Der Countdown startet automatisch, sobald alle bereit sind. Die Spielleitung kann notfalls auch vorher starten.
+                  </p>
+                </div>
+              )}
+              {race && race.phase !== 'lobby' && (
+                <p data-testid="vollgas-mp-race-running" className="text-[11px] font-bold leading-relaxed text-[#f3efe4]">
+                  Rennen läuft: {race.routeName} · {raceLapLabel}. Schließe das Panel, um weiterzufahren.
+                </p>
+              )}
+            </div>
 
             <div className="space-y-2 rounded-xl border border-[#2f3b34] bg-[#101513]/70 p-2.5">
               <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">Raum-Aktionen</p>

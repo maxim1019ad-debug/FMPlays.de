@@ -1,5 +1,14 @@
 # Credits – FMPlays
 
+## Vollgas v1.33 – Mehrspieler-Rennen
+
+- Keine neuen Fremdassets. Neue eigene Rennlogik (`multiplayer/raceLogic.ts`) und ein eigenes
+  Renn-Overlay; die drei vorhandenen Strecken Altstadt-Gassen, Hafenrunde und Stadtstrecke werden
+  im selben Raum gefahren. Die Tabelle `vollgas_players` wurde um `race_id`, `race_route`,
+  `race_laps`, `race_time_ms` und `race_finished_at` erweitert (SQL in
+  `docs/vollgas-multiplayer-sql.md`, im Projekt ausgeführt). Keine Markennamen, keine neuen
+  Kosten.
+
 ## Vollgas v1.28 – Polizei pausiert, Rauch am Heck
 
 **Polizei und Rennen** (`sim/police.ts`, `game/engine.ts`): Während eines Meisterschafts- oder

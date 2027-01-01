@@ -1,9 +1,37 @@
-# Vollgas v1.32: Mehrspieler-SQL für Supabase
+# Vollgas v1.33: Mehrspieler-SQL für Supabase
 
-**Stand v1.32:** Die Tabellen `public.vollgas_rooms` und `public.vollgas_players` sind im Projekt
-`mmqcrvynlqrokameoywk` bereits angelegt (SQL von Max ausgeführt), RLS ist aktiv und Realtime ist
-für beide Tabellen eingeschaltet. Der Block unten bleibt für ein Neuaufsetzen oder ein anderes
-Projekt erhalten.
+**Stand v1.33:** Die Tabellen `public.vollgas_rooms` und `public.vollgas_players` sind im Projekt
+`mmqcrvynlqrokameoywk` bereits angelegt, RLS ist aktiv und Realtime ist für beide Tabellen
+eingeschaltet. In v1.33 wurden `vollgas_players` um die Renn-Spalten erweitert; die Änderung
+wurde im Projekt ausgeführt und per Abfrage der Spalten bestätigt:
+
+| Spalte | Typ | Bedeutung |
+| --- | --- | --- |
+| `race_id` | `text` | Kennung des Mehrspieler-Rennens |
+| `race_route` | `text` | Strecke: `altstadt`, `hafen` oder `stadt` |
+| `race_laps` | `int` | Gefahrene Runden |
+| `race_time_ms` | `int` | Eigene Rennzeit in Millisekunden |
+| `race_finished_at` | `timestamptz` | Zeitpunkt des Zieleinlaufs |
+
+Jeder Browser rechnet Runden und Zeit selbst und schreibt beim eigenen Zieleinlauf die eigene
+Zeile in `vollgas_players` (Upsert über `room_code, player_id`). Beim Start eines neuen Rennens
+werden die fünf Renn-Spalten der eigenen Zeile wieder geleert. Alte Spalten wie Name, Farbe,
+Platz und Fahrzeug bleiben unverändert.
+
+## Änderung für ein bestehendes Projekt (v1.33)
+
+Dieses SQL wurde im Projekt `mmqcrvynlqrokameoywk` ausgeführt:
+
+```sql
+alter table public.vollgas_players
+  add column if not exists race_id text,
+  add column if not exists race_route text,
+  add column if not exists race_laps int,
+  add column if not exists race_time_ms int,
+  add column if not exists race_finished_at timestamptz;
+```
+
+## Komplettes SQL für ein Neuaufsetzen oder anderes Projekt
 
 Anleitung: In Supabase das Projekt öffnen, links **SQL Editor → New query** wählen,
 den kompletten Block unten einfügen und **Run** drücken. Danach sind beide Tabellen da,
@@ -12,7 +40,8 @@ Row-Level-Security ist aktiv und Realtime ist für beide Tabellen eingeschaltet.
 Die Tabellen:
 
 - `vollgas_rooms`: ein Raum je 4-stelligem Code (Spielleitung, Spielerzahl, Zeitstempel).
-- `vollgas_players`: ein Eintrag je Fahrer und Raum (Name, Farbe, Platz, Fahrzeug, letztes Lebenszeichen).
+- `vollgas_players`: ein Eintrag je Fahrer und Raum (Name, Farbe, Platz, Fahrzeug, letztes
+  Lebenszeichen sowie seit v1.33 die Renn-Spalten für Strecke, Runden, Zeit und Zielzeitpunkt).
 
 Der Live-Abgleich läuft über Supabase Realtime (Broadcast + Presence). Solange das SQL nicht
 ausgeführt wurde, zeigt das Mehrspieler-Panel den Hinweis
@@ -20,7 +49,7 @@ ausgeführt wurde, zeigt das Mehrspieler-Panel den Hinweis
 der Raum funktioniert live trotzdem über Realtime, und der Einzelspieler läuft normal weiter.
 
 ```sql
--- Vollgas v1.31: Mehrspieler-Tabellen in Supabase
+-- Vollgas v1.33: Mehrspieler-Tabellen in Supabase
 -- SQL Editor -> New query -> einfuegen -> Run
 
 create table if not exists public.vollgas_rooms (
@@ -41,8 +70,20 @@ create table if not exists public.vollgas_players (
   vehicle_id text not null default 'rally',
   joined_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(),
+  race_id text,
+  race_route text,
+  race_laps int,
+  race_time_ms int,
+  race_finished_at timestamptz,
   primary key (room_code, player_id)
 );
+
+-- v1.33: Renn-Spalten auch bei bestehenden Tabellen nachruesten.
+alter table public.vollgas_players add column if not exists race_id text;
+alter table public.vollgas_players add column if not exists race_route text;
+alter table public.vollgas_players add column if not exists race_laps int;
+alter table public.vollgas_players add column if not exists race_time_ms int;
+alter table public.vollgas_players add column if not exists race_finished_at timestamptz;
 
 create index if not exists vollgas_players_room_idx on public.vollgas_players (room_code);
 create index if not exists vollgas_rooms_updated_idx on public.vollgas_rooms (updated_at);

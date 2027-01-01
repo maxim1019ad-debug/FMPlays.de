@@ -72,8 +72,20 @@ create table if not exists public.vollgas_players (
   vehicle_id text not null default 'rally',
   joined_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now(),
+  race_id text,
+  race_route text,
+  race_laps int,
+  race_time_ms int,
+  race_finished_at timestamptz,
   primary key (room_code, player_id)
 );
+
+-- v1.33: Renn-Spalten auch bei bestehenden Tabellen nachruesten.
+alter table public.vollgas_players add column if not exists race_id text;
+alter table public.vollgas_players add column if not exists race_route text;
+alter table public.vollgas_players add column if not exists race_laps int;
+alter table public.vollgas_players add column if not exists race_time_ms int;
+alter table public.vollgas_players add column if not exists race_finished_at timestamptz;
 
 create index if not exists vollgas_players_room_idx on public.vollgas_players (room_code);
 create index if not exists vollgas_rooms_updated_idx on public.vollgas_rooms (updated_at);
@@ -123,6 +135,14 @@ end $$;
 -- Optional: alte Räume aufräumen (der Client macht es auch beim Erstellen):
 -- delete from public.vollgas_rooms where updated_at < now() - interval '2 hours';
 -- delete from public.vollgas_players where last_seen_at < now() - interval '10 minutes';`;
+
+/** v1.33: Nur die neuen Renn-Spalten für eine bereits vorhandene Tabelle. */
+export const VOLLGAS_RACE_MIGRATION_SQL = `alter table public.vollgas_players
+  add column if not exists race_id text,
+  add column if not exists race_route text,
+  add column if not exists race_laps int,
+  add column if not exists race_time_ms int,
+  add column if not exists race_finished_at timestamptz;`;
 
 export function isMissingTableError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;

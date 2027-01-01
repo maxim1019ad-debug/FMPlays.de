@@ -425,8 +425,8 @@ export function VollgasHud({
     if (!fuel.low) wasLow.current = false;
     return undefined;
   }, [fuel.low, fuel.empty]);
-  const showFuelPanel = !!station?.near && dismissedStation !== station.id && !snapshot.mission && !snapshot.testDrive && !snapshot.race;
-  const showChargePanel = !!chargeStation?.near && (dismissedCharge !== chargeStation.id || fuel.charging) && !snapshot.mission && !snapshot.testDrive && !snapshot.race;
+  const showFuelPanel = !!station?.near && dismissedStation !== station.id && !snapshot.mission && !snapshot.testDrive && !snapshot.race && !snapshot.multiplayerRace;
+  const showChargePanel = !!chargeStation?.near && (dismissedCharge !== chargeStation.id || fuel.charging) && !snapshot.mission && !snapshot.testDrive && !snapshot.race && !snapshot.multiplayerRace;
   const mapTarget = snapshot.dealer.target
     ? { x: 36, z: 188.5 }
     : snapshot.mission
