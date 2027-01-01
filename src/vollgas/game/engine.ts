@@ -918,7 +918,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     let arrowZ = 0;
     let arrowY = 4.6;
     if (def) {
-      if (def.type === 'race' || def.type === 'duel') {
+      if (def.type === 'race' || def.type === 'duel' || def.type === 'courier') {
         for (let i = 0; i < checkpointCount(def); i += 1) {
           if (running && i < missionRun.cpIndex) continue;
           const ring = missionRings[idx];
@@ -1015,6 +1015,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       return;
     }
     clearRace();
+    // v1.20: Fluchtfahrt startet immer ohne Fahndung; Stufe 3 muss selbst aufgebaut werden.
+    if (def.type === 'escape') police?.devSetLevel(0);
     teleportTo(missionStartPose(def));
     missionRun.start(def, daily);
     previewMissionId = null;
@@ -1664,6 +1666,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const crashedNow = !paused && state.collision && Math.abs(speedBefore) > 2.2;
 
     // v1.11: Polizei – Vergehen melden, Fahndung, Verfolgung, Sperren, Hubschrauber.
+    let policeCaughtThisFrame = false;
     if (police && !paused) {
       const onHw = onHighway(state.x, state.z);
       const speeding = onHw ? speedKmhNow > 135 : lastSurface === 'road' ? speedKmhNow > 88 : speedKmhNow > 78;
@@ -1732,6 +1735,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           trauma = Math.min(1, trauma + 0.25);
           audio.bump(0.8);
         } else if (ev.type === 'caught') {
+          policeCaughtThisFrame = true;
           options.onCaught?.(ev.fine ?? 0, ev.level);
         }
       }
@@ -1811,7 +1815,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!paused) {
       if (missionRun.status === 'running' && missionRun.def) {
         const passed = missionRun.update(
-          { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed, lateralSpeed: state.lateralSpeed, skid: state.skid, crashed: crashedNow },
+          { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed, lateralSpeed: state.lateralSpeed, skid: state.skid, crashed: crashedNow, policeLevel: police?.level ?? 0, busted: policeCaughtThisFrame },
           dt,
         );
         if (passed) audio.blip();
@@ -2129,6 +2133,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             status: missionRun.status,
             timeLeft: Math.round(missionRun.timeLeft * 100) / 100,
             cpIndex: missionRun.cpIndex,
+            armed: missionRun.escapeArmed,
+            policeLevel: missionRun.policeLevel,
             points: Math.round(missionRun.points),
             combo: Math.round(missionRun.combo * 100) / 100,
             cargo: missionRun.cargo,

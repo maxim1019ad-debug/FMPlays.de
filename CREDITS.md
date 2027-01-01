@@ -1,5 +1,35 @@
 # Credits – FMPlays
 
+## Vollgas v1.20 – Stadtrennen gestrafft, KI auf Tempo, Fluchtfahrt und Kurierhatz
+
+Das Stadtrennen ist jetzt **eine Runde** und startet 280 m vor der Startlinie (`raceGrid`-Offset −280),
+statt 2 Runden ab Linie. Die mittlere KI fährt wieder **10,0/9,5/9,0 m/s** (vorher 8,8/8,4/8,0),
+Accel 5,2/5,0/4,8; die harte KI auf 18,0/17,5/17,0 m/s, die leichte bleibt unverändert. Zwei neue
+Aufträge: **Fluchtfahrt** (Polizei auf Stufe 3 bringen, dann in 60 s auf Stufe 0 ohne Bust, 2.000 €,
+Bestzeit) und **Kurierhatz** (4 Lieferpunkte in fester Reihenfolge, 100 s Limit, Lohn nach Restzeit,
+`courierPayout` = max(150, Lohn·Restzeit/Limit), Tagesauftrag ×2). HUD zeigt Ziel/Zeit/Fahndung bzw.
+Lieferpunkte, Ergebnis-Overlay zeigt Erfolg und Fehlschlag mit Auswertung; „Nochmal versuchen“ startet
+ohne Reload neu. Eigene Umsetzung, keine fremden Marken oder Dateien.
+
+Gefahren mit Tastatur-Injektion (echte KeyboardEvents, kein Autopilot-Hook, Start über den
+Aufträge-Knopf, Lenkhilfe Standard AN, `?devfast=1` ohne Bildrendern):
+- Stadtrennen (hart, 1 Runde): **1. Platz**, **91,0 s**, +2.500 €, 0 Wandkorrekturen, max. ~75 km/h;
+  Zweiter ~44 m hinter der Ziellinie bei ~18 m/s → **~2,5 s Abstand** (aus Telemetrie geschätzt).
+- Hafenrennen (mittel, 3 Runden): **1. Platz**, **73,1 s**, +1.600 €, 0 Wandkorrekturen; Zweiter
+  ~25 m zurück bei ~10 m/s → **~2,5 s Abstand**.
+- Altstadt (leicht, 2 Runden): **1. Platz**, **66,6 s**, +800 €, 0 Wandkorrekturen; Abstand groß
+  (~267 m bzw. ~35 s, KI noch auf Runde 1).
+- Kurierhatz: 4/4 Lieferpunkte in **64,6 s**, Restzeit **35,4 s**, 2 ★, **+530 €**, neuer Rekord;
+  Erfolgs-Overlay, localStorage-Bestwert und „Nochmal versuchen“ ohne Reload geprüft; Fehlschlag
+  real per Zeitablauf: „NICHT GESCHAFFT | Zeit abgelaufen | Zeit 100,0 s | Restzeit 0,00 s | 0 €“.
+- Fluchtfahrt: **geschafft in 19,2 s**, 3 ★, **+2.000 €**, neuer Rekord (Polizei 0→3, dann auf 0,
+  kein Bust). Fehlschlag-Auswertung real gesehen: „NICHT GESCHAFFT | Erwischt – kein Entkommen |
+  Fluchtzeit 12,7 s | 0 €“; Neustart ohne Reload geprüft.
+
+Screenshots: `vollgas-v120-rennen-stadt.png` (Stadt-Ergebnis, HUD v1.20), `vollgas-v120-fluchtfahrt.png`
+(Fluchtfahrt-Ergebnis, HUD v1.20), `vollgas-v120-kurierhatz.png` (Kurierhatz-Ergebnis, HUD v1.20),
+`vollgas-v120-handy-390.png` (390×844 emuliert, Fluchtfahrt-HUD, HUD v1.20).
+
 ## Vollgas v1.19 – Drei Rennen fair gewinnbar, Drift bis Gold, Autobahn mit Spurwechsel
 
 Die Hafenrunde hat eine eigene Rennlinie mit 9 m statt 4,5 m Radius in den 90-Grad-Ecken

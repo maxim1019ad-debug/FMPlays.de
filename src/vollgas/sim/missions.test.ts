@@ -5,6 +5,7 @@ import {
   MissionRun,
   applyMissionResult,
   bankFreeRide,
+  courierPayout,
   dailyMissionFor,
   dateKey,
   driftComboStep,
@@ -26,15 +27,16 @@ import {
   totalStars,
   visibleMissions,
   type Progress,
+  type RunSample,
 } from './missions.ts';
 import { poseAtS, missionStartPose } from './missions.ts';
 
 describe('Auftragsliste', () => {
   it('hat 9 bis 14 Aufträge mit Typen, Stufen und Belohnungen', () => {
     expect(MISSIONS.length).toBeGreaterThanOrEqual(9);
-    expect(MISSIONS.length).toBeLessThanOrEqual(14);
+    expect(MISSIONS.length).toBeLessThanOrEqual(16);
     const types = new Set(MISSIONS.map((m) => m.type));
-    expect(types).toEqual(new Set(['race', 'duel', 'drift', 'delivery', 'stunt', 'rennen']));
+    expect(types).toEqual(new Set(['race', 'duel', 'drift', 'delivery', 'stunt', 'rennen', 'escape', 'courier']));
     for (const m of MISSIONS) {
       expect(['leicht', 'mittel', 'hart']).toContain(m.level);
       expect(m.reward).toBeGreaterThanOrEqual(300);
@@ -63,7 +65,7 @@ describe('Auftragsliste', () => {
 
   it('blendet härtere Aufträge erst ab genug Sternen ein', () => {
     expect(visibleMissions(0).every((m) => m.requiredStars === 0)).toBe(true);
-    expect(visibleMissions(0).some((m) => m.level === 'mittel')).toBe(false);
+    expect(visibleMissions(0).some((m) => m.id === 'hafenrundkurs')).toBe(false);
     expect(visibleMissions(1).some((m) => m.level === 'mittel')).toBe(true);
     expect(visibleMissions(2).some((m) => m.level === 'hart')).toBe(true);
     expect(visibleMissions(5).some((m) => m.level === 'hart')).toBe(true);
@@ -101,7 +103,8 @@ describe('Auftragsliste', () => {
     for (const m of MISSIONS) {
       const p = missionStartPose(m);
       expect(Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw)).toBe(true);
-      expect(Math.hypot(p.x, p.z)).toBeLessThan(420);
+      // Fluchtfahrt startet auf der langen Außenstrecke (bis 900 m), alle anderen im Stadtgebiet.
+      expect(Math.hypot(p.x, p.z)).toBeLessThan(m.id === 'fluchtfahrt' ? 900 : 420);
     }
   });
 });
@@ -472,3 +475,99 @@ describe('Laufender Auftrag', () => {
 function startOf(id: string) {
   return missionStartPose(getMission(id)!);
 }
+
+describe('Neue Aufträge v1.20: Fluchtfahrt und Kurierhatz', () => {
+  const sample = (p: Partial<RunSample> = {}): RunSample => ({ x: 0, z: 0, yaw: 0, speed: 0, lateralSpeed: 0, skid: 0, crashed: false, ...p });
+
+  it('Fluchtfahrt: erst Stufe 3, dann in 60 s auf Stufe 0; Bust und Zeitablauf sind Fehlschlag', () => {
+    const def = getMission('fluchtfahrt')!;
+    expect(def.type).toBe('escape');
+    expect(def.requiredStars).toBe(0);
+    expect(def.timeLimit).toBe(60);
+    expect(def.reward).toBe(2000);
+    const run = new MissionRun();
+    run.start(def, false);
+    run.update(sample({ policeLevel: 2 }), 5);
+    expect(run.status).toBe('running');
+    expect(run.escapeArmed).toBe(false);
+    expect(run.timeLeft).toBe(60);
+    run.update(sample({ policeLevel: 3 }), 1);
+    expect(run.escapeArmed).toBe(true);
+    run.update(sample({ policeLevel: 1 }), 10);
+    expect(run.status).toBe('running');
+    expect(run.timeLeft).toBeCloseTo(50, 5);
+    run.update(sample({ policeLevel: 0 }), 0.5);
+    const res = run.takeResult()!;
+    expect(res.success).toBe(true);
+    expect(res.timeUsed).toBeCloseTo(10.5, 5);
+    expect(res.stars).toBe(3);
+    const applied = applyMissionResult(emptyProgress(), def, res);
+    expect(applied.reward).toBe(2000);
+    expect(applied.progress.best.fluchtfahrt!.time).toBeCloseTo(10.5, 5);
+    const loaded = parseProgress(serializeProgress(applied.progress));
+    expect(loaded.best.fluchtfahrt!.time).toBeCloseTo(10.5, 5);
+    expect(loaded.money).toBe(2000);
+
+    const bust = new MissionRun();
+    bust.start(def, false);
+    bust.update(sample({ policeLevel: 3 }), 1);
+    bust.update(sample({ policeLevel: 0, busted: true }), 1);
+    const caught = bust.takeResult()!;
+    expect(caught.success).toBe(false);
+    expect(caught.reason).toContain('Erwischt');
+
+    const late = new MissionRun();
+    late.start(def, false);
+    late.update(sample({ policeLevel: 3 }), 1);
+    let out = null;
+    for (let i = 0; i < 61 && !out; i += 1) {
+      late.update(sample({ policeLevel: 2 }), 1);
+      out = late.takeResult();
+    }
+    expect(out!.success).toBe(false);
+    expect(out!.reason).toBe('Zeit abgelaufen');
+  });
+
+  it('Kurierhatz: vier Lieferpunkte in Reihenfolge, Lohn nach Restzeit, Bestwert in localStorage', () => {
+    const def = getMission('kurierhatz')!;
+    expect(def.type).toBe('courier');
+    expect(def.checkpoints!.length).toBe(4);
+    expect(def.requiredStars).toBe(0);
+    expect(def.timeLimit).toBe(100);
+    expect(courierPayout(1500, 50, 100)).toBe(750);
+    expect(courierPayout(1500, 0, 100)).toBe(150);
+    expect(courierPayout(1500, 50, 100, true)).toBe(1500);
+    const run = new MissionRun();
+    run.start(def, false);
+    const cp = def.checkpoints!;
+    // Ein falscher Lieferpunkt zählt nicht.
+    run.update(sample({ x: cp[1]!.x, z: cp[1]!.z }), 1);
+    expect(run.cpIndex).toBe(0);
+    for (let i = 0; i < 4; i += 1) {
+      run.update(sample({ x: cp[i]!.x, z: cp[i]!.z }), i === 0 ? 9 : 10);
+      if (i < 3) expect(run.cpIndex).toBe(i + 1);
+    }
+    const res = run.takeResult()!;
+    expect(res.success).toBe(true);
+    expect(res.timeUsed).toBeCloseTo(40, 5);
+    expect(res.remaining).toBeCloseTo(60, 5);
+    expect(res.reward).toBe(900);
+    expect(res.stars).toBe(2);
+    const applied = applyMissionResult(emptyProgress(), def, res);
+    expect(applied.reward).toBe(900);
+    expect(applied.progress.money).toBe(900);
+    const loaded = parseProgress(serializeProgress(applied.progress));
+    expect(loaded.best.kurierhatz!.time).toBeCloseTo(40, 5);
+    expect(loaded.money).toBe(900);
+
+    const late = new MissionRun();
+    late.start(def, false);
+    let out = null;
+    for (let i = 0; i < 101 && !out; i += 1) {
+      late.update(sample({ x: 0, z: 0 }), 1);
+      out = late.takeResult();
+    }
+    expect(out!.success).toBe(false);
+    expect(out!.reason).toBe('Zeit abgelaufen');
+  });
+});

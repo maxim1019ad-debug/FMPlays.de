@@ -3,7 +3,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { VOLLGAS_STORAGE_KEY, VOLLGAS_TITLE, VOLLGAS_VERSION } from './shared/constants.ts';
 import { DriveInput, attachDriveKeyboard, attachTilt, requestTiltPermission, tiltAvailable } from './controls/input.ts';
 import { createVollgasEngine, type VollgasEngine, type VollgasSnapshot } from './game/engine.ts';
-import { VollgasHud } from './hud/VollgasHud.tsx';
+import { VollgasHud, type MissionOutcome } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
 import { VollgasDealer } from './hud/VollgasDealer.tsx';
@@ -271,6 +271,7 @@ export default function VollgasPage() {
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [workshopNotice, setWorkshopNotice] = useState<string | null>(null);
   const [missionsOpen, setMissionsOpen] = useState(false);
+  const [missionOutcome, setMissionOutcome] = useState<MissionOutcome | null>(null);
   const [toast, setToast] = useState<GameToast | null>(null);
   const [kmReward, setKmReward] = useState<{ id: number; amount: number; km: number } | null>(null);
   const [caughtFine, setCaughtFine] = useState<{ id: number; fine: number; level: number } | null>(null);
@@ -393,6 +394,20 @@ export default function VollgasPage() {
       if (!def) return;
       const daily = res.daily === true;
       const applied = applyMissionResult(progressRef.current ?? { money: 0, best: {} }, def, res, daily);
+      if (def.type === 'escape' || def.type === 'courier') {
+        setMissionOutcome({
+          missionId: def.id,
+          name: def.name,
+          type: def.type,
+          success: res.success,
+          stars: res.stars,
+          reward: applied.reward,
+          record: applied.record,
+          timeUsed: res.timeUsed ?? 0,
+          remaining: res.remaining,
+          reason: res.reason,
+        });
+      }
       if (res.success) {
         commitSave(applied.progress);
         const value =
@@ -597,6 +612,7 @@ export default function VollgasPage() {
       if (!engine) return;
       const def = getMission(id);
       if (!def || totalStars(saveRef.current) < def.requiredStars) return;
+      setMissionOutcome(null);
       engine.startMission(id, id === dailyId);
       setMissionsOpen(false);
       engine.startAudio();
@@ -609,6 +625,7 @@ export default function VollgasPage() {
   const handleAbortMission = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    setMissionOutcome(null);
     const active = snapshotRef.current.mission;
     const race = snapshotRef.current.race;
     if (active) {
@@ -621,6 +638,17 @@ export default function VollgasPage() {
       engine.setMissionTarget(null);
     }
   }, [showToast]);
+
+  const handleRestartMissionOutcome = useCallback(() => {
+    const outcome = missionOutcome;
+    if (!outcome) return;
+    setMissionOutcome(null);
+    engineRef.current?.startMission(outcome.missionId, outcome.missionId === dailyId);
+    engineRef.current?.startAudio();
+    setMenuMode(null);
+  }, [missionOutcome, dailyId]);
+
+  const handleLeaveMissionOutcome = useCallback(() => setMissionOutcome(null), []);
 
   const handleSelectVehicle = useCallback(
     (id: VehicleId) => {
@@ -1091,6 +1119,9 @@ export default function VollgasPage() {
             onEndTestDrive={handleEndTestDrive}
             onRestartRace={() => engineRef.current?.restartRace()}
             onLeaveRace={() => engineRef.current?.abortMission()}
+            missionOutcome={missionOutcome}
+            onRestartMission={handleRestartMissionOutcome}
+            onLeaveMission={handleLeaveMissionOutcome}
             onRefuel={handleRefuel}
             onCharge={handleCharge}
             kmReward={kmReward}

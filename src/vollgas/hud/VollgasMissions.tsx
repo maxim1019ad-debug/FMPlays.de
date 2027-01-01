@@ -30,6 +30,8 @@ export const MISSION_TYPE_LABEL: Record<MissionType, string> = {
   delivery: 'Lieferung',
   stunt: 'Stunt-Sprung',
   rennen: 'Rennen',
+  escape: 'Fluchtfahrt',
+  courier: 'Kurierhatz',
 };
 
 const RACE_TRACK_LABEL: Record<string, string> = {
@@ -59,6 +61,10 @@ export function goalText(def: MissionDef): string {
       return `Schanze, sauber landen, ab ${def.bronze} m`;
     case 'rennen':
       return `${def.laps ?? 2} Runden ${RACE_TRACK_LABEL[def.raceTrack ?? ''] ?? ''} · 3 Gegner`;
+    case 'escape':
+      return `Polizei auf Stufe 3, dann in ${def.timeLimit} s auf Stufe 0 – ohne Bust`;
+    case 'courier':
+      return `${def.checkpoints?.length ?? 4} Lieferpunkte in ${def.timeLimit} s; Lohn nach Restzeit`;
   }
 }
 

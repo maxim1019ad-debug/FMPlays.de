@@ -6,7 +6,7 @@
 import { pointAtDistance, nearestOnTrack } from './track.ts';
 import { racePrize, raceStartPose, starsForRacePlace, type RaceLevel, type RaceRouteId } from './race.ts';
 
-export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt' | 'rennen';
+export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt' | 'rennen' | 'escape' | 'courier';
 export type MissionLevel = 'leicht' | 'mittel' | 'hart';
 export type Medal = 'bronze' | 'silber' | 'gold';
 
@@ -34,6 +34,7 @@ export interface MissionDef {
   targetPoints?: number;
   /** Nur Lieferung: Ziel und Mindest-Ladung in Prozent. */
   destination?: { x: number; z: number; name: string };
+  /** Nur Kurierhatz (v1.20): vier feste Lieferpunkte in Reihenfolge (in checkpoints). */
   minCargo?: number;
   /** Nur Duell: Grundtempo des Gegners in m/s. */
   opponentBase?: number;
@@ -282,7 +283,7 @@ export const MISSIONS: readonly MissionDef[] = [
     level: 'hart',
     reward: 2500,
     requiredStars: 2,
-    brief: 'Zwei Runden auf der Stadtstrecke. Drei starke Gegner, jeder Fehler kostet den Sieg.',
+    brief: 'Eine Runde auf der Stadtstrecke. Drei starke Gegner, jeder Fehler kostet den Sieg.',
     startS: 0,
     checkpointsS: [],
     timeLimit: 999,
@@ -290,7 +291,7 @@ export const MISSIONS: readonly MissionDef[] = [
     silver: 0,
     bronze: 0,
     raceTrack: 'stadt',
-    laps: 2,
+    laps: 1,
     raceLevel: 'hart',
   },
   {
@@ -320,6 +321,44 @@ export const MISSIONS: readonly MissionDef[] = [
     gold: 26,
     silver: 32,
     bronze: 42,
+  },
+  {
+    id: 'fluchtfahrt',
+    name: 'Fluchtfahrt',
+    type: 'escape',
+    level: 'mittel',
+    reward: 2000,
+    requiredStars: 0,
+    brief: 'Erst die Polizei auf Stufe 3 reizen, dann innerhalb von 60 s wieder auf Stufe 0 kommen – ohne erwischt zu werden.',
+    startS: 0,
+    start: { x: 800, z: -296, yaw: -Math.PI / 2 },
+    checkpointsS: [],
+    timeLimit: 60,
+    gold: 20,
+    silver: 35,
+    bronze: 60,
+  },
+  {
+    id: 'kurierhatz',
+    name: 'Kurierhatz',
+    type: 'courier',
+    level: 'mittel',
+    reward: 1500,
+    requiredStars: 0,
+    brief: 'Vier Lieferpunkte in der Stadt in fester Reihenfolge. Je mehr Restzeit du hast, desto mehr Geld gibt es.',
+    startS: 0,
+    start: poseAtS(0, 2.6),
+    checkpointsS: [],
+    checkpoints: [
+      { x: 199.5, z: 129.6 },
+      { x: 55.7, z: -116.9 },
+      { x: -133.8, z: -176.9 },
+      { x: -226.7, z: 26.6 },
+    ],
+    timeLimit: 100,
+    gold: 35,
+    silver: 65,
+    bronze: 100,
   },
 ];
 
@@ -387,6 +426,12 @@ export function medalForStars(stars: number): Medal | null {
 export function moneyForResult(mission: MissionDef, success: boolean, daily = false): number {
   if (!success) return 0;
   return Math.round(mission.reward * (daily ? 2 : 1));
+}
+
+/** Kurierhatz (v1.20): Belohnung nach Restzeit, mindestens 150 €, Tages-Auftrag doppelt. */
+export function courierPayout(reward: number, remaining: number, limit: number, daily = false): number {
+  const share = Math.min(1, Math.max(0, remaining / Math.max(1, limit)));
+  return Math.round(Math.max(150, reward * share) * (daily ? 2 : 1));
 }
 
 // ---------- Fortschritt: Geld und Bestzeiten (localStorage) ----------
@@ -468,6 +513,9 @@ export interface FinishPayload {
   reason?: string;
   /** Auftrag war der Tages-Auftrag (zahlt doppelt). */
   daily?: boolean;
+  /** Kurierhatz: Restzeit in Sekunden und ausgezahlte Belohnung. */
+  remaining?: number;
+  reward?: number;
 }
 
 export interface AppliedResult {
@@ -524,7 +572,9 @@ export function applyMissionResult(progress: Progress, mission: MissionDef, resu
   if (!result.success || result.stars <= 0) {
     return { progress, reward: 0, stars: 0, record: false, medal: null };
   }
-  const reward = moneyForResult(mission, true, daily);
+  const reward = mission.type === 'courier'
+    ? Math.max(0, Math.round(result.reward ?? moneyForResult(mission, true, daily)))
+    : moneyForResult(mission, true, daily);
   const prev = progress.best[mission.id];
   const stars = clampInt(result.stars, 1, 3);
   const entry: BestEntry = prev ? { ...prev } : { stars, runs: 0 };
@@ -655,6 +705,9 @@ export interface RunSample {
   skid: number;
   /** Harter Crash in diesem Bild (Wand, Haus, Weltgrenze). */
   crashed: boolean;
+  /** Fluchtfahrt (v1.20): aktuelle Fahndungsstufe und ob die Polizei gerade erwischt hat. */
+  policeLevel?: number;
+  busted?: boolean;
 }
 
 export interface MissionHud {
@@ -679,6 +732,9 @@ export interface MissionHud {
   opponentX: number | null;
   opponentZ: number | null;
   opponentProgress: number;
+  /** Fluchtfahrt (v1.20): aktuelle Fahndungsstufe und ob Stufe 3 schon erreicht wurde. */
+  policeLevel: number;
+  armed: boolean;
 }
 
 export interface JumpResult {
@@ -706,6 +762,9 @@ export class MissionRun {
   cargo = 100;
   oppS = 0;
   opponentBase = 0;
+  policeLevel = 0;
+  escapeArmed = false;
+  private escapeStart = 0;
   private lastCrashAt = -10;
   private lastTargetX = 0;
   private lastTargetZ = 0;
@@ -726,6 +785,9 @@ export class MissionRun {
     this.cargo = 100;
     this.oppS = def.startS + 6;
     this.opponentBase = def.opponentBase ?? 22;
+    this.policeLevel = 0;
+    this.escapeArmed = false;
+    this.escapeStart = 0;
     this.lastCrashAt = -10;
     this.result = null;
   }
@@ -758,6 +820,8 @@ export class MissionRun {
       points: extra.points,
       distance: extra.distance,
       cargo: extra.cargo ?? this.cargo,
+      remaining: extra.remaining,
+      reward: extra.reward,
       reason,
     };
   }
@@ -775,6 +839,38 @@ export class MissionRun {
     if (!def || this.status !== 'running') return false;
     let passedCheckpoint = false;
     this.elapsed += dt;
+
+    // Fluchtfahrt (v1.20): erst Fahndung Stufe 3 aufbauen, dann in 60 s auf Stufe 0 – ohne Bust.
+    if (def.type === 'escape') {
+      this.policeLevel = sample.policeLevel ?? 0;
+      this.lastTargetKind = 'none';
+      this.lastDistance = 0;
+      this.lastBearing = 0;
+      if (!this.escapeArmed) {
+        this.timeLeft = def.timeLimit;
+        if (this.policeLevel >= 3) {
+          this.escapeArmed = true;
+          this.escapeStart = this.elapsed;
+        }
+        return false;
+      }
+      const escapeTime = Math.max(0, this.elapsed - this.escapeStart);
+      this.timeLeft = Math.max(0, def.timeLimit - escapeTime);
+      if (sample.busted) {
+        this.finish(false, 'Erwischt – kein Entkommen', { timeUsed: escapeTime });
+        return false;
+      }
+      if (this.policeLevel <= 0) {
+        const stars = Math.max(1, starsForTime(escapeTime, def.gold, def.silver, def.timeLimit));
+        this.finish(true, undefined, { stars, timeUsed: escapeTime });
+        return false;
+      }
+      if (this.timeLeft <= 0) {
+        this.finish(false, 'Zeit abgelaufen', { timeUsed: escapeTime });
+      }
+      return false;
+    }
+
     this.timeLeft = Math.max(0, def.timeLimit - this.elapsed);
 
     if (def.type === 'drift') {
@@ -824,6 +920,26 @@ export class MissionRun {
         const endS = def.checkpointsS[def.checkpointsS.length - 1]!;
         if (this.oppS >= endS && this.status === 'running') {
           this.finish(false, 'Gegner war zuerst da');
+        }
+      }
+      return passedCheckpoint;
+    }
+
+    if (def.type === 'courier') {
+      const target = checkpointPose(def, this.cpIndex);
+      this.setTarget('checkpoint', target.x, target.z, sample);
+      if (Math.hypot(sample.x - target.x, sample.z - target.z) <= 7.5) {
+        this.cpIndex += 1;
+        passedCheckpoint = true;
+        if (this.cpIndex >= checkpointCount(def)) {
+          const remaining = Math.max(0, def.timeLimit - this.elapsed);
+          const stars = Math.max(1, starsForTime(this.elapsed, def.gold, def.silver, def.timeLimit));
+          this.finish(true, undefined, {
+            stars,
+            timeUsed: this.elapsed,
+            remaining,
+            reward: courierPayout(def.reward, remaining, def.timeLimit, this.daily),
+          });
         }
       }
       return passedCheckpoint;
@@ -910,7 +1026,7 @@ export class MissionRun {
       distance = Math.hypot(dx, dz);
       bearing = wrapAngle(Math.atan2(dx, dz) - player.yaw);
     }
-    if (def.type === 'drift') targetKind = 'none';
+    if (def.type === 'drift' || def.type === 'escape') targetKind = 'none';
     const opp = this.opponentPose();
     const endS = def.checkpointsS[def.checkpointsS.length - 1] ?? def.startS;
     const oppProgress = def.type === 'duel' ? Math.max(0, Math.min(1, (this.oppS - def.startS) / Math.max(1, endS - def.startS))) : 0;
@@ -935,6 +1051,8 @@ export class MissionRun {
       opponentX: opp ? opp.x : null,
       opponentZ: opp ? opp.z : null,
       opponentProgress: oppProgress,
+      policeLevel: this.policeLevel,
+      armed: this.escapeArmed,
     };
   }
 }

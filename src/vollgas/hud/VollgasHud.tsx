@@ -3,13 +3,26 @@ import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageC
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
-import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud } from '../sim/missions.ts';
+import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud, type MissionType } from '../sim/missions.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
 import { formatPrice, refuelPlan } from '../sim/fuel.ts';
 import { chargePlan } from '../sim/electric.ts';
 import { moodLabel as weatherMoodLabel } from '../sim/weather.ts';
+
+export interface MissionOutcome {
+  missionId: string;
+  name: string;
+  type: MissionType;
+  success: boolean;
+  stars: number;
+  reward: number;
+  record: boolean;
+  timeUsed: number;
+  remaining?: number;
+  reason?: string;
+}
 
 interface VollgasHudProps {
   snapshot: VollgasSnapshot;
@@ -42,6 +55,10 @@ interface VollgasHudProps {
   /** Rennen: nach dem Ziel neu starten oder verlassen. */
   onRestartRace: () => void;
   onLeaveRace: () => void;
+  /** Auftrags-Auswertung (v1.20): Fluchtfahrt und Kurierhatz mit Neustart ohne Reload. */
+  missionOutcome: MissionOutcome | null;
+  onRestartMission: () => void;
+  onLeaveMission: () => void;
   /** Tanken: Liter und Preis pro Liter (Seite zieht Geld ab und füllt den Tank). */
   onRefuel: (liters: number, price: number) => void;
   /** Laden (v1.13): Station, kWh und Kosten (Seite zieht Geld ab und startet das Laden). */
@@ -105,6 +122,8 @@ function BearingArrow({ bearing }: { bearing: number }) {
 function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }) {
   const isDrift = hud.type === 'drift';
   const isDelivery = hud.type === 'delivery';
+  const isEscape = hud.type === 'escape';
+  const isCourier = hud.type === 'courier';
   const urgent = hud.timeLeft <= 5 && !isDrift;
   return (
     <div
@@ -144,15 +163,33 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
             <span data-testid="vollgas-mission-cargo" className={`block text-lg font-black ${hud.cargo < 70 ? 'text-[#b54b3c]' : 'text-[#f3efe4]'}`}>{Math.round(hud.cargo)} %</span>
             Ladung
           </span>
+        ) : isEscape ? (
+          <span className="text-right font-mono text-xs leading-tight text-[#f3efe4]">
+            <span data-testid="vollgas-mission-police" className={`block text-lg font-black ${hud.policeLevel >= 3 ? 'text-[#c6a15b]' : 'text-[#f3efe4]'}`}>{hud.policeLevel}/3</span>
+            Fahndung
+          </span>
         ) : (
           <span className="text-right font-mono text-xs leading-tight text-[#f3efe4]">
             <span data-testid="vollgas-mission-cps" className="block text-lg font-black text-[#c6a15b]">
               {Math.min(hud.checkpointIndex + 1, hud.checkpointCount)}/{hud.checkpointCount}
             </span>
-            {hud.type === 'duel' ? 'Ringe · Gegner' : 'Ringe'}
+            {hud.type === 'duel' ? 'Ringe · Gegner' : isCourier ? 'Lieferpunkte' : 'Ringe'}
           </span>
         )}
       </div>
+
+      {isEscape && (
+        <p data-testid="vollgas-mission-goal" className="mt-1.5 text-[10px] font-bold leading-snug text-[#f3efe4]">
+          {hud.armed ? 'Entkommen: Polizei auf Stufe 0 bringen – ohne Bust.' : 'Ziel: Polizei auf Stufe 3 bringen, dann entkommen.'}
+        </p>
+      )}
+      {isCourier && (
+        <div className="mt-2 flex gap-1">
+          {Array.from({ length: hud.checkpointCount }, (_, i) => (
+            <span key={i} className={`h-1.5 flex-1 rounded-full ${i < hud.checkpointIndex ? 'bg-[#2f6b4b]' : i === hud.checkpointIndex ? 'bg-[#c6a15b]' : 'bg-white/10'}`} />
+          ))}
+        </div>
+      )}
 
       {isDrift && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
@@ -181,7 +218,7 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
             <span data-testid="vollgas-mission-distance" className="block font-mono text-base font-black leading-none text-[#f3efe4]">
               {Math.round(hud.distance)} m
             </span>
-            {hud.targetKind === 'checkpoint' ? 'nächster Ring' : hud.targetKind === 'destination' ? 'Ziel' : 'Schanze'}
+            {hud.targetKind === 'checkpoint' ? (isCourier ? 'nächster Lieferpunkt' : 'nächster Ring') : hud.targetKind === 'destination' ? 'Ziel' : 'Schanze'}
           </div>
         </div>
       )}
@@ -270,6 +307,9 @@ export function VollgasHud({
   onEndTestDrive,
   onRestartRace,
   onLeaveRace,
+  missionOutcome,
+  onRestartMission,
+  onLeaveMission,
   onRefuel,
   onCharge,
   kmReward,
@@ -584,6 +624,70 @@ export function VollgasHud({
                 type="button"
                 onClick={onLeaveRace}
                 data-testid="vollgas-race-leave"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f3b34] bg-[#101513] px-4 text-xs font-extrabold text-[#f3efe4] hover:border-[#a8ada3]"
+              >
+                Fertig · zurück zur freien Fahrt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Auftrags-Auswertung v1.20: Fluchtfahrt und Kurierhatz, Erfolg und Fehlschlag */}
+      {missionOutcome && !snapshot.mission && !snapshot.race && (
+        <div data-testid="vollgas-mission-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center bg-[#101513]/70 p-4">
+          <div className="w-full max-w-sm rounded-lg border border-[#2f3b34] bg-[#1a211d] p-5 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#c6a15b]">
+              {missionOutcome.type === 'escape' ? 'Fluchtfahrt' : 'Kurierhatz'} · {missionOutcome.success ? 'Geschafft' : 'Nicht geschafft'}
+            </p>
+            <h2 className="mt-1 font-display text-3xl font-extrabold italic leading-tight text-[#f3efe4]">{missionOutcome.name}</h2>
+            <p data-testid="vollgas-mission-result-status" className="mt-1 text-sm font-bold text-[#f3efe4]">
+              {missionOutcome.success
+                ? missionOutcome.type === 'escape'
+                  ? `Entkommen in ${formatHudTime(missionOutcome.timeUsed)} s`
+                  : `Alle Lieferpunkte erreicht in ${formatHudTime(missionOutcome.timeUsed)} s`
+                : missionOutcome.reason ?? 'Fehlschlag'}
+            </p>
+            {missionOutcome.success && (
+              <p className="mt-1 text-xs font-semibold text-[#a8ada3]">
+                {missionOutcome.stars} ★{missionOutcome.record ? ' · Neuer Rekord!' : ''}
+              </p>
+            )}
+            <div className={`mt-4 grid gap-2 text-left ${missionOutcome.type === 'courier' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">{missionOutcome.type === 'escape' ? 'Fluchtzeit' : 'Zeit'}</p>
+                <p data-testid="vollgas-mission-result-time" className="font-mono text-base font-black text-[#f3efe4]">
+                  {formatHudTime(missionOutcome.timeUsed)} s
+                </p>
+              </div>
+              {missionOutcome.type === 'courier' && (
+                <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
+                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Restzeit</p>
+                  <p data-testid="vollgas-mission-result-remaining" className="font-mono text-base font-black text-[#f3efe4]">
+                    {formatHudTime(missionOutcome.remaining ?? 0)} s
+                  </p>
+                </div>
+              )}
+              <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Belohnung</p>
+                <p data-testid="vollgas-mission-result-reward" className="font-mono text-base font-black text-[#c6a15b]">
+                  {missionOutcome.success ? `+${formatMoney(missionOutcome.reward)}` : '0 €'}
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={onRestartMission}
+                data-testid="vollgas-mission-result-restart"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f6b4b] bg-[#2f6b4b] px-4 text-sm font-extrabold text-[#f3efe4] hover:bg-[#386f52]"
+              >
+                <RotateCcw className="h-4 w-4" /> Nochmal versuchen
+              </button>
+              <button
+                type="button"
+                onClick={onLeaveMission}
+                data-testid="vollgas-mission-result-leave"
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f3b34] bg-[#101513] px-4 text-xs font-extrabold text-[#f3efe4] hover:border-[#a8ada3]"
               >
                 Fertig · zurück zur freien Fahrt

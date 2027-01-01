@@ -64,10 +64,10 @@ describe('Rennstrecken und Startaufstellung', () => {
     }
   });
 
-  it('drei Rennen: Altstadt 2, Hafen 3, Stadt 2 Runden', () => {
+  it('drei Rennen: Altstadt 2, Hafen 3, Stadt 1 Runde', () => {
     expect(getMission('rennen-altstadt')!.laps).toBe(2);
     expect(getMission('rennen-hafen')!.laps).toBe(3);
-    expect(getMission('rennen-stadt')!.laps).toBe(2);
+    expect(getMission('rennen-stadt')!.laps).toBe(1);
     for (const id of ['rennen-altstadt', 'rennen-hafen', 'rennen-stadt']) {
       expect(getMission(id)!.type).toBe('rennen');
     }

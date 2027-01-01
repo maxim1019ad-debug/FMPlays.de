@@ -183,11 +183,13 @@ export interface GridSlot {
 /** Vier Startplätze: zwei Reihen nebeneinander, der Spieler startet in der zweiten Reihe rechts. */
 export function raceGrid(route: RaceRoute): GridSlot[] {
   const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' ? 1.7 : 2.2;
+  // v1.20: Stadtrennen startet 280 m vor der Startlinie, damit die eine Runde 90–120 s dauert.
+  const offset = route.id === 'stadt' ? -280 : 0;
   const slots: Array<{ s: number; lateral: number }> = [
-    { s: -3.0, lateral: lat },
-    { s: -3.0, lateral: -lat },
-    { s: -8.4, lateral: lat },
-    { s: -8.4, lateral: -lat },
+    { s: offset - 3.0, lateral: lat },
+    { s: offset - 3.0, lateral: -lat },
+    { s: offset - 8.4, lateral: lat },
+    { s: offset - 8.4, lateral: -lat },
   ];
   return slots.map((slot) => ({ ...routePoseAt(route, slot.s, slot.lateral), ...slot }));
 }
@@ -243,17 +245,17 @@ const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
     { vmax: 6.6, accel: 3.2, brake: 7.2, grip: 0.84, lane: -0.42, steerGain: 1.2 },
     { vmax: 6.2, accel: 3.0, brake: 6.8, grip: 0.8, lane: 0.08, steerGain: 1.15 },
   ],
-  // v1.19: mittel leicht gedrosselt (10,0/9,5/9,0 -> 8,8/8,4/8,0 m/s), damit die
-  // 90-Grad-Hafenrunde mit Tastatur und sauberer Linie auf Platz 2 gewinnbar bleibt.
+  // v1.20: mittel wieder auf das alte Tempo angehoben (10,0/9,5/9,0 m/s).
   mittel: [
-    { vmax: 8.8, accel: 5.0, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
-    { vmax: 8.4, accel: 4.8, brake: 9.5, grip: 0.91, lane: -0.6, steerGain: 1.55 },
-    { vmax: 8.0, accel: 4.6, brake: 9, grip: 0.86, lane: 0.1, steerGain: 1.5 },
+    { vmax: 10.0, accel: 5.2, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
+    { vmax: 9.5, accel: 5.0, brake: 9.5, grip: 0.91, lane: -0.6, steerGain: 1.55 },
+    { vmax: 9.0, accel: 4.8, brake: 9, grip: 0.86, lane: 0.1, steerGain: 1.5 },
   ],
+  // v1.20: harte Gegner fahren jetzt bis 18,0 m/s, damit das Stadtrennen ein echter Kampf wird.
   hart: [
-    { vmax: 11.3, accel: 6.1, brake: 11, grip: 0.99, lane: 0.7, steerGain: 1.7 },
-    { vmax: 10.8, accel: 5.8, brake: 10.5, grip: 0.94, lane: -0.7, steerGain: 1.65 },
-    { vmax: 10.3, accel: 5.5, brake: 10, grip: 0.89, lane: 0.1, steerGain: 1.6 },
+    { vmax: 18.0, accel: 8.2, brake: 12, grip: 0.99, lane: 0.7, steerGain: 1.7 },
+    { vmax: 17.5, accel: 7.9, brake: 11.5, grip: 0.94, lane: -0.7, steerGain: 1.65 },
+    { vmax: 17.0, accel: 7.6, brake: 11, grip: 0.89, lane: 0.1, steerGain: 1.6 },
   ],
 };
 
