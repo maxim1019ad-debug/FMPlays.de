@@ -87,6 +87,18 @@
     `vollgas-v133-result-desktop.png` (Ergebnisliste)
   - `vollgas-v133-panel-390.png` (Mehrspieler-Panel mit Rennbereich)
 
+## Live (fm-plays-de.vercel.app/vollgas, Commit 1b0533e)
+
+- `assets/main-C1UpRgpN.js` → `assets/VollgasPage-DIJqfXqi.js` (HTTP 200, **731.643 Bytes**,
+  `v1.33` 2×, `v1.32` 0×, `v1.34` 0×, `__vollgasDebug` 0×).
+- Browser auf der Live-Seite: Titel „Vollgas v1.33 – FMPlays“, HUD `v1.33`, kein Debug-Hook,
+  Panel ohne Tabellenhinweis; Rennbereich mit Strecken-/Rundenwahl und „Rennen starten“ sichtbar.
+  Echter Live-Raum `SARE` mit `LiveHost` erstellt → DB-Zeile `vollgas_rooms {code:"SARE",
+  host_name:"LiveHost", player_count:1}` und `vollgas_players {room_code:"SARE", name:"LiveHost",
+  slot:0, race_id:null, race_time_ms:null}`. Nach „Raum schließen“: `rooms: 0`, `players: 0`.
+- Live 390×844 und 360×800: kein waagerechter Überlauf (`390/390`, `360/360`); Screenshot
+  `vollgas-v133-live.png`.
+
 ## Offen / Hinweise
 
 - Der Browser-Test nutzte den vorhandenen DEV-Autopiloten (`?autopilot=1`) und `?devfast=1`;
