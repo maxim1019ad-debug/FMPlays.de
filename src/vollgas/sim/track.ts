@@ -193,6 +193,27 @@ export const DEALER = {
   doorZ: 195.2,
 } as const;
 
+/**
+ * Werkstatt „Kurvenwerk“ (v1.25) westlich vom Autohaus an der Nordgeraden.
+ * Gebäude Mitte (x, z), Hof davor zur Straße, door = Rolltor/Nähepunkt.
+ */
+export const WORKSHOP = {
+  name: 'Werkstatt Kurvenwerk',
+  x: 6,
+  z: 199,
+  w: 20,
+  d: 12,
+  courtX: 6,
+  courtZ: 188,
+  courtW: 22,
+  courtD: 12,
+  doorX: 6,
+  doorZ: 193,
+} as const;
+
+/** Ab diesem Abstand zum Rolltor öffnet E (und der Handy-Knopf) die Werkstatt. */
+export const WORKSHOP_NEAR_RADIUS = 9.5;
+
 function sideRoad(
   id: SideRoad['id'],
   name: string,

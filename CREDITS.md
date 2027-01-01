@@ -1,5 +1,47 @@
 # Credits – FMPlays
 
+## Vollgas v1.25 – Werkstatt-Gebäude und echtes Tuning
+
+**Werkstatt-Kurvenwerk:** Eigene Halle westlich vom Autohaus an der Nordgeraden (x 6, z 199) mit Rolltor,
+Fascia, großem Dachschild „WERKSTATT“, Hebebühne samt Auto, Reifenstapeln, Ölfässern, klarer Zufahrt mit
+Pfeil, Parklinien und Warnschwelle. Die Halle, die Bühne und die Reifenstapel haben feste Kollisionen;
+der Hof bleibt frei. Auf der Karte trägt die Werkstatt ein eigenes Symbol und das Label „WERKSTATT“.
+
+**Panel und Physik:** Das Panel öffnet per E in Rolltor-Nähe oder über den HUD-Knopf (auch am Handy).
+Motor (3 Stufen: exakt +8 / +16 / +25 % auf Höchsttempo, Beschleunigung, Drehmoment, PS und
+Drehzahlgrenze), Reifen (3 Stufen: mehr Grip, kürzerer Bremsweg), Fahrwerk (3 Stufen: mehr Dämpfung und
+Anti-Roll, stabileres Heck bei hohem Tempo) und Lack (8 Farben) kosten echtes Geld, ziehen nur bei Erfolg
+ab und bleiben pro Fahrzeug in `localStorage` (`fmplays_vollgas_tuning_v1`). Alte Stände mit Getriebe und
+Bremsen werden sicher auf Motor und Reifen migriert. Der Werkstatt-Zustand steht im Garage-Panel der HUD
+und im Menü.
+
+**Gemessen (Gipfel GT, echte Physik-Simulation):**
+- Unit-Test: Motor 3 → 0–100 km/h **4,40 → 3,60 s**, Höchsttempo +25 %; Reifen 3 → Bremsweg
+  **36,9 → 27,9 m**; Fahrwerk 3 → Wanken **5,03° → 4,02°**, Heck **113 → 97°/s**.
+- Browser (Playwright, echte Tastatur/Klicks, Dev-Server): Anfahrt mit `KeyW` bis z 191,9 am Collider
+  (kein Durchfahren), `KeyE` öffnet/schließt das Panel. Käufe: Motor 1 **−2.500 €** (14.945 € Rest,
+  150→162 PS, 4,40→4,07 s, 248→268 km/h), Reifen 1 **−1.800 €** (13.145 €, Bremsweg 37,0→32,2 m),
+  Fahrwerk 1 **−2.000 €** (11.145 €, Wanken 5,0→4,7°, Heck 113→107°/s), Lack Rubinrot **−1.200 €**
+  (9.945 €, `0xB3261E`, sofort rot am Auto), Motor 2 **−5.000 €** (4.945 €, 174 PS, 3,67 s, 288 km/h).
+  Klick auf Motor 3 (9.000 €) bei 4.945 €: „Nicht genug Geld. Es fehlen 4.055 € für Motor Stufe 3.“,
+  Geld und Stufe bleiben unverändert.
+- Nach Reload bleibt der Stand erhalten; Wechsel auf Sturm 900 zeigt „Serie“, zurück auf Gipfel GT
+  wieder „Motor 2/3 · Reifen 1/3 · Fahrwerk 1/3 · Lack Rubinrot“.
+- Handy (CDP emuliert, kein physisches Gerät): **390×844** `scrollWidth 390`, Panel 375/375, kein Knopf
+  außerhalb, Werkstatt-Knopf ohne Überlappung mit Touch-Tasten/Minimap; **360×780** `scrollWidth 360`,
+  Panel 360/360, Knopf ohne Überlappung; je 6 Touch-Tasten sichtbar.
+
+Screenshots (selbst angesehen): `vollgas-v125-werkstatt-auffahrt.png`, `vollgas-v125-werkstatt-nah.png`,
+`vollgas-v125-werkstatt-panel-vorher.png`, `vollgas-v125-werkstatt-panel.png`,
+`vollgas-v125-rally-rubin.png`, `vollgas-v125-garage-zustand.png`, `vollgas-v125-minimap.png`,
+`vollgas-v125-handy-390x844.png`, `vollgas-v125-handy-panel-390x844.png`,
+`vollgas-v125-handy-360x780.png`, `vollgas-v125-handy-panel-360x780.png`.
+Kurzer Handoff: `docs/vollgas-v125-handoff.md`.
+
+**Offen / Hinweise:** Die Browser-Wirkung kommt aus denselben Physik-Simulationsfunktionen, die das Panel
+nutzt; es gab keine echte Stoppuhr-Messung auf der Strecke. Fahrwerk wirkt bei Motorrädern auf die
+Hochtempo-Stabilität, nicht auf die Schräglage. Handy nur CDP-emuliert; Software-WebGL im Preview.
+
 ## Vollgas v1.24 – Ruf, Sterne-Freischaltung, Tages-Challenge und Bestenliste
 
 **Sterne und Ruf:** Die Gesamtzahl kommt aus der besten Wertung je Auftrag (`totalStars`, alle 21 Aufträge).

@@ -188,6 +188,7 @@ function makeFallbackSnapshot(vehicleId: VehicleId, mood: MoodId): VollgasSnapsh
     playerZ: 0,
     playerYaw: 0,
     dealer: { distance: 0, bearing: 0, near: false, target: false },
+    workshop: { distance: 0, bearing: 0, near: false },
     testDrive: null,
     fuel: { electric: false, liters: fuelProfile(vehicle).capacity, capacity: fuelProfile(vehicle).capacity, percent: 100, rangeKm: Math.round(rangeKm(vehicle, fuelProfile(vehicle).capacity)), baseConsumption: fuelProfile(vehicle).base, low: false, empty: false, kmTotal: 0, kmRewardMeters: 0, kwh: 0, capacityKwh: 0, consumptionKwh100: 0, regen: false, charging: false, chargingProgress: 0 },
     station: null,
@@ -1055,6 +1056,11 @@ export default function VollgasPage() {
         engineRef.current?.talk();
         return;
       }
+      // v1.25: An der Werkstatt öffnet E das Tuning-Panel.
+      if (snapshotRef.current.workshop.near) {
+        handleOpenWorkshop();
+        return;
+      }
       if (snapshotRef.current.dealer.near) handleOpenDealer();
     },
     pauseOnHidden: () => {
@@ -1207,7 +1213,7 @@ export default function VollgasPage() {
             <TouchControls
               input={input}
               onTalk={() => actionsRef.current.interact()}
-              talkReady={!!snapshot.npcNear && !snapshot.npcDialog}
+              talkReady={(!!snapshot.npcNear && !snapshot.npcDialog) || snapshot.workshop.near}
             />
           )}
         </>

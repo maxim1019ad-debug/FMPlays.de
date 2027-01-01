@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { DEALER, PLAZA, TRACK_PATH } from '../sim/track.ts';
+import { DEALER, PLAZA, TRACK_PATH, WORKSHOP } from '../sim/track.ts';
 import { ALTSTADT_SQUARE, DISTRICTS, HAFEN_WATER } from '../sim/districts.ts';
 import { HW_RADIUS, HW_ROADS } from '../sim/highway.ts';
 import { LAKE, VILLAGE } from '../game/landscape.ts';
@@ -321,6 +321,40 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     ctx.textBaseline = 'middle';
     ctx.fillText('A', dx, dz + 0.5);
 
+    // v1.25: Werkstatt-Symbol und Kartenlabel WERKSTATT.
+    const [wx, wz] = toMap(WORKSHOP.x, WORKSHOP.z);
+    ctx.fillStyle = '#2f6b4b';
+    ctx.beginPath();
+    ctx.roundRect(wx - 3.8, wz - 3.8, 7.6, 7.6, 1.8);
+    ctx.fill();
+    ctx.strokeStyle = '#c6a15b';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+    ctx.fillStyle = '#f3efe4';
+    ctx.font = '900 5.4px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('W', wx, wz + 0.3);
+    ctx.strokeStyle = '#c6a15b';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(wx + 3.8, wz + 2.0);
+    ctx.lineTo(wx + 6.5, wz + 5.2);
+    ctx.stroke();
+    // Dunkle Plakette hinter dem Label, damit WERKSTATT auch auf der kleinen Karte lesbar bleibt.
+    ctx.fillStyle = 'rgba(16, 21, 19, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(wx + 5.8, wz + 2.0, 34, 7.6, 1.6);
+    ctx.fill();
+    ctx.strokeStyle = '#c6a15b';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    ctx.fillStyle = '#f3efe4';
+    ctx.font = '900 5.2px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('WERKSTATT', wx + 7.4, wz + 5.9);
+
     // Spielerpfeil (Richtung: yaw 0 zeigt nach +z, also nach unten auf der Karte).
     const [mx, my] = toMap(x, z);
     ctx.save();
@@ -344,9 +378,10 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     <button
       type="button"
       onClick={onToggleDealerTarget}
-      aria-label="Karte mit Berg und Stuntpark: Autohändler als Ziel setzen"
+      aria-label="Karte mit Berg, Stuntpark, Autohändler und Werkstatt: Autohändler als Ziel setzen"
       title={dealerTarget ? 'Ziel Autohändler aufheben' : 'Ziel: Autohändler Kurvenwerk'}
       data-testid="vollgas-minimap"
+      data-workshop-label="WERKSTATT"
       data-dealer-target={dealerTarget ? 'true' : 'false'}
       className="pointer-events-auto relative block rounded-lg border border-[#2f3b34] transition-colors hover:border-[#2f6b4b]"
     >

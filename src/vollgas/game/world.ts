@@ -10,6 +10,7 @@ import {
   SIDE_ROADS,
   TRACK_CONTROL_POINTS,
   TRACK_PATH,
+  WORKSHOP,
   inPlaza,
   nearestOnTrack,
   nearSideRoad,
@@ -137,6 +138,15 @@ function inDealerArea(x: number, z: number, margin = 0): boolean {
   const maxX = DEALER.courtX + DEALER.courtW / 2 + 2 + margin;
   const minZ = DEALER.courtZ - DEALER.courtD / 2 - 1 - margin;
   const maxZ = DEALER.z + DEALER.d / 2 + 2 + margin;
+  return x > minX && x < maxX && z > minZ && z < maxZ;
+}
+
+/** v1.25: reservierter Bereich der Werkstatt (Gebäude plus Hof) westlich vom Autohaus. */
+function inWorkshopArea(x: number, z: number, margin = 0): boolean {
+  const minX = WORKSHOP.courtX - WORKSHOP.courtW / 2 - 2 - margin;
+  const maxX = WORKSHOP.courtX + WORKSHOP.courtW / 2 + 2 + margin;
+  const minZ = WORKSHOP.courtZ - WORKSHOP.courtD / 2 - 1 - margin;
+  const maxZ = WORKSHOP.z + WORKSHOP.d / 2 + 2 + margin;
   return x > minX && x < maxX && z > minZ && z < maxZ;
 }
 
@@ -1421,6 +1431,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       if (x + hx + 2.0 > lot.x - lot.w / 2 && x - hx - 2.0 < lot.x + lot.w / 2 && z + hz + 2.0 > lot.z - lot.d / 2 && z - hz - 2.0 < lot.z + lot.d / 2) return false;
     }
     if (inDealerArea(x, z, halfDiag + 2.4)) return false;
+    if (inWorkshopArea(x, z, halfDiag + 2.4)) return false;
     return true;
   };
 
@@ -2346,6 +2357,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       if (x > lot.x - lot.w / 2 - r && x < lot.x + lot.w / 2 + r && z > lot.z - lot.d / 2 - r && z < lot.z + lot.d / 2 + r) return false;
     }
     if (inDealerArea(x, z, r)) return false;
+    if (inWorkshopArea(x, z, r)) return false;
     if (inDistrictReserved(x, z, r + 1.2)) return false;
     for (const col of colliders) {
       if (x > col.minX - r && x < col.maxX + r && z > col.minZ - r && z < col.maxZ + r) return false;
@@ -2597,6 +2609,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
       const z = p.z + p.nz * lat;
       let ok = !inJunction(s, 2) && !nearSideRoad(x, z, 2.5);
       if (inDealerArea(x, z, 14)) ok = false;
+      if (inWorkshopArea(x, z, 14)) ok = false;
       if (Math.hypot(x, z) > 398) ok = false;
       if (ok) {
         for (const col of colliders) {

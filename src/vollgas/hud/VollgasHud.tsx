@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
-import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
+import { hasAnyTuning, statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud, type MissionType } from '../sim/missions.ts';
 import type { StuntMode } from '../sim/stuntpark.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
@@ -366,7 +366,8 @@ export function VollgasHud({
           tuned: stats.tuned,
           zero: stats.zeroTuned,
           zeroBase: stats.zeroBase,
-          tunedAny: car.engine + car.tires + car.gearbox + car.brakes > 0,
+          tunedAny: hasAnyTuning(car),
+          summary: tuningSummary(car),
         };
       }),
     [owned, tuning],
@@ -828,6 +829,20 @@ export function VollgasHud({
           className="pointer-events-auto absolute bottom-[7.2rem] left-1/2 z-30 inline-flex min-h-[44px] -translate-x-1/2 items-center gap-2 rounded-lg border border-[#2f3b34] bg-[#101513]/90 px-4 text-xs font-extrabold text-[#f3efe4]   hover:bg-[#101513]/90 sm:bottom-8"
         >
           <Store className="h-4 w-4 text-[#c6a15b]" /> Autohaus öffnen
+          <span className="rounded-md border border-[#2f3b34] bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">E</span>
+        </button>
+      )}
+
+      {/* v1.25: In Werkstattnähe: Knopf für Maus und Touch */}
+      {!snapshot.mission && snapshot.workshop.near && !snapshot.testDrive && !snapshot.race && (
+        <button
+          type="button"
+          onClick={onOpenWorkshop}
+          data-testid="vollgas-workshop-open-btn"
+          aria-label="Werkstatt öffnen"
+          className="pointer-events-auto absolute bottom-[12.5rem] right-3 z-30 inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg border border-[#c6a15b] bg-[#101513]/92 px-4 text-xs font-extrabold text-[#f3efe4] hover:bg-[#101513] sm:bottom-8 sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
+        >
+          <Wrench className="h-4 w-4 text-[#c6a15b]" /> Werkstatt öffnen
           <span className="rounded-md border border-[#2f3b34] bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">E</span>
         </button>
       )}
@@ -1309,7 +1324,7 @@ export function VollgasHud({
           </div>
 
           <div className="space-y-1.5">
-            {ownedStats.map(({ vehicle, tuned, zero, zeroBase, tunedAny, car }) => {
+            {ownedStats.map(({ vehicle, tuned, zero, zeroBase, tunedAny, car, summary }) => {
               const selected = vehicle.id === snapshot.vehicleId;
               const Icon = vehicle.kind === 'car' ? Car : Bike;
               const paint = car.paint;
@@ -1346,6 +1361,13 @@ export function VollgasHud({
                         Serie: {vehicle.ps} PS · {zeroBase.toFixed(1).replace('.', ',')} s · {formatTopSpeed(vehicle)}
                       </span>
                     )}
+                    <span
+                      data-testid={`vollgas-garage-tuning-${vehicle.id}`}
+                      className="block text-[10px] font-semibold leading-snug"
+                      style={{ color: tunedAny ? '#c6a15b' : '#a8ada3' }}
+                    >
+                      Werkstatt: {summary}
+                    </span>
                   </span>
                   {selected && <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#c6a15b]">Aktiv</span>}
                 </button>

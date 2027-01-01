@@ -1,12 +1,15 @@
 import { Gauge, Paintbrush, Wrench, X } from 'lucide-react';
 import { formatMoney } from '../sim/missions.ts';
 import {
+  ENGINE_BONUS,
   PAINT_COST,
   PAINT_PALETTE,
   TUNING_CATEGORIES,
   TUNING_DESC,
+  TUNING_EFFECT,
   TUNING_LABEL,
   TUNING_MAX_LEVEL,
+  hasAnyTuning,
   paintOption,
   statsFor,
   tuningFor,
@@ -31,6 +34,10 @@ function fmtZero(value: number): string {
   return `${value.toFixed(2).replace('.', ',')} s`;
 }
 
+function fmtOne(value: number): string {
+  return value.toFixed(1).replace('.', ',');
+}
+
 function Pips({ level }: { level: number }) {
   return (
     <span data-testid="vollgas-werkstatt-pips" className="inline-flex items-center gap-1">
@@ -44,15 +51,27 @@ function Pips({ level }: { level: number }) {
   );
 }
 
-/** Werkstatt im Autohaus: Tuning in Stufen und Lackwahl für das aktive Auto. */
+function effectText(category: TuningCategory, level: number): string {
+  if (category === 'engine') {
+    const pct = Math.round((ENGINE_BONUS[level] ?? 0) * 100);
+    return level > 0 ? `Aktuell +${pct} % Höchsttempo und Beschleunigung` : 'Serie: +0 % – Stufe 1 bringt +8 %';
+  }
+  if (category === 'tires') {
+    return `Aktuell Grip +${Math.round(level * TUNING_EFFECT.tiresMu * 100)} % · Bremskraft +${Math.round(level * TUNING_EFFECT.tiresBrake * 100)} %`;
+  }
+  return `Aktuell Dämpfung +${Math.round(level * TUNING_EFFECT.suspensionDamping * 100)} % · Anti-Roll +${Math.round(level * TUNING_EFFECT.suspensionAntiRoll * 100)} % · Hochtempo-Stabilität +${Math.round(level * TUNING_EFFECT.suspensionHighSpeed * 100)} %`;
+}
+
+/** v1.25: Werkstatt am Rolltor – Motor, Reifen, Fahrwerk in Stufen und Lackwahl für das aktive Auto. */
 export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuyUpgrade, onBuyPaint }: VollgasWerkstattProps) {
   const activeId = garage.active;
   const base = getVehicle(activeId);
   const car = tuningFor(tuning, activeId);
   const stats = statsFor(tuning, activeId);
   const tuned = stats.tuned;
-  const tunedAny = car.engine + car.tires + car.gearbox + car.brakes > 0 || car.paint !== null;
+  const tunedAny = hasAnyTuning(car);
   const currentPaint = paintOption(car.paint);
+  const paintAffordable = money >= PAINT_COST;
 
   return (
     <div
@@ -86,7 +105,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             onClick={onClose}
             aria-label="Werkstatt schließen"
             data-testid="vollgas-werkstatt-close"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>
@@ -97,7 +116,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             data-testid="vollgas-werkstatt-money"
             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-1.5 font-mono text-sm font-black text-amber-200"
           >
-            {formatMoney(money)}
+            Guthaben: {formatMoney(money)}
           </span>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/55">
             <Gauge className="h-3.5 w-3.5" /> Werte aus der echten Fahrphysik
@@ -134,8 +153,16 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             <span data-testid="vollgas-werkstatt-speed" className="text-right font-mono font-black text-white">{Math.round(tuned.maxSpeed * 3.6)} km/h</span>
 
             <span className="font-bold text-white/70">Bremsweg aus 100 km/h</span>
-            <span className="text-right font-mono font-bold text-white/55">{stats.brakingBase.toFixed(1).replace('.', ',')} m</span>
-            <span className="text-right font-mono font-black text-white">{stats.brakingTuned.toFixed(1).replace('.', ',')} m</span>
+            <span data-testid="vollgas-werkstatt-braking-base" className="text-right font-mono font-bold text-white/55">{fmtOne(stats.brakingBase)} m</span>
+            <span data-testid="vollgas-werkstatt-braking" className="text-right font-mono font-black text-white">{fmtOne(stats.brakingTuned)} m</span>
+
+            <span className="font-bold text-white/70">Seitenneigung bei 80 km/h</span>
+            <span data-testid="vollgas-werkstatt-roll-base" className="text-right font-mono font-bold text-white/55">{fmtOne(stats.rollBase)}°</span>
+            <span data-testid="vollgas-werkstatt-roll" className="text-right font-mono font-black text-white">{fmtOne(stats.rollTuned)}°</span>
+
+            <span className="font-bold text-white/70">Heckruhe bei 130 km/h</span>
+            <span data-testid="vollgas-werkstatt-yaw-base" className="text-right font-mono font-bold text-white/55">{stats.yawBase}°/s</span>
+            <span data-testid="vollgas-werkstatt-yaw" className="text-right font-mono font-black text-white">{stats.yawTuned}°/s</span>
           </div>
         </div>
 
@@ -146,6 +173,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             const cost = upgradeCost(category, level);
             const maxed = cost === null;
             const affordable = cost !== null && money >= cost;
+            const rest = cost !== null ? money - cost : 0;
             return (
               <article
                 key={category}
@@ -164,12 +192,15 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] leading-snug text-white/60">{TUNING_DESC[category]}</p>
+                <p data-testid={`vollgas-werkstatt-effect-${category}`} className="mt-0.5 text-[11px] font-semibold leading-snug text-amber-200/85">
+                  {effectText(category, level)}
+                </p>
                 <button
                   type="button"
                   onClick={() => onBuyUpgrade(category)}
                   disabled={maxed}
                   data-testid={`vollgas-werkstatt-${category}-btn`}
-                  className={`mt-2 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold ${
+                  className={`mt-2 inline-flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-1.5 text-xs font-extrabold ${
                     maxed
                       ? 'cursor-not-allowed border border-white/10 bg-white/[0.04] text-white/35'
                       : affordable
@@ -177,7 +208,15 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
                         : 'border border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/[0.1]'
                   }`}
                 >
-                  {maxed ? 'Stufe 3 erreicht' : `Stufe ${level + 1} kaufen · ${formatMoney(cost)}`}
+                  <span>{maxed ? 'Stufe 3 erreicht' : `Stufe ${level + 1} kaufen · ${formatMoney(cost)}`}</span>
+                  {!maxed && (
+                    <span
+                      data-testid={`vollgas-werkstatt-rest-${category}`}
+                      className={`text-[10px] font-bold ${affordable ? 'opacity-80' : 'text-amber-100'}`}
+                    >
+                      {affordable ? `Restgeld danach: ${formatMoney(rest)}` : `Nicht genug Geld · es fehlen ${formatMoney(-rest)}`}
+                    </span>
+                  )}
                 </button>
               </article>
             );
@@ -194,7 +233,10 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
             </span>
             <span className="ml-auto font-mono text-xs font-black text-amber-200">{formatMoney(PAINT_COST)} pro Wahl</span>
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-white/60">Freie Farbwahl aus der Palette. Der Lack bleibt gespeichert und kostet einmal pro Wahl.</p>
+          <p className="mt-1 text-[11px] leading-snug text-white/60">Freie Farbwahl aus 8 Farben. Der Lack ist sofort am Auto sichtbar, bleibt gespeichert und kostet einmal pro Wahl.</p>
+          <p data-testid="vollgas-werkstatt-paint-rest" className={`mt-0.5 text-[11px] font-semibold ${paintAffordable ? 'text-amber-200/80' : 'text-amber-100'}`}>
+            {paintAffordable ? `Restgeld danach: ${formatMoney(money - PAINT_COST)}` : `Nicht genug Geld · es fehlen ${formatMoney(PAINT_COST - money)}`}
+          </p>
           <div className="mt-2 grid grid-cols-4 gap-1.5 sm:grid-cols-8">
             {PAINT_PALETTE.map((p) => {
               const selected = car.paint === p.color;
@@ -207,7 +249,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
                   data-testid={`vollgas-werkstatt-paint-${p.id}`}
                   aria-pressed={selected}
                   title={`${p.name} · ${formatMoney(PAINT_COST)}`}
-                  className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[9px] font-extrabold ${
+                  className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[9px] font-extrabold ${
                     selected ? 'border-amber-300 bg-amber-400/15 text-amber-100' : affordable ? 'border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10' : 'border-white/10 bg-white/[0.02] text-white/40'
                   }`}
                 >
@@ -220,7 +262,7 @@ export function VollgasWerkstatt({ garage, tuning, money, notice, onClose, onBuy
         </div>
 
         <p className="mt-3 text-[11px] leading-snug text-white/50">
-          Geld kommt aus Aufträgen. Tuning wirkt sofort auf Motor, Reifen, Getriebe und Bremsen des aktiven Autos. Bei Regen bleibt der Nässe-Abzug (Grip 0,85) erhalten.
+          Geld kommt aus Aufträgen. Tuning wirkt sofort auf Motor, Reifen und Fahrwerk des aktiven Autos. Bei Regen bleibt der Nässe-Abzug (Grip 0,85) erhalten.
         </p>
       </section>
     </div>

@@ -20,7 +20,7 @@ import {
 import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type SurfaceKind, type VehicleInput } from '../sim/physics.ts';
 import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { isNpcNight, NpcSystem, type NpcDialogView, type NpcNearest, type NpcReward } from '../sim/npcs.ts';
-import { DEALER, MANHOLES, PLAZA, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import { DEALER, MANHOLES, PLAZA, WORKSHOP, WORKSHOP_NEAR_RADIUS, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
 import { bergGradeAt, bergHeightAt } from '../sim/berg.ts';
 import { applySteeringAssist, createAssistCache } from '../sim/assist.ts';
 import {
@@ -30,6 +30,7 @@ import {
   type TestDrive,
 } from '../sim/garage.ts';
 import { buildDealer, type DealerVisual } from './dealer.ts';
+import { buildWorkshop, type WorkshopVisual } from './workshopVisual.ts';
 import { emptyTuning, tuningFor, tunedSpecFor, type TuningStore } from '../sim/tuning.ts';
 import {
   STUNT_RAMP,
@@ -187,6 +188,8 @@ export interface VollgasSnapshot {
   playerYaw: number;
   /** Autohändler: Entfernung, Richtung, Nähe und ob er als Ziel gesetzt ist. */
   dealer: DealerInfo;
+  /** v1.25: Werkstatt am Rolltor: Entfernung, Richtung und Nähe für E/Knopf. */
+  workshop: WorkshopInfo;
   /** Laufende Probefahrt beim Händler. */
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
   /** Laufendes Rennen (v1.4): Countdown, Runde, Platz, Abstand. */
@@ -253,6 +256,12 @@ export interface DealerInfo {
   bearing: number;
   near: boolean;
   target: boolean;
+}
+
+export interface WorkshopInfo {
+  distance: number;
+  bearing: number;
+  near: boolean;
 }
 
 export interface MissionTargetInfo {
@@ -642,6 +651,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const racePaints = [0xd9482f, 0x2f7fd9, 0xe8c33a];
   const raceModels: VehicleId[] = ['coupe90', 'pfeil', 'rally'];
   let dealerVisual: DealerVisual | null = null;
+  let workshopVisual: WorkshopVisual | null = null;
   let dealerTarget = false;
   let testDrive: TestDrive | null = null;
   let rainSys: RainSystem | null = null;
@@ -745,6 +755,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       playerZ: Math.round(state.z * 10) / 10,
       playerYaw: state.yaw,
       dealer: dealerInfo(),
+      workshop: workshopInfo(),
       testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: testDrive.timeLeft } : null,
       race: raceSession ? raceSession.hud() : null,
       raceResult: raceOutcome,
@@ -855,6 +866,17 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       bearing: wrapBearing(Math.atan2(dx, dz) - state.yaw),
       near: distance <= DEALER_RETURN_RADIUS + 2.5,
       target: dealerTarget,
+    };
+  };
+
+  const workshopInfo = (): WorkshopInfo => {
+    const dx = WORKSHOP.doorX - state.x;
+    const dz = WORKSHOP.doorZ - state.z;
+    const distance = Math.hypot(dx, dz);
+    return {
+      distance,
+      bearing: wrapBearing(Math.atan2(dx, dz) - state.yaw),
+      near: distance <= WORKSHOP_NEAR_RADIUS,
     };
   };
 
@@ -2150,6 +2172,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       world.setFlash(0);
       dealerVisual = buildDealer(scene);
       for (const c of dealerVisual.colliders) world.colliders.push(c);
+      workshopVisual = buildWorkshop(scene);
+      for (const c of workshopVisual.colliders) world.colliders.push(c);
       landscapeVisual = createLandscape(scene, assets);
       highwayVisual = createHighwayVisuals(scene, assets);
       fuelVisual = createFuelVisuals(scene, assets);
@@ -2334,6 +2358,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
             target: currentMissionTarget(),
           },
           dealer: { ...dealerInfo(), distance: Math.round(dealerInfo().distance * 10) / 10 },
+          workshop: { ...workshopInfo(), distance: Math.round(workshopInfo().distance * 10) / 10 },
           testDrive: testDrive ? { vehicleId: testDrive.vehicleId, timeLeft: Math.round(testDrive.timeLeft * 100) / 100, previous: testDrive.previous } : null,
           weather: {
             mood,
@@ -2568,6 +2593,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       parkedVisual?.dispose();
       pedVisual?.dispose();
       dealerVisual?.dispose();
+      workshopVisual?.dispose();
       for (const entry of raceOpponents) {
         entry.visual.root.removeFromParent();
         entry.detail?.root.removeFromParent();

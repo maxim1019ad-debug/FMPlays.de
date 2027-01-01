@@ -3,7 +3,7 @@ import { Check, Maximize, Minimize, RotateCcw, Star } from 'lucide-react';
 import { VOLLGAS_TITLE, VOLLGAS_VERSION } from '../shared/constants.ts';
 import { formatMoney } from '../sim/missions.ts';
 import type { Garage } from '../sim/garage.ts';
-import { statsFor, type TuningStore } from '../sim/tuning.ts';
+import { statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
 import {
   VEHICLES,
   formatLength,
@@ -119,6 +119,7 @@ export function VollgasMenu({
   const [tab, setTab] = useState<MenuTab>('fahren');
   const activeVehicle = getVehicle(vehicleId);
   const data = statsFor(tuning, vehicleId);
+  const activeCar = tuningFor(tuning, vehicleId);
   const garageIds = garage.owned;
   void owned;
 
@@ -213,6 +214,7 @@ export function VollgasMenu({
                   const v = getVehicle(id);
                   const isActive = garage.active === id;
                   const st = statsFor(tuning, id);
+                  const car = tuningFor(tuning, id);
                   return (
                     <article key={id} data-testid={`vollgas-menu-vehicle-${id}`} className="vg-card overflow-hidden" style={{ outline: isActive ? '1px solid #c6a15b' : undefined }}>
                       <div className="vg-studio aspect-[10/7] w-full overflow-hidden">
@@ -226,6 +228,9 @@ export function VollgasMenu({
                           <span><span className="vg-label block">0-100</span>{st.zeroTuned.toFixed(1).replace('.', ',')} s</span>
                           <span><span className="vg-label block">Vmax</span>{formatTopSpeed(st.tuned)}</span>
                         </div>
+                        <p data-testid={`vollgas-menu-vehicle-tuning-${id}`} className="mt-2 truncate text-[11px] font-semibold" style={{ color: '#c6a15b' }}>
+                          Werkstatt: {tuningSummary(car)}
+                        </p>
                         <div className="mt-3 flex items-center justify-between gap-2">
                           {isActive ? (
                             <span className="inline-flex items-center gap-1.5 text-sm font-semibold"><span className="h-2 w-2 rounded-full" style={{ background: '#2f6b4b' }} /> In Garage</span>
@@ -266,6 +271,9 @@ export function VollgasMenu({
                     <p className="vg-label" style={{ color: '#c6a15b' }}>{activeVehicle.vehicleClass} · {isPause ? 'Pause' : 'Bereit'}</p>
                     <h1 className="vg-display mt-1 text-[34px] leading-none sm:text-[42px]">{activeVehicle.name}</h1>
                     <p className="mt-2 max-w-[52ch] text-sm" style={{ color: '#a8ada3' }}>{activeVehicle.tagline}</p>
+                    <p data-testid="vollgas-menu-tuning-state" className="mt-1 text-[11px] font-semibold" style={{ color: '#c6a15b' }}>
+                      Werkstatt: {tuningSummary(activeCar)}
+                    </p>
 
                     <dl className="vg-num mt-4 grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-sm sm:grid-cols-3" style={{ borderColor: '#2f3b34' }}>
                       <div><dt className="vg-label">PS</dt><dd className="font-semibold">{data.tuned.ps}</dd></div>

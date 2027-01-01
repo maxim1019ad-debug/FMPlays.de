@@ -250,7 +250,13 @@ export function stepVehicle(
   const cls = spec.vehicleClass;
   const isEV = cls === 'Elektro';
   const classGrip = spec.kind === 'motorcycle' ? 1.0 : cls === 'Kleinwagen' ? 1.02 : cls === 'Limousine' ? 1.07 : cls === 'Sportwagen' ? 1.14 : cls === 'SUV' || cls === 'Geländewagen' ? 1.06 : cls === 'Elektro' ? 1.05 : 1.03;
-  const stability = spec.kind === 'motorcycle' ? 0.7 : cls === 'Kleinwagen' ? 1.7 : cls === 'Limousine' ? 1.45 : cls === 'Sportwagen' ? 1.35 : cls === 'SUV' || cls === 'Geländewagen' ? 1.5 : cls === 'Elektro' ? 1.4 : 1.3;
+  const baseStability = spec.kind === 'motorcycle' ? 0.7 : cls === 'Kleinwagen' ? 1.7 : cls === 'Limousine' ? 1.45 : cls === 'Sportwagen' ? 1.35 : cls === 'SUV' || cls === 'Geländewagen' ? 1.5 : cls === 'Elektro' ? 1.4 : 1.3;
+  // v1.25: Fahrwerk-Tuning wirkt auf Dämpfung, Wanken und Hochtempo-Stabilität.
+  const chassisDamping = Math.max(0.2, spec.chassisDamping ?? 1);
+  const chassisAntiRoll = Math.max(0.2, spec.chassisAntiRoll ?? 1);
+  const highSpeedStability = Math.max(0.2, spec.highSpeedStability ?? 1);
+  const highSpeedAmount = clamp(Math.abs(state.speed) / 30, 0, 1);
+  const stability = baseStability * (1 + (highSpeedStability - 1) * highSpeedAmount);
 
   const fx = Math.sin(state.yaw);
   const fz = Math.cos(state.yaw);
@@ -520,14 +526,16 @@ export function stepVehicle(
     state.pitchVel = res.velocity;
   } else {
     const halfTrack = Math.max(0.5, spec.trackWidth / 2);
-    const maxRoll = Math.atan(SUSPENSION.travel / halfTrack) * (1 - SUSPENSION.antiRoll * 0.5);
+    const antiRoll = Math.min(0.95, SUSPENSION.antiRoll * chassisAntiRoll);
+    const maxRoll = Math.atan(SUSPENSION.travel / halfTrack) * (1 - antiRoll * 0.5);
     const rollTarget = -Math.sign(latAccel) * maxRoll * clamp(Math.abs(latAccel) / (g * tire.mu * 0.85), 0, 1);
-    const rollRes = springStep(state.roll, state.rollVel, rollTarget, step, SUSPENSION.omegaRoll, SUSPENSION.damping);
+    const damping = SUSPENSION.damping * chassisDamping;
+    const rollRes = springStep(state.roll, state.rollVel, rollTarget, step, SUSPENSION.omegaRoll, damping);
     state.roll = clamp(rollRes.value, -maxRoll * 1.25, maxRoll * 1.25);
     state.rollVel = rollRes.velocity;
     const maxPitch = (SUSPENSION.travel / spec.wheelBase) * 1.1;
     const pitchTarget = clamp(aLongNow * 0.0035, -maxPitch, maxPitch * 0.8);
-    const pitchRes = springStep(state.pitch, state.pitchVel, pitchTarget, step, SUSPENSION.omegaPitch, SUSPENSION.damping);
+    const pitchRes = springStep(state.pitch, state.pitchVel, pitchTarget, step, SUSPENSION.omegaPitch, damping);
     state.pitch = clamp(pitchRes.value, -maxPitch * 1.3, maxPitch * 1.2);
     state.pitchVel = pitchRes.velocity;
   }

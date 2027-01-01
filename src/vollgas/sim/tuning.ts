@@ -2,53 +2,52 @@ import { getVehicle, type VehicleId, type VehicleSpec } from './vehicles.ts';
 import { createVehicleState, makeInput, stepVehicle } from './physics.ts';
 
 /**
- * Vollgas v0.9: Werkstatt und Tuning (reine Logik, ohne Three.js).
- * Tuning wirkt auf die echten Physikwerte: Drehmoment (Motor), Reifen-Haftung (Reifen),
- * Höchstgeschwindigkeit (Getriebe) und Bremskraft-Faktor (Bremsen). Lack ist nur Optik.
+ * Vollgas v1.25: Werkstatt und Tuning (reine Logik, ohne Three.js).
+ * Tuning wirkt auf die echten Physikwerte: Motor (Leistung, Höchsttempo, Beschleunigung),
+ * Reifen (Grip, Bremsweg), Fahrwerk (Dämpfung, Wanken, Hochtempo-Stabilität). Lack ist Optik.
  */
 
 export const TUNING_STORAGE_KEY = 'fmplays_vollgas_tuning_v1';
 export const TUNING_MAX_LEVEL = 3;
 export const PAINT_COST = 1200;
 
-export type TuningCategory = 'engine' | 'tires' | 'gearbox' | 'brakes';
-export const TUNING_CATEGORIES: TuningCategory[] = ['engine', 'tires', 'gearbox', 'brakes'];
+export type TuningCategory = 'engine' | 'tires' | 'suspension';
+export const TUNING_CATEGORIES: TuningCategory[] = ['engine', 'tires', 'suspension'];
 
 export const TUNING_LABEL: Record<TuningCategory, string> = {
   engine: 'Motor',
   tires: 'Reifen',
-  gearbox: 'Getriebe',
-  brakes: 'Bremsen',
+  suspension: 'Fahrwerk',
 };
 
 export const TUNING_DESC: Record<TuningCategory, string> = {
-  engine: 'Mehr Leistung und bessere Beschleunigung',
-  tires: 'Mehr Grip und kürzerer Bremsweg',
-  gearbox: 'Höhere Endgeschwindigkeit',
-  brakes: 'Bessere Verzögerung',
+  engine: 'Mehr Leistung: +8 % / +16 % / +25 % Höchsttempo und Beschleunigung',
+  tires: 'Mehr Grip in Kurven und kürzerer Bremsweg',
+  suspension: 'Weniger Aufschaukeln, stabiler bei hohem Tempo',
 };
 
 /** Kosten je Stufe (Index = Stufe vor dem Kauf, 0 bis 2). Steigen pro Stufe. */
 export const TUNING_COSTS: Record<TuningCategory, readonly number[]> = {
   engine: [2500, 5000, 9000],
   tires: [1800, 3600, 6500],
-  gearbox: [2200, 4400, 7800],
-  brakes: [1500, 3000, 5500],
+  suspension: [2000, 4000, 7200],
 };
+
+/** Motor-Bonus je Stufe: exakt +8 % / +16 % / +25 % (Stufe 0 bis 3). */
+export const ENGINE_BONUS = [0, 0.08, 0.16, 0.25] as const;
 
 /** Wirkung je Stufe auf die Physikwerte. */
 export const TUNING_EFFECT = {
-  /** Motor: Drehmoment +14 % je Stufe. */
-  engineTorque: 0.14,
-  /** Motor: angezeigte PS +12 % je Stufe, Beschleunigungswert +10 % je Stufe. */
-  enginePs: 0.12,
-  engineAccel: 0.1,
-  /** Reifen: Reibwert mu +7 % je Stufe. */
-  tiresMu: 0.07,
-  /** Getriebe: Höchstgeschwindigkeit +6 % je Stufe. */
-  gearboxTop: 0.06,
-  /** Bremsen: Bremskraft-Faktor +12 % je Stufe. */
-  brakesBoost: 0.12,
+  /** Reifen: Reibwert mu +6 % je Stufe. */
+  tiresMu: 0.06,
+  /** Reifen: Bremskraft-Faktor +10 % je Stufe. */
+  tiresBrake: 0.1,
+  /** Fahrwerk: Dämpfung +12 % je Stufe. */
+  suspensionDamping: 0.12,
+  /** Fahrwerk: Anti-Roll +12 % je Stufe (weniger Wanken). */
+  suspensionAntiRoll: 0.12,
+  /** Fahrwerk: Hochtempo-Stabilität +10 % je Stufe (ruhigeres Heck). */
+  suspensionHighSpeed: 0.1,
 } as const;
 
 export interface PaintOption {
@@ -77,8 +76,7 @@ export function paintOption(color: number | null | undefined): PaintOption | nul
 export interface CarTuning {
   engine: number;
   tires: number;
-  gearbox: number;
-  brakes: number;
+  suspension: number;
   /** Gewählte Lackfarbe (Hex) oder null für die Serienfarbe. */
   paint: number | null;
 }
@@ -86,7 +84,7 @@ export interface CarTuning {
 export type TuningStore = Record<string, CarTuning>;
 
 export function emptyCarTuning(): CarTuning {
-  return { engine: 0, tires: 0, gearbox: 0, brakes: 0, paint: null };
+  return { engine: 0, tires: 0, suspension: 0, paint: null };
 }
 
 export function emptyTuning(): TuningStore {
@@ -99,8 +97,7 @@ export function tuningFor(store: TuningStore, id: VehicleId): CarTuning {
   return {
     engine: clampLevel(raw.engine),
     tires: clampLevel(raw.tires),
-    gearbox: clampLevel(raw.gearbox),
-    brakes: clampLevel(raw.brakes),
+    suspension: clampLevel(raw.suspension),
     paint: typeof raw.paint === 'number' && Number.isFinite(raw.paint) ? raw.paint : null,
   };
 }
@@ -123,11 +120,13 @@ export function parseTuning(raw: string | null | undefined): TuningStore {
       const spec = getVehicle(id as VehicleId);
       if (spec.id !== id || !value || typeof value !== 'object') continue;
       const v = value as Record<string, unknown>;
+      // v1.25: alte Stände (Getriebe/Bremsen) wandern in Motor/Reifen, jeweils das höhere Level.
+      const engine = Math.max(clampLevel(v.engine), clampLevel(v.gearbox));
+      const tires = Math.max(clampLevel(v.tires), clampLevel(v.brakes));
       store[id] = {
-        engine: clampLevel(v.engine),
-        tires: clampLevel(v.tires),
-        gearbox: clampLevel(v.gearbox),
-        brakes: clampLevel(v.brakes),
+        engine,
+        tires,
+        suspension: clampLevel(v.suspension),
         paint: typeof v.paint === 'number' && Number.isFinite(v.paint) ? v.paint : null,
       };
     }
@@ -144,7 +143,7 @@ export function serializeTuning(store: TuningStore): string {
     if (spec.id !== id) continue;
     cars[id] = tuningFor(store, id as VehicleId);
   }
-  return JSON.stringify({ v: 1, cars });
+  return JSON.stringify({ v: 2, cars });
 }
 
 /** Kosten der nächsten Stufe oder null, wenn die Stufe schon maximal ist. */
@@ -202,24 +201,45 @@ export function resetPaint(store: TuningStore, vehicleId: VehicleId): TuningStor
   return withCar(store, vehicleId, { ...car, paint: null });
 }
 
+/** Hat dieses Auto irgendeinen Umbau oder Lack? */
+export function hasAnyTuning(car: CarTuning): boolean {
+  return car.engine + car.tires + car.suspension > 0 || car.paint !== null;
+}
+
+/** Kurzer Werkstatt-Zustand für Fahrzeug-Panels. */
+export function tuningSummary(car: CarTuning): string {
+  if (!hasAnyTuning(car)) return 'Serie';
+  const parts = [
+    `Motor ${car.engine}/${TUNING_MAX_LEVEL}`,
+    `Reifen ${car.tires}/${TUNING_MAX_LEVEL}`,
+    `Fahrwerk ${car.suspension}/${TUNING_MAX_LEVEL}`,
+  ];
+  const paint = paintOption(car.paint);
+  if (paint) parts.push(`Lack ${paint.name}`);
+  return parts.join(' · ');
+}
+
 /** Wendet den Tuning-Stand eines Autos auf seine Fahrwerte an (reine Kopie, Original bleibt unverändert). */
 export function applyTuning(spec: VehicleSpec, tuning: CarTuning | undefined): VehicleSpec {
   const car = tuning ?? emptyCarTuning();
   const engine = clampLevel(car.engine);
   const tires = clampLevel(car.tires);
-  const gearbox = clampLevel(car.gearbox);
-  const brakes = clampLevel(car.brakes);
+  const suspension = clampLevel(car.suspension);
+  const engineBonus = ENGINE_BONUS[engine] ?? 0;
   const tuned: VehicleSpec = {
     ...spec,
     tire: { ...spec.tire },
-    torquePeak: spec.torquePeak * (1 + TUNING_EFFECT.engineTorque * engine),
-    ps: Math.round(spec.ps * (1 + TUNING_EFFECT.enginePs * engine)),
-    accel: spec.accel * (1 + TUNING_EFFECT.engineAccel * engine),
-    redline: spec.redline + engine * 250,
-    maxSpeed: spec.maxSpeed * (1 + TUNING_EFFECT.gearboxTop * gearbox),
+    torquePeak: spec.torquePeak * (1 + engineBonus),
+    ps: Math.round(spec.ps * (1 + engineBonus)),
+    accel: spec.accel * (1 + engineBonus),
+    redline: spec.redline * (1 + engineBonus),
+    maxSpeed: spec.maxSpeed * (1 + engineBonus),
     grip: spec.grip * (1 + TUNING_EFFECT.tiresMu * tires),
-    brake: spec.brake * (1 + TUNING_EFFECT.brakesBoost * brakes),
-    brakeBoost: 1 + TUNING_EFFECT.brakesBoost * brakes,
+    brake: spec.brake * (1 + TUNING_EFFECT.tiresBrake * tires),
+    brakeBoost: 1 + TUNING_EFFECT.tiresBrake * tires,
+    chassisDamping: 1 + TUNING_EFFECT.suspensionDamping * suspension,
+    chassisAntiRoll: 1 + TUNING_EFFECT.suspensionAntiRoll * suspension,
+    highSpeedStability: 1 + TUNING_EFFECT.suspensionHighSpeed * suspension,
     paint: car.paint ?? spec.paint,
   };
   tuned.tire.mu = spec.tire.mu * (1 + TUNING_EFFECT.tiresMu * tires);
@@ -264,6 +284,37 @@ export function estimateBrakingDistance(spec: VehicleSpec): number {
   return Math.round(dist * 10) / 10;
 }
 
+/** Seitenneigung (Wankwinkel) bei 80 km/h und vollem Lenkeinschlag in Grad, maximaler Wert. */
+export function estimateRollPeak(spec: VehicleSpec): number {
+  const state = createVehicleState();
+  state.speed = 80 / 3.6;
+  state.vz = state.speed;
+  const input = makeInput({ throttle: 0.3, steer: 1 });
+  const opts = { surface: 'road' as const, isBlocked: () => false };
+  const dt = 1 / 60;
+  let peak = 0;
+  for (let i = 0; i < 60 * 3; i += 1) {
+    stepVehicle(state, input, dt, spec, opts);
+    peak = Math.max(peak, Math.abs(state.roll));
+  }
+  return Math.round(((peak * 180) / Math.PI) * 100) / 100;
+}
+
+/** Wie ruhig das Heck bei 130 km/h nach einem Lenkstoß bleibt: Gierrate in Grad/s nach 0,7 s (kleiner = stabiler). */
+export function estimateHighSpeedYaw(spec: VehicleSpec): number {
+  const state = createVehicleState();
+  state.speed = 130 / 3.6;
+  state.vz = state.speed;
+  state.yawRate = 0.7;
+  const input = makeInput({ throttle: 0.25 });
+  const opts = { surface: 'road' as const, isBlocked: () => false };
+  const dt = 1 / 60;
+  for (let i = 0; i < 42; i += 1) {
+    stepVehicle(state, input, dt, spec, opts);
+  }
+  return Math.round((Math.abs(state.yawRate) * 180) / Math.PI);
+}
+
 export interface TunedStats {
   base: VehicleSpec;
   tuned: VehicleSpec;
@@ -271,12 +322,18 @@ export interface TunedStats {
   zeroTuned: number;
   brakingBase: number;
   brakingTuned: number;
+  rollBase: number;
+  rollTuned: number;
+  yawBase: number;
+  yawTuned: number;
 }
 
 /** Vergleich vorher/nachher für Garage und Werkstatt. */
 export function statsFor(store: TuningStore, id: VehicleId): TunedStats {
   const base = getVehicle(id);
   const tuned = tunedSpecFor(store, id);
+  const car = tuningFor(store, id);
+  const suspOnly = applyTuning(base, { ...emptyCarTuning(), suspension: car.suspension });
   return {
     base,
     tuned,
@@ -284,5 +341,9 @@ export function statsFor(store: TuningStore, id: VehicleId): TunedStats {
     zeroTuned: estimateZeroToHundred(tuned),
     brakingBase: estimateBrakingDistance(base),
     brakingTuned: estimateBrakingDistance(tuned),
+    rollBase: estimateRollPeak(base),
+    rollTuned: estimateRollPeak(suspOnly),
+    yawBase: estimateHighSpeedYaw(base),
+    yawTuned: estimateHighSpeedYaw(suspOnly),
   };
 }

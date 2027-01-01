@@ -120,6 +120,12 @@ export interface VehicleSpec {
   visualScale?: [number, number, number];
   bodyKit?: BodyKitId;
   brakeBoost?: number;
+  /** v1.25: Fahrwerk-Tuning – Dämpfungsfaktor (1 = Serie). */
+  chassisDamping?: number;
+  /** v1.25: Fahrwerk-Tuning – Anti-Roll-Faktor (1 = Serie). */
+  chassisAntiRoll?: number;
+  /** v1.25: Fahrwerk-Tuning – Stabilitätsfaktor bei hohem Tempo (1 = Serie). */
+  highSpeedStability?: number;
   /** Altes Feld, wird ab v1.5 nicht mehr gelesen. */
   nodePrefix?: string;
 }
