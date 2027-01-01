@@ -29,9 +29,10 @@
 - **Auftrennen:** Browser offline → Status `reconnecting`, Text `Versuche neu …`, Hinweis `Verbindung weg – versuche neu zu verbinden …`; Max fährt offline weiter 15,9 km/h; online → Status `connected`, `Verbunden`, beide wieder in der Teilnehmerliste.
 - **Touch-Layout (Viewport):** 390×844 `innerWidth = scrollWidth` 390/390, Panel 366 px bei x=12; 360×780 360/360, Panel 336 px bei x=12. HUD mit 6 Knöpfen: letzter Knopf endet bei 378 (390) bzw. 348 (360), kein Überlauf. Screenshots `vollgas-v131-mp-panel.png`, `vollgas-v131-mp-panel-guest.png`, `vollgas-v131-mp-cars.png`, `vollgas-v131-touch-390.png`, `vollgas-v131-touch-360.png`, `vollgas-v131-hud-390.png`, `vollgas-v131-hud-360.png`.
 
-## Live (fm-plays-de.vercel.app/vollgas, Commit folgt)
+## Live (fm-plays-de.vercel.app/vollgas, Commit ef9ed48)
 
-- Wird nach dem Push auf `main` geprüft und hier sowie im Abschlussbericht ergänzt.
+- `assets/main-CE1dGPQo.js` → `assets/VollgasPage-314AVpRC.js` (HTTP 200, **705.816 Bytes**, `v1.31` 2×, `v1.30` 0×) sowie `assets/dist-DMJ62p4E.js` (HTTP 200, 825.649 Bytes).
+- Browser auf der Live-Seite: Titel „Vollgas v1.31 – FMPlays“, HUD `v1.31`, Seitentext v1.31/kein v1.30, kein Debug-Hook, Mehrspieler-Knopf vorhanden. Panel zeigt den Tabellen-Hinweis. 390×844 `scrollWidth 390/390` (Panel 366 px), 360×780 `360/360`. Screenshots `vollgas-v131-live.png`, `vollgas-v131-live-touch-390.png`.
 
 ## Was Max tun muss
 
