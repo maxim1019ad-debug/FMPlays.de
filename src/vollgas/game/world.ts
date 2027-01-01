@@ -2889,6 +2889,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const update = (dt: number, playerX: number, playerZ: number): void => {
     harborWaterUniforms.uTime.value = (harborWaterUniforms.uTime.value + Math.max(0, Math.min(0.1, dt))) % 3600;
     updateTreeCanopyLod(playerX, playerZ);
+    stuntVisual.update(playerX, playerZ);
     // Fenster-LOD v1.7: frueher auf die grobe Stufe (2 Dreiecke pro Fenster).
     const LOD_ENTER = 26 * 26;
     const LOD_LEAVE = 34 * 34;

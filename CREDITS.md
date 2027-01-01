@@ -1,5 +1,44 @@
 # Credits – FMPlays
 
+## Vollgas v1.23 – Stuntpark flüssig, Passkurier durchgefahren, echte Touch-Fahrt
+
+Stuntpark-Optik entschlackt: Alle statischen Boxen (Fläche, Schanzen, Landerampen, Container, Masten, Tribüne)
+werden je Material in einem `InstancedMesh` gesammelt, alle Textschilder stecken in einer gemeinsamen
+Atlas-Textur mit einem einzigen Mesh. Flutlicht hat ein Nah-LOD (vier Masten mit Lampen und Bodenglow) und
+ein Fern-LOD (ein einfaches Instanzmodell); die Tribüne hat ein Nah-LOD (vier Stufen) und ein Fern-LOD (ein
+flacher Block). Reifenstapel und Zuschauerbänder sind nur im Nahbereich sichtbar, Schatten nur im Umkreis
+von 120 m um den Park. Die Parkfläche, Schanzen, Markierungen und Schilder bleiben unverändert sichtbar.
+
+Gemessen im Cloud-Browser bei 1280×720 (Software-WebGL), stabiler Vergleich sind Draw Calls und Dreiecke:
+- Park-Mitte (`spawn=270,-52,1.5708`): **330 → 217 Draw Calls**, **320.606 → 320.452 Dreiecke**.
+- Container-Blick mit Stadtkulisse (`spawn=392,-34,-1.5708`): **460 → 339 Draw Calls**, **415.290 → 414.974 Dreiecke**.
+- Stadt-Vergleich (`spawn=-327,4,0`): 243 Draw Calls / 433.579 Dreiecke. Park-Mitte liegt damit unter der
+  Stadt, der Container-Blick enthält zusätzlich die Stadtkulisse und bleibt über dem Stadtwert, ist aber
+  121 Draw Calls leichter als vorher; der Park selbst braucht nur noch rund 19 Draw Calls plus 6 Schattenläufe.
+- FPS im Preview schwanken je Lauf und Blick stark (3–70 fps); auf echter GPU nicht gemessen.
+
+**Passkurier** auf der Bergstrecke im Browser zu Ende gefahren (Tastatur-Injektion mit Wegpunkt-Regler,
+kein DEV-Erfolgs-Hook): 4/4 Lieferpunkte in **81,0 s**, **2 ★**, Restzeit 79,0 s, **+395 €**, neuer Rekord
+in localStorage. Overlay „KURIER · GESCHAFFT / Passkurier / Alle Lieferpunkte erreicht in 81,0 s“, Sterne,
+Zeit, Restzeit und Belohnung; „Nochmal versuchen“ ohne Reload startet den Auftrag neu (Zeit 159,4 s, 0/4,
+Spieler am Start). Fehlschlag real per Zeitablauf: „KURIER · NICHT GESCHAFFT / Passkurier / Zeit abgelaufen /
+160,0 s / Restzeit 0,00 s / 0 €“, Bestwert bleibt erhalten.
+
+**Echte Touch-Fahrt** im Stuntpark per CDP-Touch-Events (`Input.dispatchTouchEvent`, `maxTouchPoints=5`),
+kein Tastatur-Regler in diesen Läufen:
+- **390×844:** Gas per Touch → 12,2 m/s; Gas + Links gleichzeitig (Multitouch) → yaw 1,57 → 1,74;
+  Schanzensprung nur mit Touch-Gas → Flughöhe max. 9,33 m, **60,6 m, 3 ★, +1.500 €**, Overlay 390×844,
+  `innerWidth/scrollWidth = 390/390`. Touch-Tasten: Gas 298–378 × 751–831, Links 12–76 × 746–810.
+- **360×780:** Gas per Touch → 10,55 m/s; Links per Touch beim Rollen → yaw 1,57 → 1,92;
+  Schanzensprung nur mit Touch-Gas → Flughöhe max. 9,35 m, **60,6 m, 3 ★, +1.500 €**, Overlay 360×780,
+  `innerWidth/scrollWidth = 360/360`. Touch-Tasten: Gas 268–348 × 687–767, Links 12–76 × 682–746,
+  Handbremse 235–348 × 635–679; alles im Viewport, kein Überlauf.
+
+Screenshots (selbst angesehen): `vollgas-v123-stuntpark.png` (Park mit HUD v1.23, 217 Calls / 320k Tris),
+`vollgas-v123-passkurier-erfolg.png` (Passkurier-Erfolg 81,0 s, 2 ★, +395 €, HUD v1.23),
+`vollgas-v123-touch-390.png` und `vollgas-v123-touch-360.png` (Erfolgs-Overlay, HUD v1.23, Touch-Tasten).
+Kurzer Handoff: `docs/vollgas-v123-handoff.md`.
+
 ## Vollgas v1.22 – Stuntpark mit drei Schanzen und drei Stunt-Aufträgen
 
 Neuer Stuntpark östlich der Stadt (Fläche x 258–482, z −130–10, Zufahrt von der Stadt, Kartenlabel **STUNT**):

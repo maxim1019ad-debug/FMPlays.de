@@ -674,7 +674,7 @@ export function VollgasHud({
         <div data-testid="vollgas-mission-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center bg-[#101513]/70 p-4">
           <div className="w-full max-w-sm rounded-lg border border-[#2f3b34] bg-[#1a211d] p-5 text-center">
             <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#c6a15b]">
-              {missionOutcome.type === 'escape' ? 'Fluchtfahrt' : missionOutcome.type === 'courier' ? 'Kurierhatz' : 'Stuntpark'} · {missionOutcome.success ? 'Geschafft' : 'Nicht geschafft'}
+              {missionOutcome.type === 'escape' ? 'Fluchtfahrt' : missionOutcome.type === 'courier' ? 'Kurier' : 'Stuntpark'} · {missionOutcome.success ? 'Geschafft' : 'Nicht geschafft'}
             </p>
             <h2 className="mt-1 font-display text-3xl font-extrabold italic leading-tight text-[#f3efe4]">{missionOutcome.name}</h2>
             <p data-testid="vollgas-mission-result-status" className="mt-1 text-sm font-bold text-[#f3efe4]">
