@@ -9,7 +9,7 @@
 - **Screenshots (9, selbst angesehen):** `vollgas-v124-ruf-challenge.png`, `vollgas-v124-challenge-erfolg.png`, `vollgas-v124-challenge-serie.png`, `vollgas-v124-handel-gesperrt.png`, `vollgas-v124-kauf.png`, `vollgas-v124-bestenliste.png`, `vollgas-v124-handy-390.png`, `vollgas-v124-handy-360.png`, `vollgas-v124-handy-menu.png`.
 - **Offen / Hinweise:** Heutige Challenge war Schanzensprung; die anderen drei Challenge-Arten (Passkurier < 90 s, drei saubere Landungen, Rennen ohne Wandkontakt) und das Serien-Reissen nach Pause nur per Unit-Test. Schauraum-Sternsperre eingebaut, aber nicht separat im Browser geoeffnet (Autohaus-Liste/-Detail geprueft). Handy nur CDP-emuliert, kein physisches Geraet; Software-WebGL im Preview.
 - **Tests / Build:** `npx tsc --noEmit` gruen; `npx vitest run` **244/244** (25 Dateien); `npm test` **130/130**; `npm run build` gruen (nur bekannte Chunk-Warnung >500 kB), `VollgasPage-Czy7dzsZ.js` 634,57 kB.
-- **Live:** wird nach Push auf main geprueft und hier nachgetragen.
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit e2b1e52):** HTML laedt `assets/main-uLDT2yEy.js` → `assets/VollgasPage-Czy7dzsZ.js` (HTTP 200, 634.579 Bytes, v1.24 2×, v1.23 0×, `__vollgasDebug` 0×). Browser auf der Live-Seite: Titel „Vollgas v1.24 – FMPlays“, HUD `vollgas-version` = „v1.24“, kein DEV-Debug-Hook, kein v1.23 im Seitentext; Auftrags-Menue zeigt „Ruf Anfänger 0 ★, noch 8 ★ bis Kurvenjäger“, Challenge „Schanzensprung sauber“ (Serie 0 Tage, offen), Bestenliste-Knopf vorhanden.
 
 ## Runde: Vollgas v1.23 (01.01.2027) – Stuntpark fluessig, Passkurier zu Ende, echte Touch-Fahrt
 

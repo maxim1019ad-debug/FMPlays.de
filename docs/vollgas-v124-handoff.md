@@ -51,3 +51,10 @@ Screenshots in `docs/screenshots/`: `vollgas-v124-ruf-challenge.png`, `vollgas-v
 - `npx vitest run` 244/244 (25 Dateien)
 - `npm test` 130/130
 - `npm run build` grün (bekannte Chunk-Warnung >500 kB), `VollgasPage-Czy7dzsZ.js` 634,57 kB
+
+## Live
+
+Commit `e2b1e52` auf main. `https://fm-plays-de.vercel.app/vollgas` lädt `assets/main-uLDT2yEy.js` →
+`assets/VollgasPage-Czy7dzsZ.js` (HTTP 200, 634.579 Bytes, v1.24 2×, v1.23 0×, `__vollgasDebug` 0×).
+Browser live: Titel „Vollgas v1.24 – FMPlays“, HUD `v1.24`, Auftrags-Menü mit Ruf „Anfänger 0 ★“,
+Challenge „Schanzensprung sauber“ und Bestenliste-Knopf, kein v1.23 im Seitentext.
