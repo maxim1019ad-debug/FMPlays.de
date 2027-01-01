@@ -146,6 +146,42 @@ describe('Polizei-Stufen', () => {
     expect(sys.cars.filter((c) => c.mode === 'patrol').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('v1.34: Mehrspieler-Rennen blendet die Fahndung aus und stellt sie danach wieder her', () => {
+    const sys = makeSystem();
+    sys.devSetLevel(4);
+    let t = 0.05;
+    step(sys, t);
+    const before = sys.captureWantedState();
+    expect(before.level).toBe(4);
+    expect(sys.hud().level).toBe(4);
+
+    sys.setRaceSuspended(true);
+    sys.hideWantedForRace();
+    expect(sys.hud().level).toBe(0);
+    expect(sys.hud().heat).toBe(0);
+    expect(sys.hud().message).toBeNull();
+    for (let i = 0; i < 20; i += 1) {
+      t += 0.05;
+      const events = step(sys, t, { speed: 25, x: 0, z: 0 }, { speeding: true, crash: true, hitPolice: true });
+      expect(events).toEqual([]);
+    }
+    expect(sys.level).toBe(0);
+
+    sys.setRaceSuspended(false);
+    sys.restoreWantedState(before);
+    expect(sys.hud().level).toBe(4);
+    expect(sys.heat).toBeCloseTo(before.heat, 5);
+    t += 0.05;
+    step(sys, t);
+    expect(sys.cars.filter((c) => c.mode === 'chase').length).toBe(chaseCountFor(4, false));
+
+    sys.setRaceSuspended(true);
+    sys.hideWantedForRace();
+    sys.setRaceSuspended(false);
+    sys.restoreWantedState({ level: 0, heat: 0 });
+    expect(sys.hud().level).toBe(0);
+  });
+
   it('Handy hat weniger Einheiten als der PC', () => {
     const desk = makeSystem(false);
     const mob = makeSystem(true);

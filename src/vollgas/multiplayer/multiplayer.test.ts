@@ -226,8 +226,8 @@ describe('v1.31 Tabellen-Hinweis und SQL', () => {
     }
   });
 
-  it('enthält v1.33 die Renn-Spalten und die Nachrüstung für bestehende Tabellen', () => {
-    for (const column of ['race_id text', 'race_route text', 'race_laps int', 'race_time_ms int', 'race_finished_at timestamptz']) {
+  it('enthält v1.34 die Renn-Spalten inkl. Platz und die Nachrüstung für bestehende Tabellen', () => {
+    for (const column of ['race_id text', 'race_route text', 'race_laps int', 'race_time_ms int', 'race_place int', 'race_finished_at timestamptz']) {
       expect(VOLLGAS_SUPABASE_SETUP_SQL).toContain(`add column if not exists ${column}`);
       expect(VOLLGAS_RACE_MIGRATION_SQL).toContain(`add column if not exists ${column}`);
     }

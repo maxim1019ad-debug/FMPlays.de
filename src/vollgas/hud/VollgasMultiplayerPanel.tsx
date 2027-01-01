@@ -81,6 +81,7 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
   const raceReady = race ? race.readyIds.includes(snapshot.selfId) : false;
   const selectedTrack = getMpRaceTrack(selectedRoute) ?? MP_RACE_TRACKS[0]!;
   const raceLapLabel = race ? `${race.laps} ${race.laps === 1 ? 'Runde' : 'Runden'}` : '';
+  const isRaceSpectator = race ? race.phase !== 'lobby' && !race.racers.some((racer) => racer.id === snapshot.selfId) : false;
 
   function cleanName(): string | null {
     if (!isValidPlayerName(name)) {
@@ -339,6 +340,14 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
                     {member.name}
                     {member.id === snapshot.selfId ? ' (Du)' : ''}
                   </span>
+                  {race && race.phase !== 'lobby' && !race.racers.some((racer) => racer.id === member.id) && (
+                    <span
+                      data-testid="vollgas-mp-spectator-badge"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c6a15b]/50 bg-[#c6a15b]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#c6a15b]"
+                    >
+                      Schaut zu
+                    </span>
+                  )}
                   {member.id === snapshot.hostId && (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c6a15b]/50 bg-[#c6a15b]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#c6a15b]">
                       <Crown className="h-3 w-3" /> Spielleitung
@@ -467,7 +476,9 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
               )}
               {race && race.phase !== 'lobby' && (
                 <p data-testid="vollgas-mp-race-running" className="text-[11px] font-bold leading-relaxed text-[#f3efe4]">
-                  Rennen läuft: {race.routeName} · {raceLapLabel}. Schließe das Panel, um weiterzufahren.
+                  {isRaceSpectator
+                    ? `Du schaust zu: ${race.routeName} · ${raceLapLabel}. Fährt später mit – nach dem Rennen geht es in der Lobby weiter.`
+                    : `Rennen läuft: ${race.routeName} · ${raceLapLabel}. Schließe das Panel, um weiterzufahren.`}
                 </p>
               )}
             </div>

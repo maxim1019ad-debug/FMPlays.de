@@ -1,9 +1,10 @@
-# Vollgas v1.33: Mehrspieler-SQL für Supabase
+# Vollgas v1.34: Mehrspieler-SQL für Supabase
 
-**Stand v1.33:** Die Tabellen `public.vollgas_rooms` und `public.vollgas_players` sind im Projekt
+**Stand v1.34:** Die Tabellen `public.vollgas_rooms` und `public.vollgas_players` sind im Projekt
 `mmqcrvynlqrokameoywk` bereits angelegt, RLS ist aktiv und Realtime ist für beide Tabellen
-eingeschaltet. In v1.33 wurden `vollgas_players` um die Renn-Spalten erweitert; die Änderung
-wurde im Projekt ausgeführt und per Abfrage der Spalten bestätigt:
+eingeschaltet. In v1.33 wurden `vollgas_players` um die Renn-Spalten erweitert; in v1.34 kam
+`race_place` (Platz im Ziel) dazu. Beide Änderungen wurden im Projekt ausgeführt und per Abfrage
+der Spalten bestätigt (14 Spalten):
 
 | Spalte | Typ | Bedeutung |
 | --- | --- | --- |
@@ -11,16 +12,25 @@ wurde im Projekt ausgeführt und per Abfrage der Spalten bestätigt:
 | `race_route` | `text` | Strecke: `altstadt`, `hafen` oder `stadt` |
 | `race_laps` | `int` | Gefahrene Runden |
 | `race_time_ms` | `int` | Eigene Rennzeit in Millisekunden |
+| `race_place` | `int` | Platz im Ziel (v1.34, z. B. 1 oder 2) |
 | `race_finished_at` | `timestamptz` | Zeitpunkt des Zieleinlaufs |
 
 Jeder Browser rechnet Runden und Zeit selbst und schreibt beim eigenen Zieleinlauf die eigene
-Zeile in `vollgas_players` (Upsert über `room_code, player_id`). Beim Start eines neuen Rennens
-werden die fünf Renn-Spalten der eigenen Zeile wieder geleert. Alte Spalten wie Name, Farbe,
-Platz und Fahrzeug bleiben unverändert.
+Zeile in `vollgas_players` (Upsert über `room_code, player_id`) inklusive `race_place`. Der Platz
+wird bei jedem Ziel und beim Abgleich nach Wiederverbinden aus allen bekannten Zielzeiten neu
+berechnet und bei Bedarf in der eigenen Zeile aktualisiert. Beim Start eines neuen Rennens werden
+die sechs Renn-Spalten der eigenen Zeile wieder geleert. Alte Spalten wie Name, Farbe, Platz und
+Fahrzeug bleiben unverändert.
 
-## Änderung für ein bestehendes Projekt (v1.33)
+## Änderung für ein bestehendes Projekt (v1.34)
 
 Dieses SQL wurde im Projekt `mmqcrvynlqrokameoywk` ausgeführt:
+
+```sql
+alter table public.vollgas_players add column if not exists race_place int;
+```
+
+Die frühere v1.33-Nachrüstung bleibt gültig:
 
 ```sql
 alter table public.vollgas_players
@@ -41,7 +51,8 @@ Die Tabellen:
 
 - `vollgas_rooms`: ein Raum je 4-stelligem Code (Spielleitung, Spielerzahl, Zeitstempel).
 - `vollgas_players`: ein Eintrag je Fahrer und Raum (Name, Farbe, Platz, Fahrzeug, letztes
-  Lebenszeichen sowie seit v1.33 die Renn-Spalten für Strecke, Runden, Zeit und Zielzeitpunkt).
+  Lebenszeichen sowie seit v1.33 die Renn-Spalten für Strecke, Runden, Zeit und Zielzeitpunkt,
+  seit v1.34 zusätzlich `race_place` für den Platz im Ziel).
 
 Der Live-Abgleich läuft über Supabase Realtime (Broadcast + Presence). Solange das SQL nicht
 ausgeführt wurde, zeigt das Mehrspieler-Panel den Hinweis
@@ -49,7 +60,7 @@ ausgeführt wurde, zeigt das Mehrspieler-Panel den Hinweis
 der Raum funktioniert live trotzdem über Realtime, und der Einzelspieler läuft normal weiter.
 
 ```sql
--- Vollgas v1.33: Mehrspieler-Tabellen in Supabase
+-- Vollgas v1.34: Mehrspieler-Tabellen in Supabase
 -- SQL Editor -> New query -> einfuegen -> Run
 
 create table if not exists public.vollgas_rooms (
@@ -74,15 +85,17 @@ create table if not exists public.vollgas_players (
   race_route text,
   race_laps int,
   race_time_ms int,
+  race_place int,
   race_finished_at timestamptz,
   primary key (room_code, player_id)
 );
 
--- v1.33: Renn-Spalten auch bei bestehenden Tabellen nachruesten.
+-- v1.33/v1.34: Renn-Spalten auch bei bestehenden Tabellen nachruesten.
 alter table public.vollgas_players add column if not exists race_id text;
 alter table public.vollgas_players add column if not exists race_route text;
 alter table public.vollgas_players add column if not exists race_laps int;
 alter table public.vollgas_players add column if not exists race_time_ms int;
+alter table public.vollgas_players add column if not exists race_place int;
 alter table public.vollgas_players add column if not exists race_finished_at timestamptz;
 
 create index if not exists vollgas_players_room_idx on public.vollgas_players (room_code);

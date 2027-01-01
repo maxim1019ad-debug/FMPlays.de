@@ -4,13 +4,18 @@ import {
   MP_RACE_LAP_OPTIONS,
   MP_RACE_TRACKS,
   allMembersReady,
+  chooseSpectatorIds,
+  countdownSecondsLeft,
   currentRaceLap,
   formatRaceGap,
   formatRaceTime,
   getMpRaceTrack,
   isMpRaceRouteId,
   isRacerReady,
+  isSpectatorForRace,
   normalizeMpRaceLaps,
+  parseRaceStatePayload,
+  placeForFinish,
   raceGapToWinner,
   sortRaceStandings,
   type RaceTelemetry,
@@ -23,6 +28,7 @@ function racer(partial: Partial<RaceTelemetry> & { id: string; name: string }): 
     progress: 0,
     finished: false,
     finishTimeMs: null,
+    place: null,
     ...partial,
   };
 }
@@ -109,5 +115,73 @@ describe('v1.33 Ergebnis, Zeiten und Abstände', () => {
     expect(formatRaceTime(standings[1]!.finishTimeMs)).toBe('1:12,00');
     expect(formatRaceGap(raceGapToWinner(winnerTime, standings[1]!.finishTimeMs))).toBe('+1,75 s');
     expect(formatRaceGap(raceGapToWinner(winnerTime, standings[2]!.finishTimeMs))).toBe('–');
+  });
+});
+
+describe('v1.34 Späte Beitritte und Nachsynchronisation', () => {
+  it('macht späte Beitritte zu Zuschauern und lässt sie nicht mitfahren', () => {
+    expect(isSpectatorForRace(['a', 'b'], 'c', 'running')).toBe(true);
+    expect(isSpectatorForRace(['a', 'b'], 'c', 'countdown')).toBe(true);
+    expect(isSpectatorForRace(['a', 'b'], 'c', 'lobby')).toBe(false);
+    expect(isSpectatorForRace(['a', 'b'], 'b', 'running')).toBe(false);
+    expect(chooseSpectatorIds(['a', 'b'], ['a', 'b', 'c'], 'running')).toEqual(['c']);
+    expect(chooseSpectatorIds(['a', 'b'], ['a', 'b', 'c'], 'lobby')).toEqual([]);
+  });
+
+  it('rechnet Countdown-Restzeit und prüft den Sync-Zustand der Spielleitung', () => {
+    expect(countdownSecondsLeft(10_000, 8_500)).toBe(1.5);
+    expect(countdownSecondsLeft(10_000, 12_000)).toBe(0.5);
+    expect(countdownSecondsLeft(null, 5_000)).toBe(3.2);
+    expect(countdownSecondsLeft(null, 5_000, 2_000)).toBe(2);
+    const state = parseRaceStatePayload({
+      raceId: 'r1',
+      routeId: 'hafen',
+      laps: 2,
+      phase: 'running',
+      readyIds: ['a'],
+      participantIds: ['a', 'b'],
+      spectatorIds: ['c'],
+      countdownEndsAt: 10_000,
+      countdownRemainingMs: 1_200,
+      startedAt: 7_000,
+      racers: [
+        { id: 'a', name: 'Anna', lap: 2, laps: 99, progress: 999, finished: true, finishTimeMs: 25_000, place: 1 },
+        { id: 'b', name: 'Ben', lap: 'x', progress: 120, finished: false, place: 'x' },
+        { id: '', lap: 1 },
+      ],
+    });
+    expect(state).not.toBeNull();
+    expect(state!.phase).toBe('running');
+    expect(state!.laps).toBe(2);
+    expect(state!.participantIds).toEqual(['a', 'b']);
+    expect(state!.spectatorIds).toEqual(['c']);
+    expect(state!.countdownRemainingMs).toBe(1_200);
+    expect(isSpectatorForRace(state!.participantIds, 'a', state!.phase)).toBe(false);
+    expect(isSpectatorForRace(state!.participantIds, 'c', state!.phase)).toBe(true);
+    expect(state!.racers).toHaveLength(2);
+    expect(state!.racers[0]).toMatchObject({ id: 'a', lap: 2, finished: true, finishTimeMs: 25_000, place: 1 });
+    expect(state!.racers[1]).toMatchObject({ id: 'b', lap: 1, progress: 120, finished: false, place: null });
+    expect(parseRaceStatePayload({ raceId: '', routeId: 'stadt', phase: 'running' })).toBeNull();
+    expect(parseRaceStatePayload({ raceId: 'r1', routeId: 'berg', phase: 'running' })).toBeNull();
+    expect(parseRaceStatePayload(null)).toBeNull();
+  });
+});
+
+describe('v1.34 Platz in der Datenbank', () => {
+  it('berechnet den Platz beim Ziel und sortiert nach gespeichertem Platz', () => {
+    const racers = [
+      racer({ id: 'a', name: 'Anna', finished: true, finishTimeMs: 25_000, place: 1 }),
+      racer({ id: 'b', name: 'Ben' }),
+    ];
+    expect(placeForFinish(racers, 'b', 25_400)).toBe(2);
+    expect(placeForFinish(racers, 'b', 24_900)).toBe(1);
+    expect(placeForFinish(racers, 'c', 26_000)).toBe(2);
+    const reloaded = [
+      racer({ id: 'x', name: 'X', finished: true, finishTimeMs: 20_000, place: 2 }),
+      racer({ id: 'y', name: 'Y', finished: true, finishTimeMs: 21_000, place: 1 }),
+    ];
+    const standings = sortRaceStandings(reloaded);
+    expect(standings.map((r) => r.id)).toEqual(['y', 'x']);
+    expect(standings.map((r) => r.place)).toEqual([1, 2]);
   });
 });

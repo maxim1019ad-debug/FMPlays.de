@@ -552,7 +552,7 @@ export function VollgasHud({
       </div>
 
       {/* Polizei-Fahndung (v1.11): Stufe 1–5 als Balken, Status und kurze Meldung */}
-      {police.level > 0 && (
+      {police.level > 0 && !snapshot.multiplayerRace && (
         <div
           data-testid="vollgas-wanted"
           data-level={police.level}

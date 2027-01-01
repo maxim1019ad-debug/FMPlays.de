@@ -1,5 +1,16 @@
 # Credits – FMPlays
 
+## Vollgas v1.34 – Mehrspieler für echte Handys
+
+- Keine neuen Fremdassets. Späte Beitritte mitten im Rennen werden als Zuschauer („Du schaust zu ·
+  fährt später mit“) mit Strecke, Runde und laufender Zeit angezeigt und fahren erst im nächsten
+  Rennen mit; nach Wiederverbindung in Lobby, Countdown und Rennen wird der Raumzustand
+  (Bereitschaft, laufendes Rennen, Runde, Platz) über das Broadcast-Event `race` nachsynchronisiert,
+  mit klarem Verbindungs-Banner. Die Tabelle `vollgas_players` wurde um `race_place` erweitert
+  (SQL in `docs/vollgas-multiplayer-sql.md`, im Projekt ausgeführt). Die Fahndung aus der freien
+  Fahrt wird im Mehrspieler-Rennen ausgesetzt und im HUD ausgeblendet und danach wieder wie vorher
+  hergestellt. Eigene Logik und Tests, keine Markennamen, keine neuen Kosten.
+
 ## Vollgas v1.33 – Mehrspieler-Rennen
 
 - Keine neuen Fremdassets. Neue eigene Rennlogik (`multiplayer/raceLogic.ts`) und ein eigenes

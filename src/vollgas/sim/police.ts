@@ -39,6 +39,11 @@ export interface PatrolRoute {
   closed: boolean;
 }
 
+export interface WantedSnapshot {
+  level: number;
+  heat: number;
+}
+
 export interface PoliceCar {
   id: number;
   x: number;
@@ -610,6 +615,41 @@ export class PoliceSystem {
   /** v1.28: Während eines Rennens sind alle Einheiten ausgesetzt; Fahndungsstufe bleibt erhalten. */
   get suspendedForRace(): boolean {
     return this.raceSuspended;
+  }
+
+  /** v1.34: Fahndung für ein Mehrspieler-Rennen merken, ausblenden und danach wiederherstellen. */
+  captureWantedState(): WantedSnapshot {
+    return { level: this.level, heat: this.heat };
+  }
+
+  /** v1.34: Fahndung im Mehrspieler-Rennen ausblenden (HUD zeigt keine Stufe, keine Meldung). */
+  hideWantedForRace(): void {
+    this.level = 0;
+    this.heat = 0;
+    this.unseen = 0;
+    this.bustMeter = 0;
+    this.seen = false;
+    this.sirenDistance = null;
+    this.message = null;
+    this.messageUntil = 0;
+    this.heli.active = false;
+    this.heli.seesPlayer = false;
+    this.spikes.length = 0;
+  }
+
+  /** v1.34: Fahndung nach dem Mehrspieler-Rennen wieder wie vor dem Rennen setzen. */
+  restoreWantedState(snapshot: WantedSnapshot | null): void {
+    if (!snapshot) return;
+    const level = clamp(Math.round(snapshot.level), 0, POLICE_MAX_LEVEL);
+    const heat = clamp(snapshot.heat, 0, 100);
+    this.heat = level === 0 ? heat : Math.max(heat, POLICE_LEVEL_HEAT[level] ?? 0);
+    if (level > 0) {
+      const events: PoliceEvent[] = [];
+      this.applyLevel(level, events);
+      this.unseen = 0;
+    } else {
+      this.level = 0;
+    }
   }
 
   /** v1.28: Setzt Streifen, Verfolger, Sperren, Nagelbänder und Hubschrauber für ein Rennen aus. */

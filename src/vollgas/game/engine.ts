@@ -76,7 +76,7 @@ import {
 } from '../sim/stuntpark.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
 import { highwayRaceBlocked, onHighway } from '../sim/highway.ts';
-import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
+import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud, type WantedSnapshot } from '../sim/police.ts';
 import { createPoliceVisuals, type PoliceVisuals } from './policeVisual.ts';
 import { RaceSession, getRaceRoute, projectOnRoute, raceGrid, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
 import { currentRaceLap, normalizeMpRaceLaps, type MpRaceRouteId } from '../multiplayer/raceLogic.ts';
@@ -746,6 +746,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     finishTime: number | null;
   }
   let mpRace: MpRaceInternal | null = null;
+  /** v1.34: Fahndung aus der freien Fahrt für das Mehrspieler-Rennen merken. */
+  let mpSavedPolice: WantedSnapshot | null = null;
+  const restoreMpPolice = () => {
+    const saved = mpSavedPolice;
+    mpSavedPolice = null;
+    if (police && saved) police.restoreWantedState(saved);
+  };
   const mpRaceHud = (): MultiplayerRaceHud | null => {
     if (!mpRace) return null;
     return {
@@ -1229,6 +1236,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     raceDef = null;
     raceOutcome = null;
     setRacePoliceSuspended(false);
+    restoreMpPolice();
     trafficVisual?.setHidden(false);
     highwayVisual?.setRaceMode(false);
     highwayVisual?.setHidden(false);
@@ -1239,6 +1247,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (!mpRace) return;
     mpRace = null;
     setRacePoliceSuspended(false);
+    restoreMpPolice();
     trafficVisual?.setHidden(false);
     highwayVisual?.setRaceMode(false);
     highwayVisual?.setHidden(false);
@@ -1252,6 +1261,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     const laps = normalizeMpRaceLaps(config.laps, 2);
     const slot = Math.max(0, Math.min(3, Math.floor(config.slot ?? 0)));
     if (raceSession) clearRace();
+    if (mpRace) stopMpRaceInternal();
     mpRace = null;
     if (missionRun.status === 'running') {
       missionRun.abort();
@@ -1279,7 +1289,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       finished: false,
       finishTime: null,
     };
+    mpSavedPolice = police ? police.captureWantedState() : null;
     setRacePoliceSuspended(true);
+    police?.hideWantedForRace();
     trafficVisual?.setHidden(true);
     highwayVisual?.setRaceMode(false);
     highwayVisual?.setHidden(true);

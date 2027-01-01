@@ -1,6 +1,7 @@
 /**
- * Vollgas v1.33: Reine Logik für Mehrspieler-Rennen.
- * Streckenauswahl, Runden, Startbereitschaft, Platzierungen, Zeiten und Abstände.
+ * Vollgas v1.34: Reine Logik für Mehrspieler-Rennen.
+ * Streckenauswahl, Runden, Startbereitschaft, Platzierungen, Zeiten, Abstände,
+ * späte Beitritte (Zuschauer) und Nachsynchronisation nach Verbindungsverlust.
  * Ohne DOM, Supabase oder Three.js, damit alles direkt testbar bleibt.
  */
 
@@ -35,6 +36,8 @@ export interface RaceTelemetry {
   progress: number;
   finished: boolean;
   finishTimeMs: number | null;
+  /** v1.34: Platz im Ziel (aus Raumzustand bzw. Datenbank), sonst null. */
+  place: number | null;
 }
 
 export interface RoomRaceSnapshot {
@@ -44,6 +47,29 @@ export interface RoomRaceSnapshot {
   laps: number;
   phase: MpRacePhase;
   readyIds: string[];
+  /** Nur Fahrer, die am Rennen teilnehmen (Lobby: alle Mitglieder). */
+  racers: RaceTelemetry[];
+  /** v1.34: Mitglieder, die während eines laufenden Rennens dazukamen und zuschauen. */
+  spectatorIds: string[];
+  /** v1.34: Ende des Countdowns (Epoch ms) für die Restzeit-Anzeige. */
+  countdownEndsAt: number | null;
+  /** v1.34: Start des Rennens (Epoch ms) für die laufende Rennzeit. */
+  startedAt: number | null;
+}
+
+/** v1.34: Zustand, den die Spielleitung zur Nachsynchronisation sendet. */
+export interface RaceSyncPayload {
+  raceId: string;
+  routeId: MpRaceRouteId;
+  laps: number;
+  phase: MpRacePhase;
+  readyIds: string[];
+  participantIds: string[];
+  spectatorIds: string[];
+  countdownEndsAt: number | null;
+  /** v1.34: Restzeit des Countdowns beim Senden (unabhängig von Uhren-Abweichungen). */
+  countdownRemainingMs: number | null;
+  startedAt: number | null;
   racers: RaceTelemetry[];
 }
 
@@ -77,17 +103,17 @@ export function isRacerReady(readyIds: string[], playerId: string): boolean {
   return readyIds.includes(playerId);
 }
 
-interface RankedRacer extends RaceTelemetry {
-  place: number;
-}
-
 /**
- * Platzierung: Zuerst die Fahrer im Ziel nach Zeit, danach die noch Fahrenden
- * nach zurückgelegter Strecke. So bleibt die Reihenfolge während des Rennens live.
+ * Platzierung: Zuerst die Fahrer im Ziel nach gespeichertem Platz bzw. Zeit,
+ * danach die noch Fahrenden nach zurückgelegter Strecke. So bleibt die
+ * Reihenfolge während des Rennens live und nach dem Neuladen korrekt.
  */
-export function sortRaceStandings(racers: RaceTelemetry[]): RankedRacer[] {
+export function sortRaceStandings(racers: RaceTelemetry[]): RaceTelemetry[] {
   const list = [...racers].sort((a, b) => {
     if (a.finished && b.finished) {
+      const pa = a.place ?? Number.POSITIVE_INFINITY;
+      const pb = b.place ?? Number.POSITIVE_INFINITY;
+      if (pa !== pb) return pa - pb;
       const ta = a.finishTimeMs ?? Number.POSITIVE_INFINITY;
       const tb = b.finishTimeMs ?? Number.POSITIVE_INFINITY;
       if (ta !== tb) return ta - tb;
@@ -98,6 +124,98 @@ export function sortRaceStandings(racers: RaceTelemetry[]): RankedRacer[] {
     return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   });
   return list.map((racer, index) => ({ ...racer, place: index + 1 }));
+}
+
+/** v1.34: Wer während eines laufenden Rennens dazukommt, ist Zuschauer. */
+export function isSpectatorForRace(participantIds: string[], selfId: string, phase: MpRacePhase): boolean {
+  return phase !== 'lobby' && !participantIds.includes(selfId);
+}
+
+/** v1.34: Zuschauer sind alle aktuellen Mitglieder, die nicht am Rennen teilnehmen. */
+export function chooseSpectatorIds(participantIds: string[], memberIds: string[], phase: MpRacePhase): string[] {
+  if (phase === 'lobby') return [];
+  const participants = new Set(participantIds);
+  return memberIds.filter((id) => !participants.has(id));
+}
+
+/** v1.34: Restzeit des Countdowns in Sekunden (mindestens 0,5 s für den Motorstart). */
+export function countdownSecondsLeft(
+  countdownEndsAt: number | null | undefined,
+  now: number,
+  fallbackMs = MP_RACE_COUNTDOWN_MS,
+): number {
+  if (countdownEndsAt === null || countdownEndsAt === undefined || !Number.isFinite(countdownEndsAt)) {
+    return Math.max(0.5, fallbackMs / 1000);
+  }
+  return Math.max(0.5, (countdownEndsAt - now) / 1000);
+}
+
+/** v1.34: Platz beim eigenen Zieleinlauf aus den bereits bekannten Zielzeiten. */
+export function placeForFinish(racers: RaceTelemetry[], selfId: string, timeMs: number): number {
+  let ahead = 0;
+  for (const racer of racers) {
+    if (racer.id === selfId) continue;
+    if (racer.finished && racer.finishTimeMs !== null && racer.finishTimeMs <= timeMs) ahead += 1;
+  }
+  return ahead + 1;
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.length > 0 && !out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+function nullableTime(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : null;
+}
+
+/** v1.34: Eingehende Sync-Nachricht der Spielleitung prüfen und säubern. */
+export function parseRaceStatePayload(raw: unknown): RaceSyncPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.raceId !== 'string' || p.raceId.length === 0) return null;
+  if (!isMpRaceRouteId(p.routeId)) return null;
+  const phase: MpRacePhase = p.phase === 'countdown' || p.phase === 'running' ? p.phase : 'lobby';
+  const laps = normalizeMpRaceLaps(p.laps, getMpRaceTrack(p.routeId)?.defaultLaps ?? 2);
+  const racers: RaceTelemetry[] = [];
+  if (Array.isArray(p.racers)) {
+    for (const item of p.racers) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      if (typeof r.id !== 'string' || r.id.length === 0) continue;
+      if (racers.some((existing) => existing.id === r.id)) continue;
+      const lapRaw = typeof r.lap === 'number' && Number.isFinite(r.lap) ? Math.floor(r.lap) : 1;
+      const progressRaw = typeof r.progress === 'number' && Number.isFinite(r.progress) ? r.progress : 0;
+      const placeRaw = typeof r.place === 'number' && Number.isFinite(r.place) ? Math.max(1, Math.floor(r.place)) : null;
+      racers.push({
+        id: r.id,
+        name: typeof r.name === 'string' ? r.name : '',
+        lap: Math.max(1, Math.min(laps, lapRaw)),
+        laps,
+        progress: Math.max(-100000, Math.min(10000000, progressRaw)),
+        finished: r.finished === true,
+        finishTimeMs: nullableTime(r.finishTimeMs),
+        place: placeRaw,
+      });
+    }
+  }
+  return {
+    raceId: p.raceId,
+    routeId: p.routeId,
+    laps,
+    phase,
+    readyIds: stringList(p.readyIds),
+    participantIds: stringList(p.participantIds),
+    spectatorIds: stringList(p.spectatorIds),
+    countdownEndsAt: nullableTime(p.countdownEndsAt),
+    countdownRemainingMs: nullableTime(p.countdownRemainingMs),
+    startedAt: nullableTime(p.startedAt),
+    racers,
+  };
 }
 
 /** Aktuelle Runde aus abgeschlossenen Runden und Gesamtrunden (1-basiert, gedeckelt). */

@@ -9,6 +9,7 @@ import { VollgasMissions } from './hud/VollgasMissions.tsx';
 import { VollgasMultiplayerPanel } from './hud/VollgasMultiplayerPanel.tsx';
 import { VollgasMultiplayerRaceOverlay } from './hud/VollgasMultiplayerRaceOverlay.tsx';
 import { createVollgasRoomSession, type RoomSessionSnapshot } from './multiplayer/roomService.ts';
+import { countdownSecondsLeft } from './multiplayer/raceLogic.ts';
 import {
   CHALLENGE_STORAGE_KEY,
   applyCleanLanding,
@@ -489,7 +490,7 @@ export default function VollgasPage() {
       const paint = tuningFor(tuningRef.current, s.vehicleId).paint ?? null;
       const activeRace = mpSnapRef.current.race;
       const mpr = s.multiplayerRace;
-      const racePayload = mpr && activeRace && activeRace.phase !== 'lobby' && mpr.routeId === activeRace.routeId
+      const racePayload = mpr && activeRace && activeRace.phase !== 'lobby' && mpr.routeId === activeRace.routeId && activeRace.racers.some((racer) => racer.id === mpSession.selfId)
         ? {
             raceId: activeRace.raceId,
             lap: mpr.lap,
@@ -543,10 +544,21 @@ export default function VollgasPage() {
       }
       return;
     }
-    if (active.phase !== 'countdown' || mpRaceStartedRef.current === active.raceId) return;
+    // v1.34: Wer während eines laufenden Rennens dazukam, ist Zuschauer und startet keine Engine.
+    const spectator = !active.racers.some((racer) => racer.id === mpSession.selfId);
+    if (spectator) {
+      if (mpRaceStartedRef.current) {
+        mpRaceStartedRef.current = null;
+        engine.stopMultiplayerRace();
+      }
+      return;
+    }
+    if (active.phase !== 'countdown' && active.phase !== 'running') return;
+    if (mpRaceStartedRef.current === active.raceId) return;
     mpRaceStartedRef.current = active.raceId;
     const mine = mpSnapRef.current.members.find((member) => member.id === mpSession.selfId);
-    engine.startMultiplayerRace({ routeId: active.routeId, laps: active.laps, slot: mine?.slot ?? 0, countdownSeconds: 3.2 });
+    const countdownSeconds = active.phase === 'countdown' ? countdownSecondsLeft(active.countdownEndsAt, Date.now()) : 0.5;
+    engine.startMultiplayerRace({ routeId: active.routeId, laps: active.laps, slot: mine?.slot ?? 0, countdownSeconds });
     setMpOpen(false);
     setGarageOpen(false);
     setMissionsOpen(false);
@@ -562,6 +574,7 @@ export default function VollgasPage() {
     const mpr = snapshot.multiplayerRace;
     const active = mpSnap.race;
     if (!mpr || !active || active.phase === 'lobby' || mpRaceStartedRef.current !== active.raceId) return;
+    if (!active.racers.some((racer) => racer.id === mpSnap.selfId)) return;
     if (!mpr.finished || mpr.finishTime === null) return;
     if (mpFinishSentRef.current === active.raceId) return;
     mpFinishSentRef.current = active.raceId;
@@ -1633,6 +1646,8 @@ export default function VollgasPage() {
           isHost={mpSnap.isHost}
           isReady={mpSnap.race.readyIds.includes(mpSnap.selfId)}
           localRace={snapshot.multiplayerRace}
+          status={mpSnap.status}
+          notice={mpSnap.notice}
           onToggleReady={() => mpSession.setRaceReady(!mpSnap.race?.readyIds.includes(mpSnap.selfId))}
           onForceStart={() => mpSession.forceStartRace()}
           onRematch={() => mpSession.rematchRace()}

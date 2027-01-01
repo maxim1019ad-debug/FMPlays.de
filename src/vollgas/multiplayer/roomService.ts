@@ -22,6 +22,7 @@ import {
   isMpRaceRouteId,
   mpRaceRouteName,
   normalizeMpRaceLaps,
+  parseRaceStatePayload,
   type MpRacePhase,
   type MpRaceRouteId,
   type RaceTelemetry,
@@ -169,6 +170,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   let introducing = false;
   let introduceTimeout: ReturnType<typeof setTimeout> | null = null;
   let joinResolve: ((result: { ok: boolean; error?: string }) => void) | null = null;
+  let connectedOnce = false;
+  let hadDisconnected = false;
+  let reconnectSyncPending = false;
+  let syncRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let noticeClearTimer: ReturnType<typeof setTimeout> | null = null;
 
   interface InternalRace {
     raceId: string;
@@ -176,7 +182,12 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     laps: number;
     phase: MpRacePhase;
     ready: Set<string>;
+    /** v1.34: Wer beim Start dabei war, fährt mit; später Dazugekommene schauen zu. */
+    participants: Set<string>;
+    spectators: Set<string>;
     countdownTimer: ReturnType<typeof setTimeout> | null;
+    countdownEndsAt: number | null;
+    startedAt: number | null;
   }
   interface InternalTelemetry {
     raceId: string;
@@ -185,6 +196,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     progress: number;
     finished: boolean;
     finishTimeMs: number | null;
+    place: number | null;
   }
   let race: InternalRace | null = null;
   const raceTelemetry = new Map<string, InternalTelemetry>();
@@ -193,19 +205,26 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   function buildRaceSnapshot(): RoomRaceSnapshot | null {
     if (!race) return null;
     const active = race;
-    const racers: RaceTelemetry[] = members.map((member) => {
-      const t = raceTelemetry.get(member.id);
-      const same = t && t.raceId === active.raceId;
-      return {
-        id: member.id,
-        name: member.name,
-        lap: same ? Math.max(1, Math.min(active.laps, t.lap)) : 1,
-        laps: active.laps,
-        progress: same ? t.progress : 0,
-        finished: same ? t.finished : false,
-        finishTimeMs: same ? t.finishTimeMs : null,
-      };
-    });
+    const lobby = active.phase === 'lobby';
+    const racers: RaceTelemetry[] = members
+      .filter((member) => lobby || active.participants.has(member.id))
+      .map((member) => {
+        const t = raceTelemetry.get(member.id);
+        const same = t && t.raceId === active.raceId;
+        return {
+          id: member.id,
+          name: member.name,
+          lap: same ? Math.max(1, Math.min(active.laps, t.lap)) : 1,
+          laps: active.laps,
+          progress: same ? t.progress : 0,
+          finished: same ? t.finished : false,
+          finishTimeMs: same ? t.finishTimeMs : null,
+          place: same ? t.place : null,
+        };
+      });
+    const spectatorIds = lobby
+      ? []
+      : members.filter((member) => !active.participants.has(member.id)).map((member) => member.id);
     return {
       raceId: active.raceId,
       routeId: active.routeId,
@@ -214,6 +233,9 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       phase: active.phase,
       readyIds: [...active.ready].filter((id) => members.some((member) => member.id === id)),
       racers,
+      spectatorIds,
+      countdownEndsAt: active.countdownEndsAt,
+      startedAt: active.startedAt,
     };
   }
 
@@ -260,6 +282,116 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     raceTelemetry.clear();
   }
 
+  function clearNoticeTimer(): void {
+    if (noticeClearTimer) {
+      clearTimeout(noticeClearTimer);
+      noticeClearTimer = null;
+    }
+  }
+
+  function clearSyncRetry(): void {
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  }
+
+  function setTimedNotice(message: string): void {
+    clearNoticeTimer();
+    notice = message;
+    noticeClearTimer = setTimeout(() => {
+      noticeClearTimer = null;
+      if (notice === message) {
+        notice = null;
+        notify();
+      }
+    }, 6000);
+  }
+
+  function finishReconnectSync(message: string): void {
+    if (!reconnectSyncPending) return;
+    reconnectSyncPending = false;
+    clearSyncRetry();
+    setTimedNotice(message);
+  }
+
+  function raceStatePayload(active: InternalRace, to?: string): Record<string, unknown> {
+    const remaining =
+      active.phase === 'countdown' && active.countdownEndsAt !== null
+        ? Math.max(0, active.countdownEndsAt - Date.now())
+        : null;
+    const racers = [...raceTelemetry.entries()]
+      .filter(([id, t]) => t.raceId === active.raceId && active.participants.has(id))
+      .map(([id, t]) => ({
+        id,
+        name: members.find((member) => member.id === id)?.name ?? '',
+        lap: t.lap,
+        laps: t.laps,
+        progress: t.progress,
+        finished: t.finished,
+        finishTimeMs: t.finishTimeMs,
+        place: t.place,
+      }));
+    return {
+      kind: 'state',
+      from: selfId,
+      ...(to ? { to } : {}),
+      raceId: active.raceId,
+      routeId: active.routeId,
+      laps: active.laps,
+      phase: active.phase,
+      readyIds: [...active.ready],
+      participantIds: [...active.participants],
+      spectatorIds: [...active.spectators],
+      countdownEndsAt: active.countdownEndsAt,
+      countdownRemainingMs: remaining,
+      startedAt: active.startedAt,
+      racers,
+    };
+  }
+
+  function broadcastRaceState(to?: string): void {
+    if (!race) return;
+    broadcastRace(raceStatePayload(race, to));
+  }
+
+  /**
+   * v1.34: Zielplätze immer aus allen bekannten Zielzeiten neu berechnen.
+   * So bleibt der Platz auch dann richtig, wenn jemand offline ins Ziel kam
+   * oder ein späteres Ziel den eigenen Platz noch verschiebt.
+   */
+  function refreshFinishedPlaces(active: InternalRace): boolean {
+    const finished = [...raceTelemetry.entries()]
+      .filter(([, t]) => t.raceId === active.raceId && t.finished && t.finishTimeMs !== null)
+      .sort((a, b) => (a[1].finishTimeMs! - b[1].finishTimeMs!) || a[0].localeCompare(b[0]));
+    let selfChanged = false;
+    finished.forEach(([id, t], index) => {
+      const place = index + 1;
+      if (t.place !== place) {
+        t.place = place;
+        if (id === selfId) selfChanged = true;
+      }
+    });
+    return selfChanged;
+  }
+
+  function persistOwnPlaceIfChanged(active: InternalRace, changed: boolean): void {
+    if (!changed) return;
+    const own = raceTelemetry.get(selfId);
+    if (own && own.raceId === active.raceId && own.finished && own.finishTimeMs !== null && own.place !== null) {
+      void saveOwnRaceResult(active, own.finishTimeMs, own.place);
+    }
+  }
+
+  function requestRaceSync(): void {
+    if (!code || status !== 'connected' || leaving) return;
+    if (hostId === selfId && selfId !== '') {
+      if (race) broadcastRaceState();
+      return;
+    }
+    broadcastRace({ kind: 'sync-request', from: selfId });
+  }
+
   function broadcastRace(payload: Record<string, unknown>): void {
     if (!channel || !code || status !== 'connected') return;
     try {
@@ -269,17 +401,20 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
   }
 
-  function armRaceCountdown(raceId: string): void {
+  function armRaceCountdown(raceId: string, delayMs = MP_RACE_COUNTDOWN_MS): void {
     if (!race || race.raceId !== raceId) return;
     if (race.countdownTimer) clearTimeout(race.countdownTimer);
+    const wait = Math.max(0, Math.round(delayMs));
+    if (race.countdownEndsAt === null) race.countdownEndsAt = Date.now() + wait;
     race.countdownTimer = setTimeout(() => {
       if (!race || race.raceId !== raceId) return;
       race.countdownTimer = null;
       if (race.phase === 'countdown') {
         race.phase = 'running';
+        race.startedAt = race.startedAt ?? Date.now();
         notify();
       }
-    }, MP_RACE_COUNTDOWN_MS);
+    }, wait);
   }
 
   async function clearOwnRaceResult(): Promise<void> {
@@ -288,7 +423,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     try {
       await getSupabaseClient()
         .from(VOLLGAS_PLAYERS_TABLE)
-        .update({ race_id: null, race_route: null, race_laps: null, race_time_ms: null, race_finished_at: null })
+        .update({ race_id: null, race_route: null, race_laps: null, race_time_ms: null, race_place: null, race_finished_at: null })
         .eq('room_code', roomCode)
         .eq('player_id', selfId);
     } catch {
@@ -296,7 +431,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
   }
 
-  async function saveOwnRaceResult(active: InternalRace, timeMs: number): Promise<void> {
+  async function saveOwnRaceResult(active: InternalRace, timeMs: number, place: number): Promise<void> {
     if (!tableAvailable || !code) return;
     const roomCode = code;
     const mine = members.find((member) => member.id === selfId);
@@ -317,6 +452,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
             race_route: active.routeId,
             race_laps: active.laps,
             race_time_ms: timeMs,
+            race_place: place,
             race_finished_at: nowIso,
           },
           { onConflict: 'room_code,player_id' },
@@ -326,13 +462,18 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
   }
 
-  function enterCountdown(raceId: string): void {
+  function enterCountdown(raceId: string, participantIds?: string[]): void {
     if (!race || race.raceId !== raceId) return;
     clearRaceCountdown();
     race.phase = 'countdown';
     race.ready.clear();
+    const ids = participantIds && participantIds.length > 0 ? participantIds : members.map((member) => member.id);
+    race.participants = new Set(ids);
+    race.spectators = new Set(members.map((member) => member.id).filter((id) => !race!.participants.has(id)));
     raceTelemetry.clear();
-    armRaceCountdown(raceId);
+    race.countdownEndsAt = Date.now() + MP_RACE_COUNTDOWN_MS;
+    race.startedAt = null;
+    armRaceCountdown(raceId, MP_RACE_COUNTDOWN_MS);
     void clearOwnRaceResult();
     notify();
   }
@@ -341,7 +482,15 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (!race || race.phase !== 'lobby') return;
     const { raceId, routeId, laps } = race;
     enterCountdown(raceId);
-    broadcastRace({ kind: 'start', from: selfId, raceId, routeId, laps, countdownMs: MP_RACE_COUNTDOWN_MS });
+    broadcastRace({
+      kind: 'start',
+      from: selfId,
+      raceId,
+      routeId,
+      laps,
+      countdownMs: MP_RACE_COUNTDOWN_MS,
+      participantIds: [...(race?.participants ?? [])],
+    });
   }
 
   function maybeAutoStart(): void {
@@ -349,10 +498,98 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (allMembersReady(members.map((member) => member.id), [...race.ready])) beginRaceCountdown();
   }
 
+  function applyRaceState(raw: Record<string, unknown>, from: string): void {
+    if (from === selfId) return;
+    if (hostId && from !== hostId) return;
+    const state = parseRaceStatePayload(raw);
+    if (!state) return;
+    const same = race !== null && race.raceId === state.raceId;
+    const prevRace = race;
+    if (!same) {
+      clearRaceCountdown();
+      raceTelemetry.clear();
+    }
+    const participantIds = new Set(state.participantIds);
+    const next: InternalRace = {
+      raceId: state.raceId,
+      routeId: state.routeId,
+      laps: state.laps,
+      phase: state.phase,
+      ready: new Set(state.readyIds),
+      participants: participantIds,
+      spectators: new Set(state.spectatorIds),
+      countdownTimer: null,
+      countdownEndsAt: null,
+      startedAt: state.startedAt,
+    };
+    race = next;
+    if (prevRace?.countdownTimer) clearTimeout(prevRace.countdownTimer);
+    if (state.phase === 'countdown') {
+      const remaining =
+        state.countdownRemainingMs !== null
+          ? state.countdownRemainingMs
+          : state.countdownEndsAt !== null
+            ? Math.max(0, state.countdownEndsAt - Date.now())
+            : MP_RACE_COUNTDOWN_MS;
+      next.countdownEndsAt = Date.now() + remaining;
+      armRaceCountdown(state.raceId, remaining);
+    } else if (state.phase === 'running') {
+      next.startedAt = state.startedAt ?? Date.now();
+    }
+    for (const incoming of state.racers) {
+      if (!participantIds.has(incoming.id)) continue;
+      const prev = raceTelemetry.get(incoming.id);
+      const prevValid = prev && prev.raceId === state.raceId && same ? prev : null;
+      const keepFinished = prevValid?.finished === true;
+      const finished = keepFinished || incoming.finished;
+      let finishTimeMs = keepFinished ? prevValid.finishTimeMs ?? incoming.finishTimeMs : incoming.finishTimeMs;
+      if (
+        incoming.finished &&
+        (finishTimeMs === null || (incoming.finishTimeMs !== null && incoming.finishTimeMs < finishTimeMs))
+      ) {
+        finishTimeMs = incoming.finishTimeMs;
+      }
+      const place = keepFinished ? prevValid.place ?? incoming.place : incoming.place;
+      raceTelemetry.set(incoming.id, {
+        raceId: state.raceId,
+        lap: Math.max(1, Math.min(state.laps, incoming.lap)),
+        laps: state.laps,
+        progress: prevValid ? Math.max(prevValid.progress, incoming.progress) : incoming.progress,
+        finished,
+        finishTimeMs,
+        place,
+      });
+    }
+    const selfPlaceChanged = refreshFinishedPlaces(next);
+    persistOwnPlaceIfChanged(next, selfPlaceChanged);
+    finishReconnectSync('Wieder verbunden – Rennstand abgeglichen.');
+    notify();
+  }
+
   function handleRaceBroadcast(p: Record<string, unknown>): void {
     const kind = typeof p.kind === 'string' ? p.kind : '';
     const from = typeof p.from === 'string' ? p.from : '';
     if (!kind || !from) return;
+    if (kind === 'sync-request') {
+      if (from === selfId) return;
+      if (hostId !== selfId || selfId === '') return;
+      if (race) broadcastRaceState(from);
+      else broadcastRace({ kind: 'sync-none', from: selfId, to: from });
+      return;
+    }
+    if (kind === 'sync-none') {
+      if (p.to !== selfId) return;
+      if (hostId && from !== hostId) return;
+      if (race) resetRaceLocal();
+      finishReconnectSync('Wieder verbunden – kein laufendes Rennen.');
+      notify();
+      return;
+    }
+    if (kind === 'state') {
+      if (p.to !== undefined && p.to !== selfId) return;
+      applyRaceState(p, from);
+      return;
+    }
     if (kind === 'propose') {
       if (from !== hostId || !isMpRaceRouteId(p.routeId)) return;
       const track = getMpRaceTrack(p.routeId);
@@ -365,7 +602,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         laps: normalizeMpRaceLaps(p.laps, track.defaultLaps),
         phase: 'lobby',
         ready: new Set(),
+        participants: new Set(),
+        spectators: new Set(),
         countdownTimer: null,
+        countdownEndsAt: null,
+        startedAt: null,
       };
       raceTelemetry.clear();
       notify();
@@ -376,15 +617,30 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       const nextLaps = normalizeMpRaceLaps(p.laps, 2);
       const raceId = typeof p.raceId === 'string' && p.raceId ? p.raceId : '';
       if (!raceId) return;
+      const sentIds = Array.isArray(p.participantIds)
+        ? p.participantIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
+        : null;
       if (race && race.raceId === raceId) {
         race.routeId = p.routeId;
         race.laps = nextLaps;
-        enterCountdown(raceId);
+        enterCountdown(raceId, sentIds && sentIds.length > 0 ? sentIds : undefined);
       } else {
         clearRaceCountdown();
-        race = { raceId, routeId: p.routeId, laps: nextLaps, phase: 'countdown', ready: new Set(), countdownTimer: null };
         raceTelemetry.clear();
-        armRaceCountdown(raceId);
+        const ids = sentIds && sentIds.length > 0 ? sentIds : members.map((member) => member.id);
+        race = {
+          raceId,
+          routeId: p.routeId,
+          laps: nextLaps,
+          phase: 'countdown',
+          ready: new Set(),
+          participants: new Set(ids),
+          spectators: new Set(members.map((member) => member.id).filter((id) => !ids.includes(id))),
+          countdownTimer: null,
+          countdownEndsAt: Date.now() + MP_RACE_COUNTDOWN_MS,
+          startedAt: null,
+        };
+        armRaceCountdown(raceId, MP_RACE_COUNTDOWN_MS);
         void clearOwnRaceResult();
         notify();
       }
@@ -403,6 +659,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (kind === 'finish') {
       if (p.raceId !== race.raceId) return;
       if (!members.some((member) => member.id === from)) return;
+      if (race.phase === 'lobby' || !race.participants.has(from)) return;
       const timeMs = typeof p.timeMs === 'number' && Number.isFinite(p.timeMs) ? Math.max(0, Math.round(p.timeMs)) : null;
       if (timeMs === null) return;
       const prev = raceTelemetry.get(from);
@@ -412,8 +669,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         laps: race.laps,
         progress: prev?.progress ?? 0,
         finished: true,
-        finishTimeMs: timeMs,
+        finishTimeMs: prev?.finished && prev.finishTimeMs !== null ? Math.min(prev.finishTimeMs, timeMs) : timeMs,
+        place: prev?.place ?? null,
       });
+      const selfPlaceChanged = refreshFinishedPlaces(race);
+      persistOwnPlaceIfChanged(race, selfPlaceChanged);
       notify();
       return;
     }
@@ -428,7 +688,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         laps: normalizeMpRaceLaps(p.laps, race.laps),
         phase: 'lobby',
         ready: new Set(),
+        participants: new Set(),
+        spectators: new Set(),
         countdownTimer: null,
+        countdownEndsAt: null,
+        startedAt: null,
       };
       raceTelemetry.clear();
       notify();
@@ -436,9 +700,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
     if (kind === 'back') {
       if (!members.some((member) => member.id === from)) return;
-      clearRaceCountdown();
-      race = null;
-      raceTelemetry.clear();
+      resetRaceLocal();
       notify();
     }
   }
@@ -448,6 +710,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     const r = raw as Record<string, unknown>;
     if (r.raceId !== race.raceId) return;
     if (!members.some((member) => member.id === id)) return;
+    if (race.phase !== 'lobby' && !race.participants.has(id)) return;
     const prev = raceTelemetry.get(id);
     const finished = prev?.finished === true || r.finished === true;
     const finishRaw = r.finishTimeMs;
@@ -458,6 +721,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         : prev?.finishTimeMs ?? null;
     const lapRaw = typeof r.lap === 'number' && Number.isFinite(r.lap) ? Math.floor(r.lap) : prev?.lap ?? 1;
     const progressRaw = typeof r.progress === 'number' && Number.isFinite(r.progress) ? r.progress : prev?.progress ?? 0;
+    const placeRaw = typeof r.place === 'number' && Number.isFinite(r.place) ? Math.max(1, Math.floor(r.place)) : null;
     raceTelemetry.set(id, {
       raceId: race.raceId,
       lap: Math.max(1, Math.min(race.laps, lapRaw)),
@@ -465,7 +729,12 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       progress: Math.max(-100000, Math.min(10000000, progressRaw)),
       finished,
       finishTimeMs,
+      place: prev?.place ?? placeRaw,
     });
+    if (finished) {
+      const selfPlaceChanged = refreshFinishedPlaces(race);
+      persistOwnPlaceIfChanged(race, selfPlaceChanged);
+    }
     notifyRace();
   }
 
@@ -611,16 +880,16 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     for (const id of [...remotePositions.keys()]) {
       if (!present.has(id)) remotePositions.delete(id);
     }
-    for (const id of [...raceTelemetry.keys()]) {
-      if (!present.has(id)) raceTelemetry.delete(id);
-    }
-    if (race) {
-      for (const id of [...race.ready]) {
-        if (!present.has(id)) race.ready.delete(id);
+    // v1.34: Bereitschaft und Telemetrie bleiben bei kurzer Abwesenheit erhalten (Wiederverbinden).
+    // Wer während eines laufenden Rennens dazukommt, wird Zuschauer und fährt erst danach mit.
+    if (race && race.phase !== 'lobby') {
+      for (const member of members) {
+        if (!race.participants.has(member.id)) race.spectators.add(member.id);
       }
     }
     notify();
     maybeAutoStart();
+    if (race && hostId === selfId && selfId !== '') broadcastRaceState();
     const nextKey = members.map((m) => `${m.id}:${m.name}:${m.color}:${m.slot}`).join('|');
     if (nextKey !== memberKey) schedulePersist();
     if (introducing && members.some((member) => member.id === selfId) && members.some((member) => member.id !== selfId)) {
@@ -653,16 +922,48 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   function handleRealtimeStatus(next: string): void {
     if (leaving || !code) return;
     if (next === 'SUBSCRIBED') {
+      const wasReconnect = connectedOnce || retryAttempts > 0 || hadDisconnected;
       retryAttempts = 0;
       status = 'connected';
-      notice = null;
-      void trackPresence();
+      connectedOnce = true;
+      hadDisconnected = false;
+      clearSyncRetry();
+      clearNoticeTimer();
+      if (wasReconnect) {
+        reconnectSyncPending = true;
+        notice = 'Wieder verbunden – Stand wird abgeglichen …';
+      } else {
+        notice = null;
+      }
       notify();
+      void trackPresence().finally(() => {
+        if (!code || status !== 'connected' || leaving) return;
+        if (hostId === selfId && selfId !== '' && race) {
+          broadcastRaceState();
+          finishReconnectSync('Wieder verbunden – Rennstand abgeglichen.');
+          notify();
+          return;
+        }
+        requestRaceSync();
+        if (reconnectSyncPending && !syncRetryTimer) {
+          syncRetryTimer = setTimeout(() => {
+            syncRetryTimer = null;
+            if (!code || status !== 'connected' || leaving || !reconnectSyncPending) return;
+            requestRaceSync();
+            if (hostId === selfId && selfId !== '' && !race) {
+              finishReconnectSync('Wieder verbunden – kein laufendes Rennen.');
+              notify();
+            }
+          }, 1600);
+        }
+      });
       return;
     }
     if (next === 'CHANNEL_ERROR' || next === 'TIMED_OUT' || next === 'CLOSED') {
       retryAttempts += 1;
+      hadDisconnected = true;
       status = retryAttempts >= 4 ? 'disconnected' : 'reconnecting';
+      clearNoticeTimer();
       notice =
         status === 'disconnected'
           ? 'Verbindung weg – versuche weiter, neu zu verbinden. Einzelspieler läuft normal weiter.'
@@ -732,6 +1033,8 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   }
 
   function clearTimers(): void {
+    clearNoticeTimer();
+    clearSyncRetry();
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
@@ -784,6 +1087,10 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
     remotePositions.clear();
     resetRaceLocal();
+    connectedOnce = false;
+    hadDisconnected = false;
+    reconnectSyncPending = false;
+    retryAttempts = 0;
     code = null;
     members = [];
     hostId = '';
@@ -820,6 +1127,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (code) await leaveInternal(null);
     error = null;
     notice = null;
+    connectedOnce = false;
+    hadDisconnected = false;
+    reconnectSyncPending = false;
+    clearSyncRetry();
+    clearNoticeTimer();
     name = sanitizePlayerName(rawName);
     color = normalizeColor(rawColor);
     status = 'connecting';
@@ -891,6 +1203,11 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (code) await leaveInternal(null);
     error = null;
     notice = null;
+    connectedOnce = false;
+    hadDisconnected = false;
+    reconnectSyncPending = false;
+    clearSyncRetry();
+    clearNoticeTimer();
     name = sanitizePlayerName(rawName);
     color = normalizeColor(rawColor);
     status = 'connecting';
@@ -1021,6 +1338,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   if (typeof window !== 'undefined') {
     window.addEventListener('offline', () => {
       if (!code) return;
+      hadDisconnected = true;
       status = 'reconnecting';
       notice = 'Verbindung weg – versuche neu zu verbinden …';
       notify();
@@ -1062,7 +1380,18 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       clearRaceCountdown();
       const raceId = `${selfId.slice(0, 8)}-${Date.now().toString(36)}`;
       const cleanLaps = normalizeMpRaceLaps(laps, track.defaultLaps);
-      race = { raceId, routeId: track.id, laps: cleanLaps, phase: 'lobby', ready: new Set(), countdownTimer: null };
+      race = {
+        raceId,
+        routeId: track.id,
+        laps: cleanLaps,
+        phase: 'lobby',
+        ready: new Set(),
+        participants: new Set(),
+        spectators: new Set(),
+        countdownTimer: null,
+        countdownEndsAt: null,
+        startedAt: null,
+      };
       raceTelemetry.clear();
       broadcastRace({ kind: 'propose', from: selfId, raceId, routeId: track.id, laps: cleanLaps });
       notify();
@@ -1086,22 +1415,32 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       const { routeId, laps } = race;
       clearRaceCountdown();
       const raceId = `${selfId.slice(0, 8)}-${Date.now().toString(36)}`;
-      race = { raceId, routeId, laps, phase: 'lobby', ready: new Set(), countdownTimer: null };
+      race = {
+        raceId,
+        routeId,
+        laps,
+        phase: 'lobby',
+        ready: new Set(),
+        participants: new Set(),
+        spectators: new Set(),
+        countdownTimer: null,
+        countdownEndsAt: null,
+        startedAt: null,
+      };
       raceTelemetry.clear();
       broadcastRace({ kind: 'rematch', from: selfId, oldRaceId, raceId, routeId, laps });
       notify();
     },
     leaveRace: () => {
       if (!race) return;
-      clearRaceCountdown();
-      race = null;
-      raceTelemetry.clear();
+      resetRaceLocal();
       broadcastRace({ kind: 'back', from: selfId });
       notify();
     },
     finishRace: async (result) => {
       if (!race || !code) return;
       const active = race;
+      if (active.phase === 'lobby' || !active.participants.has(selfId)) return;
       const timeMs = Math.max(0, Math.round(Number.isFinite(result.timeMs) ? result.timeMs : 0));
       const prev = raceTelemetry.get(selfId);
       raceTelemetry.set(selfId, {
@@ -1111,10 +1450,13 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         progress: prev?.progress ?? 0,
         finished: true,
         finishTimeMs: timeMs,
+        place: prev?.place ?? null,
       });
-      broadcastRace({ kind: 'finish', from: selfId, raceId: active.raceId, timeMs, laps: active.laps });
+      refreshFinishedPlaces(active);
+      const place = raceTelemetry.get(selfId)?.place ?? 1;
+      broadcastRace({ kind: 'finish', from: selfId, raceId: active.raceId, timeMs, laps: active.laps, place });
       notify();
-      await saveOwnRaceResult(active, timeMs);
+      await saveOwnRaceResult(active, timeMs, place);
     },
   };
 }
