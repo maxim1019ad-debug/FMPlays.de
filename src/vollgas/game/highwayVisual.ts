@@ -26,7 +26,9 @@ import {
 export interface HighwayVisuals {
   update(dt: number): void;
   setHidden(on: boolean): void;
-  debug(): { bots: number; maxSpeedKmh: number; minSpeedKmh: number; laneChanges: number };
+  /** v1.29: Hält den Autobahn-Verkehr im Rennen ruhig (rechte Spur, weniger Autos). */
+  setRaceMode(on: boolean): void;
+  debug(): { bots: number; activeBots: number; raceMode: boolean; maxSpeedKmh: number; minSpeedKmh: number; laneChanges: number };
   dispose(): void;
 }
 
@@ -461,8 +463,21 @@ export function createHighwayVisuals(scene: THREE.Scene, assets: VollgasAssets):
     dummy.updateMatrix();
     mesh.setMatrixAt(idx, dummy.matrix);
   };
+  const hideBot = (i: number) => {
+    dummy.position.set(0, -1000, 0);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.001, 0.001, 0.001);
+    dummy.updateMatrix();
+    botBodies.setMatrixAt(i, dummy.matrix);
+    botCabins.setMatrixAt(i, dummy.matrix);
+    for (let k = 0; k < 4; k += 1) botWheels.setMatrixAt(i * 4 + k, dummy.matrix);
+  };
   const updateBots = () => {
     traffic.bots.forEach((b, i) => {
+      if (!b.active) {
+        hideBot(i);
+        return;
+      }
       const pose = traffic.pose(b);
       place(botBodies, i, pose.x, pose.z, pose.yaw, 0, 0.64, 0, 1.86, 0.62, 4.35);
       place(botCabins, i, pose.x, pose.z, pose.yaw, 0, 1.18, -0.15, 1.62, 0.56, 2.15);
@@ -487,6 +502,7 @@ export function createHighwayVisuals(scene: THREE.Scene, assets: VollgasAssets):
   let laneChanges = 0;
   const lastLane = traffic.bots.map((b) => b.lane);
   let hidden = false;
+  let raceMode = false;
   let acc = 0;
 
   return {
@@ -508,10 +524,18 @@ export function createHighwayVisuals(scene: THREE.Scene, assets: VollgasAssets):
       hidden = on;
       group.visible = !hidden;
     },
+    setRaceMode(on: boolean) {
+      raceMode = on;
+      traffic.setRaceMode(on);
+      updateBots();
+    },
     debug() {
-      const speeds = traffic.bots.map((b) => b.speed * 3.6);
+      const active = traffic.bots.filter((b) => b.active);
+      const speeds = active.map((b) => b.speed * 3.6);
       return {
-        bots: traffic.bots.length,
+        bots: active.length,
+        activeBots: active.length,
+        raceMode,
         maxSpeedKmh: Math.round(Math.max(...speeds)),
         minSpeedKmh: Math.round(Math.min(...speeds)),
         laneChanges,

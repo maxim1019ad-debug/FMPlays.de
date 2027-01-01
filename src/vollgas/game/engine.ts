@@ -75,7 +75,7 @@ import {
   type StuntRampId,
 } from '../sim/stuntpark.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
-import { onHighway } from '../sim/highway.ts';
+import { highwayRaceBlocked, onHighway } from '../sim/highway.ts';
 import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
 import { createPoliceVisuals, type PoliceVisuals } from './policeVisual.ts';
 import { RaceSession, projectOnRoute, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
@@ -1000,12 +1000,19 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     policeVisual?.setHidden(on);
   };
 
+  /** v1.29: Auf der Autobahn gelten zusätzlich die Leitplanken der Außenfahrbahn als Wand. */
+  const raceBlockedAt = (x: number, z: number): boolean => {
+    if (world!.isBlocked(x, z)) return true;
+    return raceSession?.route?.id === 'autobahn' && highwayRaceBlocked(x, z);
+  };
+
   const clearRace = () => {
     raceSession = null;
     raceDef = null;
     raceOutcome = null;
     setRacePoliceSuspended(false);
     trafficVisual?.setHidden(false);
+    highwayVisual?.setRaceMode(false);
     highwayVisual?.setHidden(false);
     updateRaceVisuals();
   };
@@ -1020,6 +1027,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     teleportTo(missionStartPose(def));
     trauma = 0;
     accelSmooth = 0;
+    const autobahn = def.raceTrack === 'autobahn';
+    highwayVisual?.setRaceMode(autobahn);
+    highwayVisual?.setHidden(!autobahn);
     updateRaceVisuals();
     pushSnapshot();
   };
@@ -1038,7 +1048,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     freeCombo = 0;
     nearMissCooldown = 0;
     trafficVisual?.setHidden(true);
-    highwayVisual?.setHidden(true);
+    // v1.29: Auf dem Autobahnring bleibt der Autobahn-Verkehr sichtbar, aber ruhig auf der rechten Spur.
+    const autobahn = def.raceTrack === 'autobahn';
+    highwayVisual?.setRaceMode(autobahn);
+    highwayVisual?.setHidden(!autobahn);
     updateRaceVisuals();
     updateMissionMarkers();
   };
@@ -1815,7 +1828,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const driftRunning = missionRun.status === 'running' && missionRun.def?.type === 'drift';
       if (steeringAssist && !devAutopilot && world) {
         const blockedPoint = (cx: number, cz: number): boolean =>
-          world!.isBlocked(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
+          raceBlockedAt(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
         let checks = 0;
         lastDrive = applySteeringAssist(
           lastDrive,
@@ -1842,7 +1855,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         grade: bergGradeAt(px, pz, state.yaw),
         isBlocked: (bx, bz) => {
           const blockedPoint = (cx: number, cz: number): boolean =>
-            world!.isBlocked(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
+            raceBlockedAt(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
           if (blockedPoint(bx, bz)) return true;
           // v1.15: ganze Fahrzeuglänge prüfen, nicht nur den Mittelpunkt.
           // world.isBlocked hat bereits 1,1 m Puffer (Fahrzeugbreite); vorn/hinten
@@ -2174,9 +2187,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
     // Rennen v1.4: Countdown, Gegner, Platzierung und Zielauswertung.
     if (!paused && raceSession && raceDef) {
-      const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed }, (bx, bz) => world!.isBlocked(bx, bz));
+      const ev = raceSession.update(dt, { x: state.x, z: state.z, yaw: state.yaw, speed: state.speed }, (bx, bz) => raceBlockedAt(bx, bz));
       if (ev === 'start') audio.blip();
-      if (raceSession.resolveCollisions(state, (bx, bz) => world!.isBlocked(bx, bz))) {
+      if (raceSession.resolveCollisions(state, (bx, bz) => raceBlockedAt(bx, bz))) {
         const visualNow = visuals.get(vehicleId);
         if (visualNow) visualNow.root.position.set(state.x, bergHeightAt(state.x, state.z), state.z);
       }

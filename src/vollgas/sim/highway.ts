@@ -185,6 +185,13 @@ function buildRoads(): HwRoadPath[] {
 
 export const HW_ROADS: readonly HwRoadPath[] = buildRoads();
 
+/** v1.29: Leitplanken-Grenze der Außenfahrbahn für Autobahn-Rennen (Fahrzeugmitte). */
+export function highwayRaceBlocked(x: number, z: number): boolean {
+  const r = Math.hypot(x, z);
+  const range = carriagewayRange('outer');
+  return r < range.inner + 0.6 || r > range.outer - 0.6;
+}
+
 /** Abstand eines Punktes zu einer Polylinie und die lokale Breite. */
 export function distanceToPath(x: number, z: number, path: HwRoadPath): { dist: number; along: number } {
   let best = Infinity;
@@ -243,6 +250,8 @@ export function linkPose(path: HwRoadPath, along = 0): { x: number; z: number; y
 
 export interface HwBot {
   id: number;
+  /** v1.29: Im Autobahn-Rennen nur die Bots auf aktiven Spuren zeichnen und rechnen. */
+  active: boolean;
   dir: HighwayDir;
   /** Bogenlänge in Fahrtrichtung. */
   s: number;
@@ -297,10 +306,13 @@ export class HighwayTraffic {
   readonly bots: HwBot[] = [];
   private laneTimer = 0;
 
+  private raceMode = false;
+
   constructor() {
     HW_BOT_SPECS.forEach((spec, id) => {
       this.bots.push({
         id,
+        active: true,
         dir: spec.dir,
         s: wrapS(spec.s),
         lane: spec.lane,
@@ -313,6 +325,40 @@ export class HighwayTraffic {
         variant: spec.variant,
       });
     });
+  }
+
+  /**
+   * v1.29: Rennmodus auf der Außenfahrbahn. Auf der Rennrichtung bleiben nur zwei Bots
+   * (rechte Spur 0, ruhiges Tempo 90 km/h), alle anderen sind aus; die Gegenrichtung
+   * fährt unverändert weiter.
+   */
+  setRaceMode(on: boolean): void {
+    this.raceMode = on;
+    for (const bot of this.bots) {
+      const spec = HW_BOT_SPECS[bot.id]!;
+      if (bot.dir === 'inner') {
+        bot.active = true;
+        continue;
+      }
+      if (on) {
+        bot.active = bot.id === 0 || bot.id === 5;
+        if (bot.active) {
+          bot.lane = 0;
+          bot.fromLane = 0;
+          bot.targetLane = 0;
+          bot.mix = 1;
+          bot.desired = 90 / 3.6;
+          bot.speed = Math.min(bot.speed, bot.desired);
+        }
+      } else {
+        bot.active = true;
+        bot.lane = spec.lane;
+        bot.fromLane = spec.lane;
+        bot.targetLane = spec.lane;
+        bot.mix = 1;
+        bot.desired = spec.speed / 3.6;
+      }
+    }
   }
 
   /** Aktuelle radiale Lage eines Fahrzeugs (während eines Spurwechsels weich überblendet). */
@@ -341,13 +387,14 @@ export class HighwayTraffic {
     if (canCheckLane) this.laneTimer = 0.7;
 
     for (const bot of this.bots) {
+      if (!bot.active) continue;
       const L = hwLength();
       // Vorausfahrendes Fahrzeug in der eigenen (bzw. Ziel-)Spur.
       let gap = Infinity;
       let leadSpeed = bot.desired;
       const checkLane = bot.mix >= 1 ? bot.lane : bot.targetLane;
       for (const other of this.bots) {
-        if (other === bot || other.dir !== bot.dir) continue;
+        if (other === bot || !other.active || other.dir !== bot.dir) continue;
         const otherLane = other.mix >= 1 ? other.lane : other.targetLane;
         if (otherLane !== checkLane) continue;
         const d = ahead(bot.dir, bot.s, other.s);
@@ -368,14 +415,16 @@ export class HighwayTraffic {
       if (!Number.isFinite(gap) || gap > 120) bot.speed = Math.max(bot.speed, Math.min(v0, HW_MIN_SPEED) - 0.2);
 
       // Spurwechsel nur auf gerader Strecke und wenn die Nachbarspur frei ist.
-      if (canCheckLane && bot.mix >= 1 && Number.isFinite(gap) && gap < 70 && bot.speed > leadSpeed + 0.8) {
+      // v1.29: Im Rennmodus bleiben die Bots der Rennrichtung auf Spur 0 (rechts).
+      const holdRight = this.raceMode && bot.dir === 'outer';
+      if (!holdRight && canCheckLane && bot.mix >= 1 && Number.isFinite(gap) && gap < 70 && bot.speed > leadSpeed + 0.8) {
         const options = [bot.lane + 1, bot.lane - 1].filter((l) => l >= 0 && l < HW_LANES);
         // Bevorzugt links (schnellere Spur).
         options.sort((a, b) => b - a);
         for (const cand of options) {
           let safe = true;
           for (const other of this.bots) {
-            if (other === bot || other.dir !== bot.dir) continue;
+            if (other === bot || !other.active || other.dir !== bot.dir) continue;
             const otherLane = other.mix >= 1 ? other.lane : other.targetLane;
             if (otherLane !== cand) continue;
             const dAhead = ahead(bot.dir, bot.s, other.s);

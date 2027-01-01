@@ -234,7 +234,10 @@ export function applySteeringAssist(input: VehicleInput, state: VehicleState, sp
     };
     let allowedNow = Infinity;
     for (let d = 0; d <= 60; d += 3) {
-      const cs = cornerSpeedAt(proj.s + d) * 0.9;
+      // v1.29: Auf der Autobahn ist cornerSpeed das echte Kurventempo (34 an den
+      // Anschlusstellen, 50 auf den Geraden); der 0,9-Faktor wuerde die Geraden auf
+      // 136 km/h deckeln und das Rennen gegen die 140-150 km/h schnelle KI ungewinnbar machen.
+      const cs = cornerSpeedAt(proj.s + d) * (route.id === 'autobahn' ? 1 : 0.9);
       const allowed = Math.sqrt(cs * cs + 2 * 7.2 * d);
       if (allowed < allowedNow) allowedNow = allowed;
     }

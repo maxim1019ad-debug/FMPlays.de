@@ -12,6 +12,7 @@ import {
   starsForRacePlace,
 } from './race.ts';
 import { applyMissionResult, emptyProgress, getMission, parseProgress, serializeProgress } from './missions.ts';
+import { highwayRaceBlocked } from './highway.ts';
 
 function runSession(routeId: 'altstadt' | 'hafen' | 'stadt' | 'berg', level: 'leicht' | 'mittel' | 'hart', playerSpeed: number, maxSeconds = 240) {
   const def = getMission(routeId === 'altstadt' ? 'rennen-altstadt' : routeId === 'hafen' ? 'rennen-hafen' : routeId === 'berg' ? 'passjagd' : 'rennen-stadt')!;
@@ -43,13 +44,13 @@ function runSession(routeId: 'altstadt' | 'hafen' | 'stadt' | 'berg', level: 'le
 }
 
 describe('Rennstrecken und Startaufstellung', () => {
-  it('hat vier Strecken mit Länge, Ecken und Startplätzen', () => {
-    for (const id of ['altstadt', 'hafen', 'stadt', 'berg'] as const) {
+  it('hat fünf Strecken mit Länge, Ecken und Startplätzen', () => {
+    for (const id of ['altstadt', 'hafen', 'stadt', 'berg', 'autobahn'] as const) {
       const route = RACE_ROUTES[id];
       expect(route.points.length).toBeGreaterThanOrEqual(12);
       expect(route.length).toBeGreaterThan(200);
       expect(route.cornerSpeed.length).toBe(route.points.length);
-      expect(route.cornerSpeed.every((v) => v >= 6.5 && v <= 42)).toBe(true);
+      expect(route.cornerSpeed.every((v) => v >= 6.5 && v <= 50)).toBe(true);
       const grid = raceGrid(route);
       expect(grid).toHaveLength(4);
       // Alle vier Startplätze sind verschieden und mindestens 2,4 m auseinander.
@@ -70,6 +71,73 @@ describe('Rennstrecken und Startaufstellung', () => {
     expect(getMission('rennen-stadt')!.laps).toBe(1);
     for (const id of ['rennen-altstadt', 'rennen-hafen', 'rennen-stadt', 'passjagd']) {
       expect(getMission(id)!.type).toBe('rennen');
+    }
+  });
+
+  it('Autobahn v1.29: Ringstrecke auf der Außenfahrbahn, Start ohne Kontakt, KI 130–150 km/h mit Bremsen an den Anschlüssen', () => {
+    const route = RACE_ROUTES.autobahn;
+    expect(route.length).toBeGreaterThan(4700);
+    expect(route.length).toBeLessThan(4900);
+    const cs = route.cornerSpeed;
+    expect(Math.max(...cs)).toBe(50);
+    expect(Math.min(...cs)).toBeGreaterThanOrEqual(34);
+    expect(Math.min(...cs)).toBeLessThanOrEqual(35);
+    // Rennlinie liegt auf Spur 1 der Außenfahrbahn (nicht auf dem Standstreifen, nicht auf der Gegenrichtung).
+    for (const p of route.points) {
+      expect(Math.hypot(p.x, p.z)).toBeGreaterThan(766);
+      expect(Math.hypot(p.x, p.z)).toBeLessThan(768);
+    }
+    // Start/Ziel an der Ostseite, Fahrtrichtung Ring (Norden, +z).
+    const start = routePoseAt(route, 0, 0);
+    expect(start.x).toBeGreaterThan(766);
+    expect(Math.abs(start.z)).toBeLessThan(0.5);
+    expect(Math.abs(start.yaw)).toBeLessThan(0.05);
+    // Startaufstellung: genug Abstand für einen kontaktfreien Start.
+    const grid = raceGrid(route);
+    for (let i = 0; i < 4; i += 1) {
+      for (let j = i + 1; j < 4; j += 1) {
+        expect(Math.hypot(grid[i]!.x - grid[j]!.x, grid[i]!.z - grid[j]!.z)).toBeGreaterThan(3.3);
+      }
+    }
+    const session = new RaceSession();
+    session.start({ routeId: 'autobahn', laps: 1, level: 'mittel' });
+    expect(session.racers.map((r) => Math.round(r.style.vmax * 3.6))).toEqual([150, 145, 140]);
+    const p0 = grid[PLAYER_GRID_SLOT]!;
+    const player = { x: p0.x, z: p0.z, yaw: p0.yaw, speed: 0 };
+    const top = [0, 0, 0];
+    const low = [Infinity, Infinity, Infinity];
+    let maxLat = 0;
+    let started = false;
+    let elapsed = 0;
+    for (let step = 0; step < 220 * 60; step += 1) {
+      const ev = session.update(1 / 60, player, (bx, bz) => highwayRaceBlocked(bx, bz));
+      if (ev === 'start') started = true;
+      if (started) elapsed = session.elapsed;
+      if (started && elapsed > 12) {
+        session.racers.forEach((r, i) => {
+          top[i] = Math.max(top[i]!, r.speed * 3.6);
+          low[i] = Math.min(low[i]!, r.speed * 3.6);
+          maxLat = Math.max(maxLat, Math.abs(r.lateral));
+        });
+      }
+      if (session.racers.every((r) => r.finished)) break;
+    }
+    expect(session.racers.every((r) => r.finished)).toBe(true);
+    for (const r of session.racers) {
+      expect(r.finishTime!).toBeGreaterThan(105);
+      expect(r.finishTime!).toBeLessThan(170);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      // Spitze 130–150 km/h, an den Anschlüssen wird spürbar gebremst.
+      expect(top[i]!).toBeGreaterThanOrEqual(130);
+      expect(top[i]!).toBeLessThanOrEqual(150.5);
+      expect(low[i]!).toBeLessThan(120);
+    }
+    // Sauber in der Spur, kein Ausbruch über die Leitplanken.
+    expect(maxLat).toBeLessThan(2.1);
+    expect(session.wallCorrections).toBeLessThan(session.racers.length * 3);
+    for (const r of session.racers) {
+      expect(highwayRaceBlocked(r.x, r.z)).toBe(false);
     }
   });
 

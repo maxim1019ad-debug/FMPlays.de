@@ -95,6 +95,35 @@ describe('Autobahn v1.9', () => {
     expect(changed || traffic.bots.some((b) => b.lane !== b.targetLane || b.mix < 1)).toBe(true);
   });
 
+  it('v1.29 Rennmodus: nur zwei Bots auf der Rennrichtung, rechts auf Spur 0, ohne Spurwechsel', () => {
+    const traffic = new HighwayTraffic();
+    const innerActiveBefore = traffic.bots.filter((b) => b.dir === 'inner' && b.active).length;
+    traffic.setRaceMode(true);
+    const outer = traffic.bots.filter((b) => b.dir === 'outer');
+    const inner = traffic.bots.filter((b) => b.dir === 'inner');
+    expect(outer.filter((b) => b.active)).toHaveLength(2);
+    expect(inner.every((b) => b.active)).toBe(true);
+    expect(inner.filter((b) => b.active)).toHaveLength(innerActiveBefore);
+    expect(outer.filter((b) => b.active).every((b) => b.lane === 0 && b.targetLane === 0)).toBe(true);
+    for (let i = 0; i < 30 * 25; i += 1) traffic.update(1 / 30);
+    for (const bot of outer.filter((b) => b.active)) {
+      expect(bot.lane).toBe(0);
+      expect(bot.targetLane).toBe(0);
+      expect(bot.mix).toBe(1);
+      expect(bot.speed * 3.6).toBeLessThanOrEqual(91);
+      expect(bot.speed * 3.6).toBeGreaterThan(80);
+      const pose = traffic.pose(bot);
+      expect(onHighway(pose.x, pose.z)).toBe(true);
+    }
+    // Gegenrichtung fährt weiter 110–130 km/h.
+    for (const bot of inner) {
+      expect(bot.speed * 3.6).toBeGreaterThan(105);
+      expect(bot.speed * 3.6).toBeLessThanOrEqual(130.5);
+    }
+    traffic.setRaceMode(false);
+    expect(traffic.bots.every((b) => b.active)).toBe(true);
+  });
+
   it('Bot bremst vor einem langsameren Fahrzeug auf derselben Spur', () => {
     const traffic = new HighwayTraffic();
     const leader = traffic.bots[0]!;

@@ -5,9 +5,10 @@
  */
 import { ALTSTADT_RACE_LOOP, HAFEN_RACE_LOOP } from './districts.ts';
 import { BERG_ROUTE } from './berg.ts';
+import { hwLength, hwPoint, laneRadius } from './highway.ts';
 import { TRACK_PATH, pointAtDistance } from './track.ts';
 
-export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt' | 'berg';
+export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt' | 'berg' | 'autobahn';
 export type RacePhase = 'countdown' | 'running' | 'finished';
 export type RaceLevel = 'leicht' | 'mittel' | 'hart';
 
@@ -105,17 +106,50 @@ function bergLoop(): Array<[number, number]> {
   return ordered.map((p) => [p.x, p.z] as [number, number]);
 }
 
+function highwayLoop(): Array<[number, number]> {
+  // v1.29: Ideallinie auf der Außenfahrbahn (Fahrtrichtung Ring, kein Standstreifen),
+  // mitten auf Spur 1 (der mittleren der drei Spuren).
+  const radial = laneRadius('outer', 1);
+  const count = 320;
+  const L = hwLength();
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < count; i += 1) {
+    const p = hwPoint((i / count) * L, radial);
+    out.push([p.x, p.z]);
+  }
+  return out;
+}
+
 // v1.21: Bergstrecke mit engen Kehren (Radius 14 m). Die Querhaftung fuer die Kurventempi
 // liegt bei 4,2 m/s², damit die KI in den Kehren deutlich langsamer wird (rund 7 m/s statt 10–11).
 const bergRoute = buildRoute('berg', 'Passstrasse', bergLoop(), 2.0, 4.2);
 bergRoute.elevation = BERG_ROUTE.points.map((p) => p.y);
 bergRoute.grade = BERG_ROUTE.points.map((p) => p.grade);
 
+// v1.29: Autobahnring auf der Außenfahrbahn (Gegenrichtung der inneren Fahrbahn ausweichend).
+// An den beiden Anschlussstellen Ost (0,55 rad) und West (π) liegt das Kurventempo etwas tiefer,
+// damit die KI dort sauber vom Gas geht und vor der Kurve bremst.
+const autobahnRoute = buildRoute('autobahn', 'Autobahnring', highwayLoop(), 1.9);
+{
+  const zones = [0.55, Math.PI];
+  for (let i = 0; i < autobahnRoute.points.length; i += 1) {
+    const p = autobahnRoute.points[i]!;
+    let theta = Math.atan2(p.z, p.x);
+    if (theta < 0) theta += Math.PI * 2;
+    const near = zones.some((z) => Math.abs(theta - z) <= 0.12);
+    // v1.29: Auf den Geraden ist 50 m/s kein Kurvenlimit, sondern die Leitplanke der
+    // automatischen Bremshilfe: so bleiben mit Standard-Lenkhilfe ueber 150 km/h moeglich.
+    if (near) autobahnRoute.cornerSpeed[i] = Math.min(autobahnRoute.cornerSpeed[i]!, 34);
+    else autobahnRoute.cornerSpeed[i] = Math.max(autobahnRoute.cornerSpeed[i]!, 50);
+  }
+}
+
 export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
   altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_RACE_LOOP), 1.45),
   hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_RACE_LOOP), 1.75),
   stadt: buildRoute('stadt', 'Stadtstrecke', trackLoop(), 2.9),
   berg: bergRoute,
+  autobahn: autobahnRoute,
 };
 
 export function getRaceRoute(id: RaceRouteId): RaceRoute {
@@ -202,14 +236,16 @@ export interface GridSlot {
 
 /** Vier Startplätze: zwei Reihen nebeneinander, der Spieler startet in der zweiten Reihe rechts. */
 export function raceGrid(route: RaceRoute): GridSlot[] {
-  const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' || route.id === 'berg' ? 1.6 : 2.2;
+  const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' || route.id === 'berg' ? 1.6 : route.id === 'autobahn' ? 1.7 : 2.2;
   // v1.20: Stadtrennen startet 280 m vor der Startlinie, damit die eine Runde 90–120 s dauert.
   const offset = route.id === 'stadt' ? -280 : 0;
+  // v1.29: Auf der Autobahn etwas mehr Abstand zwischen den beiden Reihen (kein Startkontakt).
+  const rear = route.id === 'autobahn' ? -10.2 : -8.4;
   const slots: Array<{ s: number; lateral: number }> = [
     { s: offset - 3.0, lateral: lat },
     { s: offset - 3.0, lateral: -lat },
-    { s: offset - 8.4, lateral: lat },
-    { s: offset - 8.4, lateral: -lat },
+    { s: offset + rear, lateral: lat },
+    { s: offset + rear, lateral: -lat },
   ];
   return slots.map((slot) => ({ ...routePoseAt(route, slot.s, slot.lateral), ...slot }));
 }
@@ -271,6 +307,25 @@ const BERG_AI_STYLES: Record<RaceLevel, AiStyle[]> = {
     { vmax: 11.6, accel: 5.4, brake: 10, grip: 0.98, lane: 0.5, steerGain: 1.75 },
     { vmax: 11.2, accel: 5.2, brake: 9.8, grip: 0.94, lane: -0.5, steerGain: 1.7 },
     { vmax: 10.8, accel: 5.0, brake: 9.5, grip: 0.9, lane: 0.1, steerGain: 1.65 },
+  ],
+};
+
+// v1.29: Autobahn-Gegner: 130–150 km/h Spitze auf der Außenfahrbahn (Spur 1), sauber in der Spur.
+const AUTOBAHN_AI_STYLES: Record<RaceLevel, AiStyle[]> = {
+  leicht: [
+    { vmax: 39.5, accel: 6.2, brake: 9.5, grip: 0.94, lane: 0.45, steerGain: 1.7 },
+    { vmax: 38.0, accel: 6.0, brake: 9.3, grip: 0.90, lane: -0.45, steerGain: 1.65 },
+    { vmax: 36.5, accel: 5.8, brake: 9.0, grip: 0.86, lane: 0.1, steerGain: 1.6 },
+  ],
+  mittel: [
+    { vmax: 41.7, accel: 6.8, brake: 10, grip: 0.98, lane: 0.45, steerGain: 1.75 },
+    { vmax: 40.3, accel: 6.5, brake: 9.8, grip: 0.94, lane: -0.45, steerGain: 1.7 },
+    { vmax: 38.9, accel: 6.2, brake: 9.5, grip: 0.90, lane: 0.1, steerGain: 1.65 },
+  ],
+  hart: [
+    { vmax: 41.7, accel: 7.2, brake: 10.5, grip: 0.99, lane: 0.5, steerGain: 1.8 },
+    { vmax: 41.0, accel: 6.9, brake: 10.2, grip: 0.95, lane: -0.5, steerGain: 1.75 },
+    { vmax: 40.0, accel: 6.6, brake: 10, grip: 0.91, lane: 0.1, steerGain: 1.7 },
   ],
 };
 
@@ -409,7 +464,7 @@ export class RaceSession {
     this.playerProgress = playerSlot.s;
     this.lastPlayerX = playerSlot.x;
     this.lastPlayerZ = playerSlot.z;
-    const styles = route.id === 'berg' ? BERG_AI_STYLES[config.level] : AI_STYLES[config.level];
+    const styles = route.id === 'berg' ? BERG_AI_STYLES[config.level] : route.id === 'autobahn' ? AUTOBAHN_AI_STYLES[config.level] : AI_STYLES[config.level];
     this.racers = [];
     for (let i = 0; i < AI_COUNT; i += 1) {
       const slot = grid[i]!;

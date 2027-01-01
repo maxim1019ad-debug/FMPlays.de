@@ -1,5 +1,6 @@
 /**
  * Vollgas v1.27: Meisterschaften mit drei Ligen, Punktewertung und Titel.
+ * v1.29: Vierte Liga auf dem Autobahnring (Autobahn-Liga, ab 40 Sternen).
  * Reine Logik ohne Three.js, damit Tabelle, Freischaltung und Speicherung testbar bleiben.
  */
 import type { RaceLevel, RaceRouteId } from './race.ts';
@@ -7,8 +8,8 @@ import type { MissionDef } from './missions.ts';
 
 export const CHAMPIONSHIP_STORAGE_KEY = 'fmplays_vollgas_championship_v1';
 
-export type LeagueId = 'stadt' | 'hafen' | 'berg';
-export const LEAGUE_IDS: readonly LeagueId[] = ['stadt', 'hafen', 'berg'];
+export type LeagueId = 'stadt' | 'hafen' | 'berg' | 'autobahn';
+export const LEAGUE_IDS: readonly LeagueId[] = ['stadt', 'hafen', 'berg', 'autobahn'];
 
 /** Punkte nach Platzierung: 1. = 10, 2. = 7, 3. = 5, 4. = 3, danach 1. */
 export const LEAGUE_POINTS = [10, 7, 5, 3, 1] as const;
@@ -84,6 +85,21 @@ export const LEAGUES: Record<LeagueId, LeagueDef> = {
       { index: 0, name: 'Pass-Sprint', laps: 1, level: 'mittel' },
       { index: 1, name: 'Serpentinenjagd', laps: 1, level: 'mittel' },
       { index: 2, name: 'Gipfel-Finale', laps: 1, level: 'mittel' },
+    ],
+  },
+  autobahn: {
+    id: 'autobahn',
+    name: 'Autobahn-Liga',
+    title: 'Autobahn-Meister',
+    route: 'autobahn',
+    trackName: 'Autobahnring',
+    requiredStars: 40,
+    prize: 30000,
+    aiNames: ['Frida Lenz', 'Oskar Wendt', 'Nele Hartwig'],
+    races: [
+      { index: 0, name: 'Ostring-Sprint', laps: 1, level: 'mittel' },
+      { index: 1, name: 'Anschlusshatz', laps: 1, level: 'mittel' },
+      { index: 2, name: 'Ring-Finale', laps: 1, level: 'mittel' },
     ],
   },
 };

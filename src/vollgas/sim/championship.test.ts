@@ -17,15 +17,17 @@ import {
   serializeChampionshipStore,
 } from './championship.ts';
 
-describe('Meisterschaften v1.27: Ligen und Freischaltung', () => {
-  it('hat drei Ligen mit je drei Rennen auf den vorhandenen Strecken', () => {
-    expect(LEAGUE_IDS).toEqual(['stadt', 'hafen', 'berg']);
+describe('Meisterschaften v1.29: Ligen und Freischaltung', () => {
+  it('hat vier Ligen mit je drei Rennen auf den vorhandenen Strecken', () => {
+    expect(LEAGUE_IDS).toEqual(['stadt', 'hafen', 'berg', 'autobahn']);
     expect(LEAGUES.stadt.route).toBe('stadt');
     expect(LEAGUES.hafen.route).toBe('hafen');
     expect(LEAGUES.berg.route).toBe('berg');
+    expect(LEAGUES.autobahn.route).toBe('autobahn');
     expect(LEAGUES.stadt.races).toHaveLength(3);
     expect(LEAGUES.hafen.races).toHaveLength(3);
     expect(LEAGUES.berg.races).toHaveLength(3);
+    expect(LEAGUES.autobahn.races).toHaveLength(3);
     for (const id of LEAGUE_IDS) {
       const def = LEAGUES[id];
       expect(def.aiNames).toHaveLength(3);
@@ -36,22 +38,34 @@ describe('Meisterschaften v1.27: Ligen und Freischaltung', () => {
         expect(r.name.length).toBeGreaterThan(2);
       }
     }
-    expect([LEAGUES.stadt.prize, LEAGUES.hafen.prize, LEAGUES.berg.prize]).toEqual([8000, 12000, 20000]);
+    expect([LEAGUES.stadt.prize, LEAGUES.hafen.prize, LEAGUES.berg.prize, LEAGUES.autobahn.prize]).toEqual([8000, 12000, 20000, 30000]);
+    // Autobahn-Liga: eigenes Thema, eigene KI-Namen, drei Rennen.
+    expect(LEAGUES.autobahn.name).toBe('Autobahn-Liga');
+    expect(LEAGUES.autobahn.title).toBe('Autobahn-Meister');
+    expect(LEAGUES.autobahn.trackName).toBe('Autobahnring');
+    expect(LEAGUES.autobahn.races.map((r) => r.name)).toEqual(['Ostring-Sprint', 'Anschlusshatz', 'Ring-Finale']);
+    const otherNames = ['stadt', 'hafen', 'berg'].flatMap((id) => [...LEAGUES[id as 'stadt' | 'hafen' | 'berg'].aiNames]);
+    for (const name of LEAGUES.autobahn.aiNames) expect(otherNames).not.toContain(name);
   });
 
   it('schaltet die Ligen über den bestehenden Sternestand frei', () => {
     expect(LEAGUES.stadt.requiredStars).toBe(0);
     expect(LEAGUES.hafen.requiredStars).toBe(8);
     expect(LEAGUES.berg.requiredStars).toBe(24);
+    expect(LEAGUES.autobahn.requiredStars).toBe(40);
     expect(leagueUnlocked('stadt', 0)).toBe(true);
     expect(leagueUnlocked('hafen', 7)).toBe(false);
     expect(leagueUnlocked('hafen', 8)).toBe(true);
     expect(leagueUnlocked('berg', 23)).toBe(false);
     expect(leagueUnlocked('berg', 24)).toBe(true);
+    expect(leagueUnlocked('autobahn', 39)).toBe(false);
+    expect(leagueUnlocked('autobahn', 40)).toBe(true);
     expect(leagueLockText('hafen', 0)).toBe('Ab 8 Sternen – du hast 0');
     expect(leagueLockText('hafen', 8)).toBe('');
     expect(leagueLockText('berg', 8)).toBe('Ab 24 Sternen – du hast 8');
     expect(leagueLockText('berg', 24)).toBe('');
+    expect(leagueLockText('autobahn', 33)).toBe('Ab 40 Sternen – du hast 33');
+    expect(leagueLockText('autobahn', 40)).toBe('');
   });
 
   it('vergibt Punkte nach Platzierung: 10, 7, 5, 3, danach 1', () => {
@@ -69,6 +83,12 @@ describe('Meisterschaften v1.27: Ligen und Freischaltung', () => {
     expect(m.championship).toEqual({ leagueId: 'hafen', raceIndex: 1 });
     expect(championshipRaceMission('stadt', 0)!.raceTrack).toBe('stadt');
     expect(championshipRaceMission('berg', 2)!.raceTrack).toBe('berg');
+    const a = championshipRaceMission('autobahn', 1)!;
+    expect(a.id).toBe('liga-autobahn-2');
+    expect(a.raceTrack).toBe('autobahn');
+    expect(a.laps).toBe(1);
+    expect(a.name).toBe('Autobahn-Liga · Anschlusshatz');
+    expect(a.championship).toEqual({ leagueId: 'autobahn', raceIndex: 1 });
     expect(championshipRaceMission('stadt', 3)).toBeNull();
   });
 });
@@ -186,6 +206,52 @@ describe('Meisterschaften: Punktewertung, Tabelle und Titel', () => {
       }
       store = res.store;
     }
+  });
+
+  it('kürt den Autobahn-Meister mit 30.000 € und zahlt nicht doppelt', () => {
+    let store = emptyChampionshipStore();
+    const r0 = applyLeagueRace(store, 'autobahn', 0, { place: 1, timeUsed: 130, order: [3, 0, 1, 2] });
+    expect(r0.ok).toBe(true);
+    expect(r0.bonus).toBe(0);
+    expect(r0.titleAwarded).toBe(false);
+    expect(r0.standings.map((s) => [s.name, s.points])).toEqual([
+      ['Du', 10],
+      ['Frida Lenz', 7],
+      ['Oskar Wendt', 5],
+      ['Nele Hartwig', 3],
+    ]);
+    store = r0.store;
+    const r1 = applyLeagueRace(store, 'autobahn', 1, { place: 2, timeUsed: 131, order: [0, 3, 1, 2] });
+    store = r1.store;
+    expect(r1.bonus).toBe(0);
+    expect(r1.standings[0]).toMatchObject({ name: 'Du', points: 17 });
+    expect(r1.standings[1]).toMatchObject({ name: 'Frida Lenz', points: 17 });
+    const r2 = applyLeagueRace(store, 'autobahn', 2, { place: 1, timeUsed: 129, order: [3, 2, 0, 1] });
+    expect(r2.ok).toBe(true);
+    expect(r2.completed).toBe(true);
+    expect(r2.champion).toBe(true);
+    expect(r2.titleAwarded).toBe(true);
+    expect(r2.bonus).toBe(30000);
+    expect(r2.totalPoints).toBe(27);
+    expect(r2.standings.map((s) => [s.name, s.points, s.racePoints])).toEqual([
+      ['Du', 27, [10, 7, 10]],
+      ['Frida Lenz', 22, [7, 10, 5]],
+      ['Nele Hartwig', 13, [3, 3, 7]],
+      ['Oskar Wendt', 13, [5, 5, 3]],
+    ]);
+    store = r2.store;
+    expect(leagueProgress(store, 'autobahn').title).toBe(true);
+    expect(leagueProgress(store, 'autobahn').bonusPaid).toBe(true);
+    const again = applyLeagueRace(store, 'autobahn', 2, { place: 1, timeUsed: 100, order: [3, 0, 1, 2] });
+    expect(again.ok).toBe(false);
+    expect(again.reason).toBe('done');
+    expect(again.bonus).toBe(0);
+    // Speicherstand mit alter Drei-Ligen-Struktur bleibt lesbar und ergänzt Autobahn leer.
+    const old = parseChampionshipStore(JSON.stringify({ v: 1, leagues: { stadt: { races: [{ place: 1, points: 10, time: 50, order: [3, 0, 1, 2] }, null, null], title: false, bonusPaid: false } } }));
+    expect(leagueProgress(old, 'stadt').races[0]!.place).toBe(1);
+    expect(leagueProgress(old, 'autobahn')).toEqual({ races: [null, null, null], title: false, bonusPaid: false });
+    const round = parseChampionshipStore(serializeChampionshipStore(store));
+    expect(leagueProgress(round, 'autobahn')).toEqual(leagueProgress(store, 'autobahn'));
   });
 
   it('baut aus einem kaputten Auftrag eine gültige Zielreihenfolge', () => {
