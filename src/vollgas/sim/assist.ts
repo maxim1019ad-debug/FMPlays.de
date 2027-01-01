@@ -213,8 +213,9 @@ export function applySteeringAssist(input: VehicleInput, state: VehicleState, sp
     const weight = clamp(Math.max(latNeed, angNeed), 0, 1) * 0.6;
     if (weight > 0.01) addSteer(clamp(-err * 1.55, -1, 1), weight);
 
-    // Kurvengeschwindigkeit der Strecke ist mit 12 m/s² gerechnet; der Spielerwagen
-    // haftet auf der Straße mit rund 0,55 * Haftgrenze (ca. 7 m/s²).
+    // Kurvengeschwindigkeit der Strecke ist mit 12 m/s² gerechnet. v1.19: Die Hilfe bremst
+    // nur noch auf 90 % statt 60 % der Kurvengeschwindigkeit und plant mit 7,2 m/s²
+    // Verzögerung, damit Rennen mit Standard-Lenkhilfe nicht unnötig langsam werden.
     // cornerSpeed hängt an den Stützpunkten, nicht an der Bogenlänge: Punktindex suchen.
     const len = route.length;
     const pts = route.points;
@@ -233,8 +234,8 @@ export function applySteeringAssist(input: VehicleInput, state: VehicleState, sp
     };
     let allowedNow = Infinity;
     for (let d = 0; d <= 60; d += 3) {
-      const cs = cornerSpeedAt(proj.s + d) * 0.6;
-      const allowed = Math.sqrt(cs * cs + 2 * 5.5 * d);
+      const cs = cornerSpeedAt(proj.s + d) * 0.9;
+      const allowed = Math.sqrt(cs * cs + 2 * 7.2 * d);
       if (allowed < allowedNow) allowedNow = allowed;
     }
     if (speed > allowedNow + 0.1) {

@@ -1,5 +1,35 @@
 # Credits – FMPlays
 
+## Vollgas v1.19 – Drei Rennen fair gewinnbar, Drift bis Gold, Autobahn mit Spurwechsel
+
+Die Hafenrunde hat eine eigene Rennlinie mit 9 m statt 4,5 m Radius in den 90-Grad-Ecken
+(`HAFEN_RACE_LOOP`), Start/Ziel liegt mit Bremsweg auf der Geraden vor der ersten Kurve, und die
+Schlussgerade hat Stützpunkte. Die Kurvengeschwindigkeit wird jetzt mit einem an den Punktabstand
+angepassten Fenster berechnet (3 m bei dichten Strecken, bis 6 m bei der 10-m-Stadtstrecke), damit
+enge Ecken wirklich als eng erkannt werden. Die mittlere KI fährt 8,8/8,4/8,0 m/s statt 10,0/9,5/9,0;
+leicht und hart bleiben unverändert. Die Lenkhilfe bremst vor Rennkurven nur noch auf 90 % statt 60 %
+der Kurvengeschwindigkeit und plant mit 7,2 statt 5,5 m/s². Die Drift- und Autobahnmechanik blieb
+unverändert.
+
+Gefahren mit Tastatur (W/A/S/D, kein Autopilot-Hook, Renn-Start über den Aufträge-Knopf):
+- Altstadt 2 Runden, leicht: **1. Platz**, 74,4 s, +800 €, 0 Wandkorrekturen, max. 58,7 km/h.
+- Hafen 3 Runden, mittel: **1. Platz**, 83,8 s, +1600 €, 0 Wandkorrekturen (früherer Lauf mit
+  denselben Reglern: 2. Platz, 87,6 s), max. 54,6 km/h.
+- Stadt 2 Runden, hart: **1. Platz**, 163,6 s, +2500 €, 0 Wandkorrekturen, max. 74,4 km/h.
+- Drift auf dem Platz (60 s): **5.122 Punkte, Gold**, Combo 4, durchgehender Handbremskreis mit
+  ca. 24 km/h und 35° Querwinkel.
+- Autobahn Außenring, eine volle Runde (360,007°): **4.775,2 m**, **141,2 s** (Schnitt 121,7 km/h),
+  Radius 763,14–770,81 m (Spurmitten 763,35/766,85/770,35; Fahrbahn 761,6–775,9), **6 geplante
+  Spurwechsel** über die Spuren 1→2→1→0→1→2→1 (8 Spurwechsel über die Spurgrenzen inkl. Anfahrt,
+  alle Spuren 0/1/2 besucht), **0 Kollisionen, 0 Leitplankenkontakte**, max. 125,7 km/h. Messung mit
+  `?devfast=1` (ohne Bildrendern); der Screenshot entstand gerendert mit HUD v1.19 auf der
+  Spurmarkierung zwischen zwei Spuren.
+
+Screenshots: `vollgas-v119-rennen-altstadt.png`, `-hafen.png`, `-stadt.png` (jeweils Zielauswertung,
+HUD v1.19), `vollgas-v119-drift.png` (Drift-HUD bei 4.413 Punkten, Combo 4, 6,9 s Restzeit, v1.19),
+`vollgas-v119-drift-ergebnis.png` (Auftragskarte „Bestpunkte 5.122 | Gold“, v1.19),
+`vollgas-v119-autobahn.png` (Autobahn mit Spurwechsel, 39 km/h, v1.19).
+
 ## Vollgas v1.18 – Lenkhilfe-Performance und Flucht aus Stufe 5
 
 Die Lenkhilfe tastet Wände nicht mehr mit bis zu 23 Abfragen pro Bild ab, sondern führt höchstens

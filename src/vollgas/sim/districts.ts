@@ -305,6 +305,79 @@ export const ALTSTADT_RACE_LOOP: readonly LoopPoint[] = (() => {
   return out;
 })();
 
+/**
+ * Rennrunde Hafen (v1.19): weitere Viertelkreise mit Radius 9 m innerhalb des
+ * 8,4 m breiten Straßenkreuzungsbereichs. Vorher 4,5 m – mit echtem Fahrwerk
+ * nur bei Schrittgeschwindigkeit zu schaffen, während die KI mit 34 km/h abbog.
+ */
+export const HAFEN_RACE_LOOP: readonly LoopPoint[] = (() => {
+  const corners: ReadonlyArray<LoopPoint> = [
+    [322, 88],
+    [322, 170],
+    [272, 170],
+    [272, 88],
+  ];
+  const radius = 9;
+  const out: LoopPoint[] = [];
+  const n = corners.length;
+  for (let i = 0; i < n; i += 1) {
+    const prev = corners[(i - 1 + n) % n]!;
+    const cur = corners[i]!;
+    const next = corners[(i + 1) % n]!;
+    const ix = cur[0] - prev[0];
+    const iz = cur[1] - prev[1];
+    const il = Math.hypot(ix, iz) || 1;
+    const ox = next[0] - cur[0];
+    const oz = next[1] - cur[1];
+    const ol = Math.hypot(ox, oz) || 1;
+    const r = Math.min(radius, il / 2.2, ol / 2.2);
+    const a: LoopPoint = [cur[0] - (ix / il) * r, cur[1] - (iz / il) * r];
+    const b: LoopPoint = [cur[0] + (ox / ol) * r, cur[1] + (oz / ol) * r];
+    const last = out[out.length - 1];
+    if (last) {
+      const dx = a[0] - last[0];
+      const dz = a[1] - last[1];
+      const len = Math.hypot(dx, dz);
+      const parts = Math.max(1, Math.ceil(len / 2.5));
+      for (let k = 1; k <= parts; k += 1) out.push([last[0] + (dx * k) / parts, last[1] + (dz * k) / parts]);
+    } else {
+      out.push(a);
+    }
+    const cx = a[0] + (b[0] - cur[0]);
+    const cz = a[1] + (b[1] - cur[1]);
+    const a0 = Math.atan2(a[1] - cz, a[0] - cx);
+    const a1 = Math.atan2(b[1] - cz, b[0] - cx);
+    let da = a1 - a0;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    const parts = Math.max(5, Math.ceil((Math.abs(da) * r) / 2.2));
+    for (let k = 1; k <= parts; k += 1) {
+      const ang = a0 + (da * k) / parts;
+      out.push([cx + Math.cos(ang) * r, cz + Math.sin(ang) * r]);
+    }
+  }
+  // v1.19: Schlussgerade (vom letzten Bogenende zurück zum ersten Bogenanfang)
+  // mit Stützpunkten auffüllen und Start/Ziel etwa 13 m vor die erste Kurve legen.
+  const firstP = out[0]!;
+  const lastP = out[out.length - 1]!;
+  const closeDx = firstP[0] - lastP[0];
+  const closeDz = firstP[1] - lastP[1];
+  const closeLen = Math.hypot(closeDx, closeDz);
+  const closeParts = Math.max(1, Math.ceil(closeLen / 2.2));
+  for (let k = 1; k < closeParts; k += 1) {
+    out.push([lastP[0] + (closeDx * k) / closeParts, lastP[1] + (closeDz * k) / closeParts]);
+  }
+  let startIdx = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < out.length; i += 1) {
+    const d = Math.hypot(out[i]![0] - 300, out[i]![1] - 88);
+    if (d < bestD) { bestD = d; startIdx = i; }
+  }
+  const rotated = [...out.slice(startIdx), ...out.slice(0, startIdx)];
+  rotated.push(rotated[0]!);
+  return rotated;
+})();
+
 /** Fußgänger-Runde am Kai (Gehweg am Wasser). */
 export const HAFEN_PED_LOOP: readonly LoopPoint[] = [
   [330.6, 84],

@@ -3,7 +3,7 @@
  * Reine Logik ohne Three.js: Strecken, Startaufstellung, Gegner-Fahrphysik
  * (Gas, Bremse, Lenkung, Überholen), Runden, Platzierung und Preisgeld.
  */
-import { ALTSTADT_RACE_LOOP, HAFEN_TRAFFIC_LOOP } from './districts.ts';
+import { ALTSTADT_RACE_LOOP, HAFEN_RACE_LOOP } from './districts.ts';
 import { TRACK_PATH, pointAtDistance } from './track.ts';
 
 export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt';
@@ -64,7 +64,9 @@ function buildRoute(id: RaceRouteId, name: string, raw: ReadonlyArray<readonly [
   const cornerSpeed: number[] = [];
   for (let i = 0; i < n; i += 1) {
     const s = cum[i]!;
-    const span = 8;
+    // v1.19: engeres Fenster (3 m statt 8 m), damit 90-Grad-Ecken mit 4,5 m Radius
+    // wirklich als eng erkannt werden und die KI dort nicht mit 34 km/h durchfährt.
+    const span = 3;
     const h1 = headingAt(s - span);
     const h2 = headingAt(s + span);
     const turn = Math.abs(wrapAngle(h2 - h1));
@@ -92,7 +94,7 @@ function districtLoop(src: ReadonlyArray<readonly [number, number]>): Array<[num
 
 export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
   altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_RACE_LOOP), 1.45),
-  hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_TRAFFIC_LOOP), 1.75),
+  hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_RACE_LOOP), 1.75),
   stadt: buildRoute('stadt', 'Stadtstrecke', trackLoop(), 2.9),
 };
 
@@ -241,10 +243,12 @@ const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
     { vmax: 6.6, accel: 3.2, brake: 7.2, grip: 0.84, lane: -0.42, steerGain: 1.2 },
     { vmax: 6.2, accel: 3.0, brake: 6.8, grip: 0.8, lane: 0.08, steerGain: 1.15 },
   ],
+  // v1.19: mittel leicht gedrosselt (10,0/9,5/9,0 -> 8,8/8,4/8,0 m/s), damit die
+  // 90-Grad-Hafenrunde mit Tastatur und sauberer Linie auf Platz 2 gewinnbar bleibt.
   mittel: [
-    { vmax: 10.0, accel: 5.0, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
-    { vmax: 9.5, accel: 4.8, brake: 9.5, grip: 0.91, lane: -0.6, steerGain: 1.55 },
-    { vmax: 9.0, accel: 4.6, brake: 9, grip: 0.86, lane: 0.1, steerGain: 1.5 },
+    { vmax: 8.8, accel: 5.0, brake: 10, grip: 0.96, lane: 0.6, steerGain: 1.6 },
+    { vmax: 8.4, accel: 4.8, brake: 9.5, grip: 0.91, lane: -0.6, steerGain: 1.55 },
+    { vmax: 8.0, accel: 4.6, brake: 9, grip: 0.86, lane: 0.1, steerGain: 1.5 },
   ],
   hart: [
     { vmax: 11.3, accel: 6.1, brake: 11, grip: 0.99, lane: 0.7, steerGain: 1.7 },
