@@ -242,7 +242,7 @@ describe('Kauf der neuen Autos', () => {
       const spec = getVehicle(id);
       expect(spec.price).toBeGreaterThanOrEqual(12000);
       expect(spec.price).toBeLessThanOrEqual(60000);
-      const res = buyVehicle(garage, spec.price, id);
+      const res = buyVehicle(garage, spec.price, id, 99);
       expect(res.ok).toBe(true);
       if (res.ok) {
         expect(res.money).toBe(0);
@@ -254,9 +254,12 @@ describe('Kauf der neuen Autos', () => {
     }
     expect(garage.owned.length).toBe(7);
     // Endziel kostet 60.000 € und braucht viele Aufträge.
-    const poor = buyVehicle(emptyGarage(), 59999, 'blitz');
+    const poor = buyVehicle(emptyGarage(), 59999, 'blitz', 99);
     expect(poor.ok).toBe(false);
     if (!poor.ok) expect(poor.shortfall).toBe(1);
+    const noStars = buyVehicle(emptyGarage(), 60000, 'blitz', 39);
+    expect(noStars.ok).toBe(false);
+    if (!noStars.ok) expect(noStars.reason).toBe('not-enough-stars');
     // Ein neues Auto fährt auch mit echten Physikwerten.
     const blitz = getVehicle('blitz');
     const state = createVehicleState();

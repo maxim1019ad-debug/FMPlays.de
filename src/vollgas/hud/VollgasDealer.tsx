@@ -7,6 +7,7 @@ import type { VehicleId } from '../sim/vehicles.ts';
 
 interface VollgasDealerProps {
   money: number;
+  stars: number;
   garage: Garage;
   tuning: TuningStore;
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
@@ -20,7 +21,7 @@ interface VollgasDealerProps {
 }
 
 /** Autohaus Kurvenwerk am Hof: derselbe Showroom wie im Menü, als Overlay über der Szene. */
-export function VollgasDealer({ money, garage, tuning, testDrive, notice, onClose, onBuy, onTestDrive, onEndTestDrive, onDrive, onOpenWorkshop }: VollgasDealerProps) {
+export function VollgasDealer({ money, stars, garage, tuning, testDrive, notice, onClose, onBuy, onTestDrive, onEndTestDrive, onDrive, onOpenWorkshop }: VollgasDealerProps) {
   // Standard ist der begehbare Schauraum; die Liste bleibt als Umschalter erhalten.
   const [showList, setShowList] = useState(false);
   if (!showList) {
@@ -28,6 +29,7 @@ export function VollgasDealer({ money, garage, tuning, testDrive, notice, onClos
       <div data-testid="vollgas-dealer" className="vg-ui absolute inset-0 z-[46]">
         <VollgasShowroom
           money={money}
+          stars={stars}
           garage={garage}
           testDrive={testDrive}
           notice={notice}
@@ -55,6 +57,7 @@ export function VollgasDealer({ money, garage, tuning, testDrive, notice, onClos
         <button type="button" onClick={() => setShowList(false)} data-testid="vollgas-showroom-back" className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs font-bold text-white/90">← Zurück in den Schauraum</button>
         <VollgasAutohaus
           money={money}
+          stars={stars}
           garage={garage}
           tuning={tuning}
           testDrive={testDrive}

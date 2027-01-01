@@ -64,6 +64,8 @@ export interface VehicleSpec {
   kind: VehicleKind;
   vehicleClass: VehicleClass;
   price: number;
+  /** v1.24: Mindestzahl Sterne im Händler (nur für die teuersten Fahrzeuge). */
+  requiredStars?: number;
   ps: number;
   tagline: string;
   maxSpeed: number;
@@ -241,7 +243,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.04, 0.98], cockpitCamera: [0.34, 0.97, 0.05],
   }),
   car({
-    id: 'pfeil', name: 'Pfeil GT', kind: 'car', vehicleClass: 'Sportwagen', price: 25000, ps: 620,
+    id: 'pfeil', name: 'Pfeil GT', kind: 'car', vehicleClass: 'Sportwagen', price: 25000, requiredStars: 12, ps: 620,
     tagline: 'Breite Sportlimousine: flach, leicht, brutal schnell und teuer.',
     maxSpeed: 93, accel: 14.4, brake: 31, mass: 1320, torquePeak: 640, grip: 9.0,
     modelFile: 'sport-sedan.glb', renderFile: 'sport-sedan.png', lengthM: 4.81, driveLabel: 'Allrad', gearboxLabel: '7-Gang',
@@ -282,7 +284,7 @@ export const VEHICLES: VehicleSpec[] = [
     modelRotY: Math.PI, paintMaterials: ['primary.002'],
   }),
   car({
-    id: 'brocken', name: 'Brocken 4x4', kind: 'car', vehicleClass: 'Geländewagen', price: 26000, ps: 300,
+    id: 'brocken', name: 'Brocken 4x4', kind: 'car', vehicleClass: 'Geländewagen', price: 26000, requiredStars: 12, ps: 300,
     tagline: 'Kantiger Geländewagen mit viel Bodenfreiheit. Liegt satt, ist aber kein Kurvenräuber.',
     maxSpeed: 61.1, accel: 10.2, brake: 25, mass: 2250, torquePeak: 520, grip: 6.9,
     modelFile: 'boxy-off-roader.glb', renderFile: 'boxy-off-roader.png', lengthM: 4.86, driveLabel: 'Allrad', gearboxLabel: '6-Gang',
@@ -292,7 +294,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.46, 1.08], cockpitCamera: [0.35, 1.36, 0.16],
   }),
   car({
-    id: 'vulkan', name: 'Vulkan GT', kind: 'car', vehicleClass: 'Sportwagen', price: 34000, ps: 520,
+    id: 'vulkan', name: 'Vulkan GT', kind: 'car', vehicleClass: 'Sportwagen', price: 34000, requiredStars: 24, ps: 520,
     tagline: 'Großes Reise-Coupé mit V8. Brutal geradeaus, giftig in engen Kurven.',
     maxSpeed: 80.6, accel: 14.5, brake: 27, mass: 1680, torquePeak: 690, grip: 6.1,
     modelFile: 'grand-tourer.glb', renderFile: 'grand-tourer.png', lengthM: 4.78, driveLabel: 'Heck', gearboxLabel: '6-Gang',
@@ -302,7 +304,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.05, 0.98], cockpitCamera: [0.34, 0.98, 0.05],
   }),
   bike({
-    id: 'sturm', name: 'Sturm 900', kind: 'motorcycle', vehicleClass: 'Motorrad', price: 22000, ps: 150,
+    id: 'sturm', name: 'Sturm 900', kind: 'motorcycle', vehicleClass: 'Motorrad', price: 22000, requiredStars: 12, ps: 150,
     tagline: 'Voll verkleideter Supersportler mit viel Druck obenherum und tiefer Sitzposition.',
     maxSpeed: 79.2, accel: 14.8, brake: 26, mass: 235, torquePeak: 122, grip: 6.5,
     modelFile: 'sport-motorcycle.glb', renderFile: 'sport-motorcycle.png', lengthM: 2.02, driveLabel: 'Heck', gearboxLabel: '6-Gang',
@@ -312,7 +314,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.44, 0.44], cockpitCamera: [0, 1.7, 0.26],
   }),
   car({
-    id: 'blitz', name: 'Blitz 1200', kind: 'car', vehicleClass: 'Sportwagen', price: 60000, ps: 1100,
+    id: 'blitz', name: 'Blitz 1200', kind: 'car', vehicleClass: 'Sportwagen', price: 60000, requiredStars: 40, ps: 1100,
     tagline: 'Das Endziel: flach, breit, Mittelmotor und unmenschlicher Schub.',
     maxSpeed: 105.5, accel: 17.5, brake: 34, mass: 1420, torquePeak: 980, grip: 9.6,
     modelFile: 'mid-engine-supercar.glb', renderFile: 'mid-engine-supercar.png', lengthM: 4.46, driveLabel: 'Heck', gearboxLabel: '7-Gang',
@@ -332,7 +334,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.14, 1.1], cockpitCamera: [0.34, 1.06, 0.12],
   }),
   car({
-    id: 'limo', name: 'Marschall XL', kind: 'car', vehicleClass: 'Limousine', price: 32000, ps: 380,
+    id: 'limo', name: 'Marschall XL', kind: 'car', vehicleClass: 'Limousine', price: 32000, requiredStars: 24, ps: 380,
     tagline: 'Oberklasse mit langem Radstand und Allrad. Schwer, komfortabel, nicht für die Rennstrecke.',
     maxSpeed: 76, accel: 10.4, brake: 26, mass: 2100, torquePeak: 480, grip: 7.05,
     modelFile: 'luxury-limousine.glb', renderFile: 'luxury-limousine.png', lengthM: 5.49, driveLabel: 'Allrad', gearboxLabel: '8-Gang',
@@ -342,7 +344,7 @@ export const VEHICLES: VehicleSpec[] = [
     hoodCamera: [0, 1.18, 1.14], cockpitCamera: [0.34, 1.1, 0.14],
   }),
   car({
-    id: 'suv', name: 'Hochsitz S', kind: 'car', vehicleClass: 'SUV', price: 27000, ps: 340,
+    id: 'suv', name: 'Hochsitz S', kind: 'car', vehicleClass: 'SUV', price: 27000, requiredStars: 12, ps: 340,
     tagline: 'Großer SUV mit Allrad und viel Gewicht. Liegt satt, ist aber kein Kurvenräuber.',
     maxSpeed: 68, accel: 10.0, brake: 25.5, mass: 2200, torquePeak: 450, grip: 7.0,
     modelFile: 'luxury-suv.glb', renderFile: 'luxury-suv.png', lengthM: 4.96, driveLabel: 'Allrad', gearboxLabel: '8-Gang',

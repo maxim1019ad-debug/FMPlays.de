@@ -9,6 +9,7 @@ import { VEHICLES, formatTopSpeed, getVehicle, vehicleModelUrl, type VehicleId }
 
 interface VollgasShowroomProps {
   money: number;
+  stars: number;
   garage: Garage;
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
   notice: string | null;
@@ -51,7 +52,7 @@ type MoveState = { fwd: boolean; back: boolean; left: boolean; right: boolean };
 const TOUCH: MoveState = { fwd: false, back: false, left: false, right: false };
 
 /** Begehbarer Schauraum: laufen mit WASD/Pfeilen oder Touch-Knöpfen, Maus/Finger zieht den Blick. */
-export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTestDrive, onDrive, onShowList, onClose }: VollgasShowroomProps) {
+export function VollgasShowroom({ money, stars, garage, testDrive, notice, onBuy, onTestDrive, onDrive, onShowList, onClose }: VollgasShowroomProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [nearId, setNearId] = useState<VehicleId | null>(null);
@@ -255,6 +256,8 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
   const nearOwned = shownCar ? ownsVehicle(garage, shownCar.id) : false;
   const nearActive = shownCar ? garage.active === shownCar.id : false;
   const nearShort = shownCar ? Math.max(0, shownCar.price - money) : 0;
+  const nearRequiredStars = shownCar?.requiredStars ?? 0;
+  const nearStarShort = Math.max(0, nearRequiredStars - stars);
   const stock = dealerStock();
 
   return (
@@ -341,8 +344,23 @@ export function VollgasShowroom({ money, garage, testDrive, notice, onBuy, onTes
             </button>
           ) : (
             <>
-              <button type="button" data-testid="vollgas-showroom-buy" disabled={nearShort > 0} onClick={() => onBuy(shownCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm disabled:opacity-45">
-                {nearShort > 0 ? `Es fehlen ${formatMoney(nearShort)}` : `Kaufen · ${formatMoney(shownCar.price)}`}
+              {nearRequiredStars > 0 && (
+                <p
+                  data-testid="vollgas-showroom-stars"
+                  className="mt-2 rounded-md border px-2 py-1.5 text-[11px] font-bold"
+                  style={nearStarShort > 0 ? { borderColor: '#b54b3c', background: '#1a211d', color: '#f3b8a8' } : { borderColor: '#2f6b4b', background: '#1a211d', color: '#9fd3b4' }}
+                >
+                  {nearStarShort > 0
+                    ? `Gesperrt: ab ${nearRequiredStars} Sternen – du hast ${stars}`
+                    : `Sterne: ab ${nearRequiredStars} – erfüllt (${stars} ★)`}
+                </p>
+              )}
+              <button type="button" data-testid="vollgas-showroom-buy" disabled={nearShort > 0 || nearStarShort > 0} onClick={() => onBuy(shownCar.id)} className="vg-btn vg-btn-primary mt-2.5 min-h-[46px] w-full text-sm disabled:opacity-45">
+                {nearStarShort > 0
+                  ? `Ab ${nearRequiredStars} Sternen – du hast ${stars}`
+                  : nearShort > 0
+                    ? `Es fehlen ${formatMoney(nearShort)}`
+                    : `Kaufen · ${formatMoney(shownCar.price)}`}
               </button>
               {nearShort === 0 && (
                 <button type="button" data-testid="vollgas-showroom-test" onClick={() => onTestDrive(shownCar.id)} className="vg-btn vg-btn-secondary mt-1.5 min-h-[42px] w-full text-xs">

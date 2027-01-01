@@ -55,17 +55,28 @@ export function ownsVehicle(garage: Garage, id: VehicleId): boolean {
 
 export type BuyResult =
   | { ok: true; garage: Garage; money: number; price: number }
-  | { ok: false; reason: 'owned' | 'not-enough-money' | 'unknown'; shortfall: number; price: number };
+  | { ok: false; reason: 'owned' | 'not-enough-money' | 'not-enough-stars' | 'unknown'; shortfall: number; missingStars: number; price: number };
 
-/** Kauft ein Fahrzeug, wenn das Geld reicht. Das neue Auto wird sofort aktiv. */
-export function buyVehicle(garage: Garage, money: number, id: VehicleId): BuyResult {
+/** v1.24: Mindeststerne für ein Fahrzeug (0, wenn keine Sperre gilt). */
+export function requiredStarsFor(id: VehicleId): number {
+  return getVehicle(id).requiredStars ?? 0;
+}
+
+/** Kauft ein Fahrzeug, wenn Geld und (falls nötig) Sterne reichen. Das neue Auto wird sofort aktiv. */
+export function buyVehicle(garage: Garage, money: number, id: VehicleId, stars = 0): BuyResult {
   const spec = getVehicle(id);
-  if (spec.id !== id) return { ok: false, reason: 'unknown', shortfall: 0, price: 0 };
+  if (spec.id !== id) return { ok: false, reason: 'unknown', shortfall: 0, missingStars: 0, price: 0 };
   const price = spec.price;
-  if (ownsVehicle(garage, id)) return { ok: false, reason: 'owned', shortfall: 0, price };
+  if (ownsVehicle(garage, id)) return { ok: false, reason: 'owned', shortfall: 0, missingStars: 0, price };
   const funds = Math.max(0, Math.floor(Number.isFinite(money) ? money : 0));
+  const starCount = Math.max(0, Math.floor(Number.isFinite(stars) ? stars : 0));
+  const requiredStars = spec.requiredStars ?? 0;
+  const missingStars = Math.max(0, requiredStars - starCount);
   if (funds < price) {
-    return { ok: false, reason: 'not-enough-money', shortfall: price - funds, price };
+    return { ok: false, reason: 'not-enough-money', shortfall: price - funds, missingStars, price };
+  }
+  if (starCount < requiredStars) {
+    return { ok: false, reason: 'not-enough-stars', shortfall: 0, missingStars, price };
   }
   return {
     ok: true,

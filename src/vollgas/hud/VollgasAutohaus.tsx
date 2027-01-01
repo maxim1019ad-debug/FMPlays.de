@@ -17,6 +17,7 @@ import {
 
 interface VollgasAutohausProps {
   money: number;
+  stars: number;
   garage: Garage;
   tuning: TuningStore;
   testDrive: { vehicleId: VehicleId; timeLeft: number } | null;
@@ -41,6 +42,7 @@ const SORTS: Array<{ key: SortKey; label: string }> = [
 /** Autohaus Kurvenwerk: Showroom oben, Datenblock, Kategorien und Karten mit echten Auto-Renderings. */
 export function VollgasAutohaus({
   money,
+  stars,
   garage,
   tuning,
   testDrive,
@@ -90,6 +92,8 @@ export function VollgasAutohaus({
   const selectedOwned = ownsVehicle(garage, selected.id);
   const selectedActive = garage.active === selected.id;
   const selectedShortfall = Math.max(0, selected.price - money);
+  const selectedRequiredStars = selected.requiredStars ?? 0;
+  const selectedStarShort = Math.max(0, selectedRequiredStars - stars);
   const data = statsFor(tuning, selected.id);
   const zero = data.zeroTuned.toFixed(1).replace('.', ',');
 
@@ -180,12 +184,23 @@ export function VollgasAutohaus({
                 </span>
               ) : selectedOwned ? (
                 <span className="text-sm" style={{ color: '#a8ada3' }}>Gekauft</span>
-              ) : selectedShortfall > 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-xs" style={{ color: '#a8ada3' }}>
-                  <Lock className="h-4 w-4" strokeWidth={1.75} /> Es fehlen {formatMoney(selectedShortfall)}
+              ) : (selectedStarShort > 0 || selectedShortfall > 0) ? (
+                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" style={{ color: '#f3b8a8' }}>
+                  {selectedStarShort > 0 && (
+                    <span data-testid="vollgas-dealer-selected-stars" className="inline-flex items-center gap-1.5">
+                      <Lock className="h-4 w-4" strokeWidth={1.75} /> Ab {selectedRequiredStars} Sternen – du hast {stars}
+                    </span>
+                  )}
+                  {selectedShortfall > 0 && (
+                    <span className="inline-flex items-center gap-1.5" style={{ color: '#a8ada3' }}>
+                      <Lock className="h-4 w-4" strokeWidth={1.75} /> Es fehlen {formatMoney(selectedShortfall)}
+                    </span>
+                  )}
                 </span>
               ) : (
-                <span className="text-xs" style={{ color: '#a8ada3' }}>Sofort verfügbar</span>
+                <span className="text-xs" style={{ color: '#a8ada3' }}>
+                  {selectedRequiredStars > 0 ? `Sterne erfüllt (${stars} ★)` : 'Sofort verfügbar'}
+                </span>
               )}
             </div>
 
@@ -204,10 +219,10 @@ export function VollgasAutohaus({
                   type="button"
                   onClick={() => onBuy(selected.id)}
                   data-testid={`vollgas-dealer-buy-${selected.id}`}
-                  disabled={Boolean(testDrive)}
+                  disabled={Boolean(testDrive) || selectedStarShort > 0}
                   className="vg-btn vg-btn-primary w-full"
                 >
-                  Kaufen für {formatMoney(selected.price)}
+                  {selectedStarShort > 0 ? `Ab ${selectedRequiredStars} Sternen – du hast ${stars}` : `Kaufen für ${formatMoney(selected.price)}`}
                 </button>
               )}
               {!selectedOwned && (
@@ -277,6 +292,8 @@ export function VollgasAutohaus({
           const active = garage.active === id;
           const isTesting = testing === id;
           const shortfall = Math.max(0, v.price - money);
+          const requiredStars = v.requiredStars ?? 0;
+          const starShort = Math.max(0, requiredStars - stars);
           const st = statsFor(tuning, id);
           const isSelected = selectedId === id;
           return (
@@ -321,6 +338,13 @@ export function VollgasAutohaus({
                       <button type="button" onClick={() => onDrive(id)} data-testid={`vollgas-dealer-drive-${id}`} className="vg-btn vg-btn-secondary ml-auto min-h-[44px] px-3 text-xs">
                         Fahren
                       </button>
+                    </>
+                  ) : starShort > 0 ? (
+                    <>
+                      <span data-testid={`vollgas-dealer-stars-${id}`} className="inline-flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: '#f3b8a8' }}>
+                        <Lock className="h-4 w-4 shrink-0" strokeWidth={1.75} /> <span className="min-w-0 break-words">Ab {requiredStars} Sternen – du hast {stars}</span>
+                      </span>
+                      <button type="button" onClick={() => setSelectedId(id)} className="vg-btn vg-btn-secondary ml-auto min-h-[44px] shrink-0 px-3 text-xs">Ansehen</button>
                     </>
                   ) : shortfall > 0 ? (
                     <>

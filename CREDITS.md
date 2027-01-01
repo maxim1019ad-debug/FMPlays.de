@@ -1,5 +1,55 @@
 # Credits – FMPlays
 
+## Vollgas v1.24 – Ruf, Sterne-Freischaltung, Tages-Challenge und Bestenliste
+
+**Sterne und Ruf:** Die Gesamtzahl kommt aus der besten Wertung je Auftrag (`totalStars`, alle 21 Aufträge).
+Daraus entsteht ein Ruf-Level mit vier Stufen: Anfänger (0 ★), Kurvenjäger (8 ★), Passfahrer (24 ★) und
+Vollgas-Legende (48 ★). Das Auftrags-Menü zeigt Name, Sterne und eine Fortschrittsleiste bis zur nächsten
+Stufe. Das Level hängt nur an echten Sternen aus Bestwerten; Geld, Käufe oder Challenges ändern es nicht.
+
+**Autos per Sternen freischalten:** Die sieben teuersten Fahrzeuge brauchen zusätzlich zum Preis Sterne:
+12 ★ für Sturm 900, Pfeil GT, Brocken 4x4 und Hochsitz S; 24 ★ für Marschall XL und Vulkan GT; 40 ★ für
+Blitz 1200. Gesperrte Autos bleiben in Liste und Schauraum sichtbar mit klarem Text („Ab 12 Sternen – du hast
+7“). `buyVehicle` prüft Geld und Sterne; alte Garagen und bereits gekaufte Autos bleiben unverändert.
+
+**Tages-Challenge mit Serie:** Pro Kalendertag genau eine Challenge, deterministisch aus vier gewählt:
+Passkurier unter 90 s, drei saubere Landungen, Rennen ohne Wandkontakt, Schanzensprung sauber. Erledigt
+gibt Bonusgeld (450–700 €), die Serie zählt hoch und reißt nach einem Tag Pause um. Alles liegt in
+`localStorage` (`fmplays_vollgas_challenge_v1`), kein Server. Saubere Landungen meldet der Engine-Callback,
+die Wandkorrekturen der Rennen stehen im Ergebnis-Payload.
+
+**Bestenliste:** Eigene Ansicht im Auftrags-Menü mit allen 21 Aufträgen, Bestwert (Zeit, Punkte, Weite,
+bester Platz), Sternen und aktuellem Bestplatz. Sortierbar nach Sterne, Zeit, Punkte und Name, scrollbar,
+am Handy ohne horizontalen Überlauf.
+
+Im Browser geprüft (Playwright, echter Dev-Server, Tastatur-Injektion, kein DEV-Erfolgs-Hook):
+- **Sterne zählen hoch:** Testbasis 35 ★ (ein gespeicherter 3★-Bestwert von Schanzensprung auf 2★ gesenkt),
+  dann Schanzensprung real gefahren: **60,6 m, 3 ★, 7,87 s**, HUD 35 → **36 ★**, +1.500 €.
+- **Challenge und Serie:** heutige Challenge „Schanzensprung sauber“ mit Test-Serie 4 Tage
+  (`lastDoneDate` 31.12.2026) → nach derselben Fahrt **Erledigt**, **+450 €** Bonus (Geld 37.645 →
+  **39.595 €**), Serie **4 → 5 Tage**, `localStorage` `{lastDoneDate:"2027-01-01",streak:5}`. Der Toast nennt
+  „Challenge +450 €“. Die anderen drei Challenge-Arten (Passkurier < 90 s, drei saubere Landungen, Rennen
+  ohne Wandkontakt) und das Reißen nach einem Tag Pause sind per Unit-Test abgedeckt.
+- **Händler gesperrt:** Blitz 1200 zeigt in Karte und Detail **„Ab 40 Sternen – du hast 36“**, Kaufknopf
+  deaktiviert; zusätzlich fehlen 20.405 €.
+- **Kauf mit genug Sternen:** Sturm 900 (ab 12 ★) mit 36 ★ für 22.000 € gekauft, Geld 39.595 → **17.595 €**,
+  Garage `[rally, keks, summ, pfeil, sturm]` – alte Autos erhalten, Toast „Gekauft: Sturm 900“.
+- **Bestenliste:** 21 Zeilen, Sortierung geprüft; **390×844:** `innerWidth/scrollWidth 390/390`, Liste
+  330/330, 0 überlaufende Elemente; **360×780:** 360/360, Liste 300/300, 0 Überläufe; Auftrags-Menü bei
+  360×780 ebenfalls 360/360 ohne Überlauf. Handy nur per CDP emuliert, kein physisches Gerät.
+
+Screenshots (selbst angesehen): `vollgas-v124-ruf-challenge.png` (Ruf Passfahrer 35 ★, Challenge offen),
+`vollgas-v124-challenge-erfolg.png` (Schanzensprung 60,6 m, 3 ★, HUD v1.24), `vollgas-v124-challenge-serie.png`
+(Ruf 36 ★, Challenge erledigt +450 €, Serie 5 Tage), `vollgas-v124-handel-gesperrt.png` (Blitz gesperrt),
+`vollgas-v124-kauf.png` (Sturm gekauft), `vollgas-v124-bestenliste.png`,
+`vollgas-v124-handy-390.png`, `vollgas-v124-handy-360.png`, `vollgas-v124-handy-menu.png`.
+Kurzer Handoff: `docs/vollgas-v124-handoff.md`.
+
+**Offen / Hinweise:** Die Challenge-Arten „drei saubere Landungen“ und „Rennen ohne Wandkontakt“ wurden nicht
+im Browser, sondern nur per Unit-Test geprüft (heutige Challenge war Schanzensprung). Die Sternsperre im
+begehbaren Schauraum ist eingebaut, im Browser aber über Autohaus-Liste und Detail geprüft. Handy nur
+emuliert; Software-WebGL im Preview.
+
 ## Vollgas v1.23 – Stuntpark flüssig, Passkurier durchgefahren, echte Touch-Fahrt
 
 Stuntpark-Optik entschlackt: Alle statischen Boxen (Fläche, Schanzen, Landerampen, Container, Masten, Tribüne)

@@ -188,6 +188,7 @@ export function VollgasMenu({
           {tab === 'autohaus' && (
             <VollgasAutohaus
               money={money}
+              stars={stars}
               garage={garage}
               tuning={tuning}
               testDrive={testDrive}

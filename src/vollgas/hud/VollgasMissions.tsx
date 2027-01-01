@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { CalendarDays, ClipboardList, Flag, MapPin, Navigation, Play, Star, Timer, Trophy, X } from 'lucide-react';
 import {
   MISSIONS,
+  dateKey,
   formatMoney,
   getMission,
   isMissionUnlocked,
@@ -11,9 +13,18 @@ import {
   type MissionType,
   type Progress,
 } from '../sim/missions.ts';
+import { reputationFor } from '../sim/reputation.ts';
+import {
+  challengeProgress,
+  dailyChallengeFor,
+  normalizeChallenge,
+  type ChallengeStore,
+} from '../sim/challenges.ts';
+import { VollgasBestenliste } from './VollgasBestenliste.tsx';
 
 interface VollgasMissionsProps {
   progress: Progress;
+  challenge: ChallengeStore;
   dailyId: string;
   activeMissionId: string | null;
   previewMissionId: string | null;
@@ -110,6 +121,7 @@ function medalLabel(medal: 'bronze' | 'silber' | 'gold' | undefined): string {
 /** Auftrags-Menü: Liste mit Ziel, Belohnung, Stufe, Bestzeiten/Medaillen und Tages-Auftrag. */
 export function VollgasMissions({
   progress,
+  challenge,
   dailyId,
   activeMissionId,
   previewMissionId,
@@ -126,6 +138,14 @@ export function VollgasMissions({
   const unlockNames = unlock
     ? MISSIONS.filter((m) => m.requiredStars === unlock.requiredStars).map((m) => m.name).join(', ')
     : '';
+  const [view, setView] = useState<'list' | 'best'>('list');
+  const rank = reputationFor(stars);
+  const today = dateKey(new Date());
+  const challengeDef = dailyChallengeFor(today);
+  const challengeStore = normalizeChallenge(challenge, today);
+  const challengeDone = challengeStore.lastDoneDate === today;
+  const challengeStep = challengeProgress(challengeDef, challengeStore, today);
+  const challengeUnit = challengeDef.kind === 'clean-landings' ? 'saubere Landungen' : '';
 
   return (
     <div
@@ -151,17 +171,33 @@ export function VollgasMissions({
               Geld, Ruhm, Bestzeiten
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Aufträge schließen"
-            data-testid="vollgas-missions-close"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {view === 'list' && (
+              <button
+                type="button"
+                onClick={() => setView('best')}
+                data-testid="vollgas-best-open"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-300/10 px-3 text-xs font-extrabold text-amber-100 hover:bg-amber-300/20"
+              >
+                <Trophy className="h-4 w-4" /> Bestenliste
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Aufträge schließen"
+              data-testid="vollgas-missions-close"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/[0.04] text-white/85 hover:bg-white/10"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
+        {view === 'best' ? (
+          <VollgasBestenliste progress={progress} onBack={() => setView('list')} />
+        ) : (
+          <>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span
             data-testid="vollgas-missions-money"
@@ -182,6 +218,64 @@ export function VollgasMissions({
           ) : (
             <span className="text-[11px] font-semibold text-emerald-300/80">Alle Aufträge freigeschaltet</span>
           )}
+        </div>
+
+        {/* v1.24: Ruf-Level aus echten Sternen */}
+        <div data-testid="vollgas-rank" className="mt-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/45">Ruf</p>
+            <p className="text-[11px] font-semibold text-white/65">
+              <span data-testid="vollgas-rank-name" className="font-extrabold text-amber-100">{rank.name}</span>
+              <span className="ml-1.5 font-mono">{stars} ★</span>
+            </p>
+          </div>
+          <div
+            data-testid="vollgas-rank-progress"
+            role="progressbar"
+            aria-valuemin={rank.minStars}
+            aria-valuemax={rank.nextMinStars ?? rank.minStars}
+            aria-valuenow={Math.min(stars, rank.nextMinStars ?? stars)}
+            aria-label={`Fortschritt Ruf ${rank.name}`}
+            className="mt-2 h-2 w-full overflow-hidden rounded-full border border-white/10 bg-black/35"
+          >
+            <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-orange-400 transition-[width]" style={{ width: `${Math.round(rank.progress * 100)}%` }} />
+          </div>
+          <p data-testid="vollgas-rank-next" className="mt-1.5 text-[11px] font-semibold text-white/55">
+            {rank.nextMinStars !== null && rank.nextName
+              ? `Noch ${rank.remaining} ★ bis ${rank.nextName} (ab ${rank.nextMinStars} ★)`
+              : 'Höchste Stufe erreicht · alle Sterne zählen'}
+          </p>
+        </div>
+
+        {/* v1.24: Tages-Challenge mit Serie */}
+        <div
+          data-testid="vollgas-challenge"
+          data-done={challengeDone ? 'true' : 'false'}
+          className={`mt-3 rounded-2xl border px-3 py-2.5 ${challengeDone ? 'border-emerald-300/45 bg-emerald-400/10' : 'border-sky-300/35 bg-sky-400/[0.07]'}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-200/80">Tages-Challenge</p>
+            <p data-testid="vollgas-challenge-streak" className="rounded-md border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-100">
+              Serie: {challengeStore.streak} {challengeStore.streak === 1 ? 'Tag' : 'Tage'}
+            </p>
+          </div>
+          <div className="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="min-w-0">
+              <p data-testid="vollgas-challenge-title" className="text-sm font-extrabold leading-tight text-white">{challengeDef.title}</p>
+              <p data-testid="vollgas-challenge-desc" className="mt-0.5 text-[11px] leading-snug text-white/60">{challengeDef.description}</p>
+            </div>
+            <span data-testid="vollgas-challenge-reward" className="shrink-0 font-mono text-xs font-black text-amber-200">
+              {challengeDone ? `Erledigt · +${formatMoney(challengeDef.reward)}` : `Bonus +${formatMoney(challengeDef.reward)}`}
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold">
+            <span data-testid="vollgas-challenge-progress" className="rounded-md border border-white/12 bg-black/25 px-1.5 py-0.5 font-mono text-white/80">
+              {challengeDef.kind === 'clean-landings'
+                ? `${challengeStep.current}/${challengeStep.target} ${challengeUnit}`
+                : challengeDone ? 'Erledigt' : 'Offen'}
+            </span>
+            <span className="text-white/45">Serie reißt bei einem Tag Pause um.</span>
+          </div>
         </div>
 
         {daily && (
@@ -329,6 +423,8 @@ export function VollgasMissions({
           „Hinfahren“ markiert den Startpunkt mit einem Pfeil auf der Straße. Bist du dort, beginnt der Auftrag.
           „Sofort starten“ setzt dich direkt an den Start. Abbrechen geht jederzeit über die Auftragsliste oder das HUD.
         </p>
+          </>
+        )}
       </section>
     </div>
   );

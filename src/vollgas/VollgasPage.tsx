@@ -6,6 +6,17 @@ import { createVollgasEngine, type VollgasEngine, type VollgasSnapshot } from '.
 import { VollgasHud, type MissionOutcome } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
+import {
+  CHALLENGE_STORAGE_KEY,
+  applyCleanLanding,
+  applyMissionChallenge,
+  dailyChallengeFor,
+  emptyChallengeStore,
+  parseChallengeStore,
+  sameChallenge,
+  serializeChallengeStore,
+  type ChallengeStore,
+} from './sim/challenges.ts';
 import { VollgasDealer } from './hud/VollgasDealer.tsx';
 import { VollgasWerkstatt } from './hud/VollgasWerkstatt.tsx';
 import {
@@ -101,6 +112,15 @@ function readProgress(): Progress {
     return parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY));
   } catch {
     return { money: 0, best: {} };
+  }
+}
+
+function readChallenge(today: string): ChallengeStore {
+  if (typeof window === 'undefined') return emptyChallengeStore(today);
+  try {
+    return parseChallengeStore(window.localStorage.getItem(CHALLENGE_STORAGE_KEY), today);
+  } catch {
+    return emptyChallengeStore(today);
   }
 }
 
@@ -262,6 +282,9 @@ export default function VollgasPage() {
   const progressRef = useRef<Progress | null>(null);
   if (!progressRef.current) progressRef.current = readProgress();
   const [save, setSave] = useState<Progress>(progressRef.current);
+  const challengeRef = useRef<ChallengeStore | null>(null);
+  if (!challengeRef.current) challengeRef.current = readChallenge(dateKey(new Date()));
+  const [challenge, setChallenge] = useState<ChallengeStore>(challengeRef.current);
   const garageRef = useRef<Garage>(initialGarageRef.current);
   const [garage, setGarage] = useState<Garage>(initialGarageRef.current);
   const [dealerOpen, setDealerOpen] = useState(false);
@@ -342,6 +365,15 @@ export default function VollgasPage() {
     }
   }, [save]);
 
+  // v1.24: Tages-Challenge und Serie in localStorage sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHALLENGE_STORAGE_KEY, serializeChallengeStore(challenge));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [challenge]);
+
   // Garage (gekaufte Fahrzeuge und aktives Fahrzeug) in localStorage sichern.
   useEffect(() => {
     try {
@@ -387,13 +419,42 @@ export default function VollgasPage() {
     setToast({ ...next, id: Date.now() });
   }, []);
 
+  const commitChallenge = useCallback((next: ChallengeStore) => {
+    challengeRef.current = next;
+    setChallenge(next);
+  }, []);
+
+  const handleCleanLanding = useCallback(() => {
+    const today = dateKey(new Date());
+    const current = challengeRef.current ?? emptyChallengeStore(today);
+    const step = applyCleanLanding(current, today);
+    if (!sameChallenge(current, step.store)) commitChallenge(step.store);
+    if (step.completed) {
+      const progress = progressRef.current ?? { money: 0, best: {} };
+      commitSave({ ...progress, money: progress.money + step.reward });
+      const def = dailyChallengeFor(today);
+      showToast({
+        kind: 'success',
+        title: 'Tages-Challenge geschafft',
+        text: `${def.title} · +${step.reward} € · Serie ${step.store.streak} ${step.store.streak === 1 ? 'Tag' : 'Tage'}`,
+      });
+    }
+  }, [commitChallenge, commitSave, showToast]);
+
   const handleMissionFinished = useCallback(
     (res: FinishPayload) => {
       if (res.reason === 'Abgebrochen') return;
       const def = getMission(res.missionId);
       if (!def) return;
       const daily = res.daily === true;
+      const today = dateKey(new Date());
       const applied = applyMissionResult(progressRef.current ?? { money: 0, best: {} }, def, res, daily);
+      const currentChallenge = challengeRef.current ?? emptyChallengeStore(today);
+      const challengeStep = applyMissionChallenge(currentChallenge, today, def, res);
+      if (!sameChallenge(currentChallenge, challengeStep.store)) commitChallenge(challengeStep.store);
+      const finalProgress = challengeStep.completed
+        ? { ...applied.progress, money: applied.progress.money + challengeStep.reward }
+        : applied.progress;
       if (def.type === 'escape' || def.type === 'courier' || (def.type === 'stunt' && def.stuntMode !== undefined)) {
         setMissionOutcome({
           missionId: def.id,
@@ -414,7 +475,7 @@ export default function VollgasPage() {
         });
       }
       if (res.success) {
-        commitSave(applied.progress);
+        commitSave(finalProgress);
         const value =
           def.type === 'drift'
             ? `${res.points ?? 0} Punkte`
@@ -428,14 +489,14 @@ export default function VollgasPage() {
         showToast({
           kind: 'success',
           title: def.type === 'rennen' ? `Rennen beendet: ${def.name}` : `Geschafft: ${def.name}`,
-          text: `+${applied.reward} € · ${res.stars} ★ · ${value}${applied.record ? ' · Neuer Rekord!' : ''}`,
+          text: `+${applied.reward} € · ${res.stars} ★ · ${value}${applied.record ? ' · Neuer Rekord!' : ''}${challengeStep.completed ? ` · Challenge +${challengeStep.reward} €` : ''}`,
           record: applied.record,
         });
       } else {
         showToast({ kind: 'fail', title: 'Nicht geschafft', text: `${def.name}: ${res.reason ?? 'Fehlschlag'} · kein Geld` });
       }
     },
-    [commitSave, showToast],
+    [commitChallenge, commitSave, showToast],
   );
 
   const handleFreeRideBank = useCallback(
@@ -525,8 +586,8 @@ export default function VollgasPage() {
     [showToast],
   );
 
-  const engineCbRef = useRef({ finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward });
-  engineCbRef.current = { finished: handleMissionFinished, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward };
+  const engineCbRef = useRef({ finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward });
+  engineCbRef.current = { finished: handleMissionFinished, clean: handleCleanLanding, freeBank: handleFreeRideBank, testEnd: handleTestDriveEnd, kmReward: handleKmReward, caught: handleCaught, npcReward: handleNpcReward };
 
   useEffect(() => {
     const detect = () => setTouch(detectTouch());
@@ -701,17 +762,21 @@ export default function VollgasPage() {
   const handleBuyVehicle = useCallback(
     (id: VehicleId) => {
       const currentGarage = garageRef.current ?? emptyGarage();
-      const currentMoney = (progressRef.current ?? { money: 0, best: {} }).money;
-      const result = buyVehicle(currentGarage, currentMoney, id);
+      const current = progressRef.current ?? { money: 0, best: {} };
+      const currentMoney = current.money;
+      const currentStars = totalStars(current);
+      const result = buyVehicle(currentGarage, currentMoney, id, currentStars);
       if (!result.ok) {
         if (result.reason === 'not-enough-money') {
           setDealerNotice(`Nicht genug Geld. Es fehlen ${formatMoney(result.shortfall)} für den ${getVehicle(id).name}.`);
+        } else if (result.reason === 'not-enough-stars') {
+          const required = getVehicle(id).requiredStars ?? 0;
+          setDealerNotice(`Nicht genug Sterne. Ab ${required} Sternen – du hast ${currentStars}.`);
         } else if (result.reason === 'owned') {
           setDealerNotice('Dieses Auto gehört dir schon.');
         }
         return;
       }
-      const current = progressRef.current ?? { money: 0, best: {} };
       commitSave({ ...current, money: result.money });
       saveGarage(result.garage);
       engineRef.current?.setVehicle(id);
@@ -1025,6 +1090,7 @@ export default function VollgasPage() {
         onVehicleChange: (id) => setVehicleId(id),
         onMoodChange: (nextMood) => setMood(nextMood),
         onMissionFinished: (result) => engineCbRef.current.finished(result),
+        onCleanLanding: () => engineCbRef.current.clean(),
         onFreeRideBank: (amount) => engineCbRef.current.freeBank(amount),
         onKmReward: (amount, km) => engineCbRef.current.kmReward(amount, km),
         onCaught: (fine, level) => engineCbRef.current.caught(fine, level),
@@ -1195,6 +1261,7 @@ export default function VollgasPage() {
       {!loading && !error && dealerOpen && (
         <VollgasDealer
           money={save.money}
+          stars={totalStars(save)}
           garage={garage}
           tuning={tuning}
           testDrive={snapshot.testDrive}
@@ -1223,6 +1290,7 @@ export default function VollgasPage() {
       {!loading && !error && missionsOpen && (
         <VollgasMissions
           progress={save}
+          challenge={challenge}
           dailyId={dailyId}
           activeMissionId={snapshot.mission?.id ?? null}
           previewMissionId={snapshot.missionTarget?.id ?? null}

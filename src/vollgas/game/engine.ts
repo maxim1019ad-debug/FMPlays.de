@@ -294,6 +294,8 @@ export interface VollgasEngineOptions {
   /** Gespräch mit einer Person bringt etwas (v1.12): Tipp, Trinkgeld oder Hinweis. */
   onNpcReward?: (reward: NpcReward) => void;
   onTestDriveEnd?: (info: { vehicleId: VehicleId; reason: 'time' | 'returned' | 'manual'; returnedTo: VehicleId }) => void;
+  /** v1.24: Eine saubere Landung im Stuntpark (für die Tages-Challenge). */
+  onCleanLanding?: () => void;
 }
 
 export interface VollgasEngine {
@@ -1496,12 +1498,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       });
     }
     // Falls die Landestelle doch in einer Wand oder ausserhalb liegt: sicher zuruecksetzen.
-    if (world && world.isBlocked(state.x, state.z)) {
+    const blockedLanding = Boolean(world && world.isBlocked(state.x, state.z));
+    if (blockedLanding) {
       resetVehicleState(state, respawnPose(state.x, state.z), spec);
       jump.y = 0;
       landingSkew = 0;
       snapCamera = true;
     }
+    if (grade.clean && !blockedLanding) options.onCleanLanding?.();
     ySmooth = bergHeightAt(state.x, state.z) + stuntSurfaceHeightAt(state.x, state.z);
   };
 
@@ -1990,6 +1994,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           place: rr.place,
           prize: raceOutcome.prize,
           daily: raceDaily,
+          wallCorrections: raceSession.wallCorrections,
         };
         options.onMissionFinished?.(res);
       }

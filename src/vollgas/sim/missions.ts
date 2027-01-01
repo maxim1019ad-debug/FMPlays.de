@@ -614,6 +614,8 @@ export interface FinishPayload {
   /** Rennen: Platz 1..4 und ausgezahltes Preisgeld. */
   place?: number;
   prize?: number;
+  /** v1.24: Anzahl der Wandkorrekturen im Rennen (für die Tages-Challenge). */
+  wallCorrections?: number;
   reason?: string;
   /** Auftrag war der Tages-Auftrag (zahlt doppelt). */
   daily?: boolean;

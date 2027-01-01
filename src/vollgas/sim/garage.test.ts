@@ -10,6 +10,7 @@ import {
   emptyGarage,
   ownsVehicle,
   parseGarage,
+  requiredStarsFor,
   selectVehicle,
   serializeGarage,
   startTestDrive,
@@ -140,13 +141,62 @@ describe('Kaufen und Geldabzug', () => {
       expect(r.reason).toBe('not-enough-money');
       expect(r.shortfall).toBe(6000);
     }
-    const rich = buyVehicle(emptyGarage(), 30000, 'pfeil');
+    const rich = buyVehicle(emptyGarage(), 30000, 'pfeil', 12);
     expect(rich.ok).toBe(true);
     if (rich.ok) {
       expect(rich.money).toBe(5000);
       expect(rich.garage.active).toBe('pfeil');
       expect(ownsVehicle(rich.garage, 'pfeil')).toBe(true);
     }
+  });
+
+  it('die teuersten Fahrzeuge brauchen zusätzlich Sterne', () => {
+    const tiers = [
+      ['sturm', 12], ['pfeil', 12], ['brocken', 12], ['suv', 12],
+      ['limo', 24], ['vulkan', 24], ['blitz', 40],
+    ] as const;
+    for (const [id, stars] of tiers) {
+      expect(getVehicle(id).requiredStars).toBe(stars);
+      expect(requiredStarsFor(id)).toBe(stars);
+    }
+    for (const id of ['rally', 'floh', 'motorcycle', 'coupe90', 'bison', 'keks', 'sedan', 'van', 'summ', 'lore'] as const) {
+      expect(requiredStarsFor(id)).toBe(0);
+    }
+
+    // Genug Geld, aber zu wenige Sterne: klare Auskunft, nichts wird abgezogen.
+    const locked = buyVehicle(emptyGarage(), 30000, 'pfeil', 7);
+    expect(locked.ok).toBe(false);
+    if (!locked.ok) {
+      expect(locked.reason).toBe('not-enough-stars');
+      expect(locked.shortfall).toBe(0);
+      expect(locked.missingStars).toBe(5);
+      expect(locked.price).toBe(25000);
+    }
+    // Mit genug Sternen geht der Kauf durch und zieht nur Geld ab.
+    const bought = buyVehicle(emptyGarage(), 30000, 'pfeil', 12);
+    expect(bought.ok).toBe(true);
+    if (bought.ok) {
+      expect(bought.money).toBe(5000);
+      expect(bought.garage.owned).toEqual(['rally', 'pfeil']);
+    }
+    const topLocked = buyVehicle(emptyGarage(), 60000, 'blitz', 39);
+    expect(topLocked.ok).toBe(false);
+    if (!topLocked.ok) {
+      expect(topLocked.reason).toBe('not-enough-stars');
+      expect(topLocked.missingStars).toBe(1);
+    }
+    const topBought = buyVehicle(emptyGarage(), 60000, 'blitz', 40);
+    expect(topBought.ok).toBe(true);
+  });
+
+  it('alte Garagen bleiben erhalten, auch wenn ein Auto Sterne bräuchte', () => {
+    const legacy = parseGarage(JSON.stringify({ v: 1, owned: ['rally', 'pfeil'], active: 'pfeil' }));
+    expect(legacy.owned).toEqual(['rally', 'pfeil']);
+    expect(legacy.active).toBe('pfeil');
+    expect(ownsVehicle(legacy, 'pfeil')).toBe(true);
+    const again = buyVehicle(legacy, 999999, 'pfeil', 0);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.reason).toBe('owned');
   });
 
   it('wählt nur Fahrzeuge im Besitz aus', () => {
