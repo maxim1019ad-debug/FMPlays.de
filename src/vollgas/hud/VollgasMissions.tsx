@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, ClipboardList, Flag, MapPin, Navigation, Play, Star, Timer, Trophy, X } from 'lucide-react';
+import { CalendarDays, ClipboardList, Flag, Lock, MapPin, Navigation, Play, Star, Timer, Trophy, X } from 'lucide-react';
 import {
   MISSIONS,
   dateKey,
@@ -15,6 +15,18 @@ import {
 } from '../sim/missions.ts';
 import { reputationFor } from '../sim/reputation.ts';
 import {
+  LEAGUES,
+  LEAGUE_IDS,
+  canStartLeagueRace,
+  leagueLockText,
+  leagueProgress,
+  leagueStandings,
+  leagueUnlocked,
+  nextRaceIndex,
+  type ChampionshipStore,
+  type LeagueId,
+} from '../sim/championship.ts';
+import {
   challengeProgress,
   dailyChallengeFor,
   normalizeChallenge,
@@ -24,6 +36,8 @@ import { VollgasBestenliste } from './VollgasBestenliste.tsx';
 
 interface VollgasMissionsProps {
   progress: Progress;
+  championship: ChampionshipStore;
+  onStartLeagueRace: (leagueId: LeagueId, raceIndex: number) => void;
   challenge: ChallengeStore;
   dailyId: string;
   activeMissionId: string | null;
@@ -121,6 +135,8 @@ function medalLabel(medal: 'bronze' | 'silber' | 'gold' | undefined): string {
 /** Auftrags-Menü: Liste mit Ziel, Belohnung, Stufe, Bestzeiten/Medaillen und Tages-Auftrag. */
 export function VollgasMissions({
   progress,
+  championship,
+  onStartLeagueRace,
   challenge,
   dailyId,
   activeMissionId,
@@ -195,7 +211,7 @@ export function VollgasMissions({
         </div>
 
         {view === 'best' ? (
-          <VollgasBestenliste progress={progress} onBack={() => setView('list')} />
+          <VollgasBestenliste progress={progress} championship={championship} onBack={() => setView('list')} />
         ) : (
           <>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -275,6 +291,131 @@ export function VollgasMissions({
                 : challengeDone ? 'Erledigt' : 'Offen'}
             </span>
             <span className="text-white/45">Serie reißt bei einem Tag Pause um.</span>
+          </div>
+        </div>
+
+        {/* v1.27: Meisterschaften – drei eigene Kacheln mit Rennen, Tabelle und Titel */}
+        <div data-testid="vollgas-leagues" className="mt-4">
+          <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-0.5">
+            <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200/85">
+              <Trophy className="h-4 w-4" /> Meisterschaften
+            </p>
+            <p className="text-[10px] font-semibold text-white/50">Je 3 Rennen · Punkte 10 / 7 / 5 / 3</p>
+          </div>
+          <div className="mt-2 space-y-2">
+            {LEAGUE_IDS.map((leagueId) => {
+              const def = LEAGUES[leagueId];
+              const unlocked = leagueUnlocked(leagueId, stars);
+              const league = leagueProgress(championship, leagueId);
+              const standings = leagueStandings(leagueId, championship);
+              const nextIndex = nextRaceIndex(leagueId, championship);
+              return (
+                <article
+                  key={leagueId}
+                  data-testid={`vollgas-league-${leagueId}`}
+                  data-locked={unlocked ? 'false' : 'true'}
+                  data-title={league.title ? 'true' : 'false'}
+                  className={`rounded-2xl border p-3 ${unlocked ? 'border-amber-300/25 bg-white/[0.035]' : 'border-white/[0.07] bg-white/[0.015]'}`}
+                >
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="text-base font-extrabold leading-tight text-white">{def.name}</h3>
+                    <span className="rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/70">
+                      {def.trackName}
+                    </span>
+                    <span className="ml-auto font-mono text-xs font-black text-amber-200">+{formatMoney(def.prize)}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-semibold text-white/55">
+                    Meistertitel: {def.title} · {def.races.length} Rennen
+                  </p>
+                  {!unlocked ? (
+                    <div
+                      data-testid={`vollgas-league-${leagueId}-lock`}
+                      className="mt-2 flex items-center gap-2 rounded-xl border border-amber-300/25 bg-amber-300/[0.06] px-3 py-2 text-xs font-extrabold text-amber-100"
+                    >
+                      <Lock className="h-4 w-4 shrink-0" /> {leagueLockText(leagueId, stars)}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-2 space-y-1.5">
+                        {def.races.map((race, raceIndex) => {
+                          const rec = league.races[raceIndex];
+                          const isNext = !rec && raceIndex === nextIndex;
+                          return (
+                            <div
+                              key={race.index}
+                              data-testid={`vollgas-league-${leagueId}-race-${raceIndex}`}
+                              data-state={rec ? 'done' : isNext ? 'next' : 'locked'}
+                              className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border px-2.5 py-2 text-[11px] ${
+                                rec ? 'border-white/8 bg-black/20' : isNext ? 'border-amber-300/40 bg-amber-300/[0.07]' : 'border-white/[0.06] bg-black/10'
+                              }`}
+                            >
+                              <span className="min-w-0 flex-1 basis-[45%]">
+                                <span className="block truncate text-xs font-extrabold text-white">
+                                  Rennen {raceIndex + 1} · {race.name}
+                                </span>
+                                <span className="block text-[10px] font-semibold text-white/45">
+                                  {race.laps} {race.laps === 1 ? 'Runde' : 'Runden'} · {race.level}
+                                </span>
+                              </span>
+                              {rec ? (
+                                <span data-testid={`vollgas-league-${leagueId}-race-${raceIndex}-result`} className="shrink-0 font-mono text-[10px] font-bold text-emerald-200">
+                                  {rec.place}. Platz · +{rec.points} P · {rec.time.toFixed(2).replace('.', ',')} s
+                                </span>
+                              ) : isNext ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onStartLeagueRace(leagueId, raceIndex)}
+                                  data-testid={`vollgas-league-${leagueId}-race-${raceIndex}-start`}
+                                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-3 text-xs font-extrabold text-[#1a1206] hover:from-amber-200 hover:to-orange-300"
+                                >
+                                  <Play className="h-4 w-4" /> Starten
+                                </button>
+                              ) : (
+                                <span data-testid={`vollgas-league-${leagueId}-race-${raceIndex}-locked`} className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold text-white/40">
+                                  <Lock className="h-3 w-3" /> Zuerst Rennen {raceIndex} fahren
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div data-testid={`vollgas-league-${leagueId}-table`} className="mt-2 overflow-hidden rounded-xl border border-white/10 bg-black/25">
+                        <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.14em] text-white/45">
+                          <span>Gesamtwertung</span>
+                          <span>Punkte</span>
+                        </div>
+                        {standings.map((row) => (
+                          <div
+                            key={row.key}
+                            data-testid={`vollgas-league-${leagueId}-row-${row.key}`}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs ${row.isPlayer ? 'bg-amber-300/10 font-extrabold text-amber-100' : 'text-white/75'}`}
+                          >
+                            <span className="min-w-0 truncate">
+                              <span className="mr-1.5 font-mono text-[10px] text-white/45">{row.place}.</span>
+                              {row.name}
+                              <span className="ml-1.5 font-mono text-[9px] text-white/35">
+                                ({row.racePoints.map((p, i) => (league.races[i] ? p : '–')).join(' · ')})
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono font-black">{row.points} P</span>
+                          </div>
+                        ))}
+                      </div>
+                      {league.title && (
+                        <div data-testid={`vollgas-league-${leagueId}-title`} className="mt-2 flex items-center gap-2 rounded-xl border border-amber-300/45 bg-amber-300/10 px-3 py-2 text-xs font-extrabold text-amber-100">
+                          <Trophy className="h-4 w-4 shrink-0 text-amber-300" /> Meistertitel: {def.title} · +{formatMoney(def.prize)} erhalten
+                        </div>
+                      )}
+                      {league.races.every((r) => r !== null) && !league.title && (
+                        <p data-testid={`vollgas-league-${leagueId}-no-title`} className="mt-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[11px] font-semibold text-white/60">
+                          Liga beendet · kein Meistertitel. Die Gesamtwertung steht in der Tabelle.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </div>
 

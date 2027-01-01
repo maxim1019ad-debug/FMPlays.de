@@ -79,6 +79,7 @@ import { onHighway } from '../sim/highway.ts';
 import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
 import { createPoliceVisuals, type PoliceVisuals } from './policeVisual.ts';
 import { RaceSession, projectOnRoute, racePrize, routePoseAt, type RaceHud, type RaceResult } from '../sim/race.ts';
+import { championshipRaceMission, type LeagueId } from '../sim/championship.ts';
 import {
   VEHICLES,
   formatSpeedKmh,
@@ -371,6 +372,8 @@ export interface VollgasEngine {
   setVolume(volume: number): void;
   /** Startet einen Auftrag sofort am Startpunkt (Teleport). */
   startMission(id: string, daily?: boolean): void;
+  /** v1.27: Startet ein Meisterschafts-Rennen (Liga und Rennen 0..2). */
+  startChampionshipRace(leagueId: LeagueId, raceIndex: number): void;
   /** Markiert den Startpunkt eines Auftrags, damit Max hinfahren kann. */
   setMissionTarget(id: string | null, daily?: boolean): void;
   /** Bricht den laufenden Auftrag ab (ohne Belohnung). */
@@ -486,6 +489,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setMuted: noop,
       setVolume: noop,
       startMission: noop,
+      startChampionshipRace: noop,
       setMissionTarget: noop,
       abortMission: noop,
       bankFreeRide: () => 0,
@@ -2184,6 +2188,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           prize: raceOutcome.prize,
           daily: raceDaily,
           wallCorrections: raceSession.wallCorrections,
+          order: rr.order,
+          championship: raceDef.championship,
         };
         options.onMissionFinished?.(res);
       }
@@ -2716,6 +2722,14 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       bankFreeRideInternal();
       clearRace();
       beginMission(def, daily);
+      pushSnapshot();
+    },
+    startChampionshipRace: (leagueId: LeagueId, raceIndex: number) => {
+      const def = championshipRaceMission(leagueId, raceIndex);
+      if (!def || missionRun.status === 'running') return;
+      bankFreeRideInternal();
+      clearRace();
+      beginMission(def, false);
       pushSnapshot();
     },
     setMissionTarget: (id: string | null, daily = false) => {

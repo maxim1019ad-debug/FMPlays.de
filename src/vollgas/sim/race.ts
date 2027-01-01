@@ -333,6 +333,8 @@ export interface RaceResult {
   timeUsed: number;
   stars: number;
   total: number;
+  /** v1.27: Zielreihenfolge (Gegner 0..2, Spieler 3) für die Meisterschaftstabelle. */
+  order: number[];
 }
 
 export interface RaceHud {
@@ -511,11 +513,13 @@ export class RaceSession {
     this.playerFinishTime = this.elapsed;
     this.phase = 'finished';
     const place = this.playerPlace();
+    const order = this.standings().map((entry) => entry.index);
     this.result = {
       place,
       timeUsed: this.elapsed,
       stars: starsForRacePlace(place),
       total: AI_COUNT + 1,
+      order,
     };
     // Restliche Gegner für die Endwertung hinter dem Spieler einsortieren.
     for (const r of this.racers) {

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Trophy, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { hasAnyTuning, statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
 import { conditionFor, type DamageStore } from '../sim/damage.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud, type MissionType } from '../sim/missions.ts';
 import type { StuntMode } from '../sim/stuntpark.ts';
+import type { ChampionshipOutcome } from '../sim/championship.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
@@ -65,6 +66,10 @@ interface VollgasHudProps {
   /** Rennen: nach dem Ziel neu starten oder verlassen. */
   onRestartRace: () => void;
   onLeaveRace: () => void;
+  /** Meisterschaften (v1.27): Ergebnis-Overlay mit Punkten, Tabelle und Meistertitel. */
+  championshipOutcome: ChampionshipOutcome | null;
+  onNextChampionshipRace: () => void;
+  onLeaveChampionship: () => void;
   /** Auftrags-Auswertung (v1.20): Fluchtfahrt und Kurierhatz mit Neustart ohne Reload. */
   missionOutcome: MissionOutcome | null;
   onRestartMission: () => void;
@@ -347,6 +352,9 @@ export function VollgasHud({
   onEndTestDrive,
   onRestartRace,
   onLeaveRace,
+  championshipOutcome,
+  onNextChampionshipRace,
+  onLeaveChampionship,
   missionOutcome,
   onRestartMission,
   onLeaveMission,
@@ -621,7 +629,7 @@ export function VollgasHud({
       )}
 
       {/* Zielauswertung mit Platz, Preisgeld und Neustart */}
-      {snapshot.race && snapshot.race.phase === 'finished' && snapshot.raceResult && (
+      {!championshipOutcome && snapshot.race && snapshot.race.phase === 'finished' && snapshot.raceResult && (
         <div data-testid="vollgas-race-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center bg-[#101513]/70 p-4">
           <div className="w-full max-w-sm rounded-lg border border-[#2f3b34] bg-[#1a211d] p-5 text-center">
             <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#c6a15b]">Ziel · {snapshot.race.routeName}</p>
@@ -671,6 +679,104 @@ export function VollgasHud({
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f3b34] bg-[#101513] px-4 text-xs font-extrabold text-[#f3efe4] hover:border-[#a8ada3]"
               >
                 Fertig · zurück zur freien Fahrt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* v1.27: Meisterschafts-Auswertung – Punkte, Tabelle, Meistertitel mit Pokal und Preisgeld */}
+      {championshipOutcome && (
+        <div data-testid="vollgas-championship-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center overflow-y-auto bg-[#101513]/75 p-3 sm:p-4">
+          <div className="my-auto w-full max-w-sm rounded-lg border border-[#2f3b34] bg-[#1a211d] p-4 text-center sm:p-5">
+            <p className="flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c6a15b]">
+              <Trophy className="h-4 w-4" /> Meisterschaft · {championshipOutcome.leagueName}
+            </p>
+            {championshipOutcome.completed && championshipOutcome.champion ? (
+              <>
+                <h2 data-testid="vollgas-championship-title" className="mt-1 font-display text-4xl font-extrabold italic leading-none text-[#f3efe4]">
+                  Meistertitel
+                </h2>
+                <p data-testid="vollgas-championship-title-name" className="mt-1 text-base font-extrabold text-[#c6a15b]">
+                  {championshipOutcome.title}
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 data-testid="vollgas-championship-race-name" className="mt-1 font-display text-3xl font-extrabold italic leading-tight text-[#f3efe4]">
+                  {championshipOutcome.raceName}
+                </h2>
+                <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a8ada3]">
+                  Rennen {championshipOutcome.raceIndex + 1} von 3 · {championshipOutcome.completed ? 'Liga beendet' : 'geschafft'}
+                </p>
+              </>
+            )}
+            <div className="mt-3 grid grid-cols-3 gap-2 text-left">
+              <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-2.5 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#a8ada3]">Platz</p>
+                <p data-testid="vollgas-championship-place" className="font-mono text-lg font-black text-[#f3efe4]">{championshipOutcome.place}.</p>
+              </div>
+              <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-2.5 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#a8ada3]">Punkte</p>
+                <p data-testid="vollgas-championship-points" className="font-mono text-lg font-black text-[#c6a15b]">+{championshipOutcome.points}</p>
+              </div>
+              <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-2.5 py-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#a8ada3]">Zeit</p>
+                <p data-testid="vollgas-championship-time" className="font-mono text-sm font-black leading-7 text-[#f3efe4]">{formatHudTime(championshipOutcome.timeUsed)} s</p>
+              </div>
+            </div>
+            {championshipOutcome.completed && championshipOutcome.champion && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#c6a15b]/50 bg-[#c6a15b]/10 px-3 py-2 text-left">
+                <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#c6a15b]">
+                  <Trophy className="h-5 w-5 shrink-0" /> Meisterprämie
+                </span>
+                <span data-testid="vollgas-championship-bonus" className="font-mono text-lg font-black text-[#c6a15b]">+{formatMoney(championshipOutcome.bonus)}</span>
+              </div>
+            )}
+            <div data-testid="vollgas-championship-table" className="mt-3 overflow-hidden rounded-lg border border-[#2f3b34] bg-[#101513]">
+              <div className="flex items-center justify-between border-b border-[#2f3b34] px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">
+                <span>Gesamtwertung</span>
+                <span>Punkte</span>
+              </div>
+              {championshipOutcome.standings.map((row) => (
+                <div
+                  key={row.key}
+                  data-testid={`vollgas-championship-row-${row.key}`}
+                  className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs ${row.isPlayer ? 'bg-[#2f6b4b]/35 font-extrabold text-[#f3efe4]' : 'text-[#d7d9d2]'}`}
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="mr-1.5 font-mono text-[10px] text-[#c6a15b]">{row.place}.</span>
+                    {row.name}
+                  </span>
+                  <span className="shrink-0 font-mono font-black">{row.points} P</span>
+                </div>
+              ))}
+            </div>
+            <p data-testid="vollgas-championship-status" className="mt-2 text-[11px] font-semibold leading-snug text-[#a8ada3]">
+              {championshipOutcome.completed
+                ? championshipOutcome.champion
+                  ? `Meistertitel ${championshipOutcome.title} · ${championshipOutcome.totalPoints} Punkte · in der Bestenliste eingetragen`
+                  : `Liga beendet · Platz ${championshipOutcome.standings.find((s) => s.isPlayer)?.place ?? 4} · kein Meistertitel`
+                : `Gesamt ${championshipOutcome.totalPoints} Punkte · Rennen ${championshipOutcome.nextRaceIndex + 1} von 3 als Nächstes`}
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              {!championshipOutcome.completed && (
+                <button
+                  type="button"
+                  onClick={onNextChampionshipRace}
+                  data-testid="vollgas-championship-next"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f6b4b] bg-[#2f6b4b] px-4 text-sm font-extrabold text-[#f3efe4] hover:bg-[#386f52]"
+                >
+                  <Flag className="h-4 w-4" /> Weiter zu Rennen {championshipOutcome.nextRaceIndex + 1}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onLeaveChampionship}
+                data-testid="vollgas-championship-leave"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-[#2f3b34] bg-[#101513] px-4 text-xs font-extrabold text-[#f3efe4] hover:border-[#a8ada3]"
+              >
+                {championshipOutcome.completed ? 'Fertig · zurück zur freien Fahrt' : 'Verlassen'}
               </button>
             </div>
           </div>

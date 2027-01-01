@@ -65,6 +65,17 @@ import {
   type FinishPayload,
   type Progress,
 } from './sim/missions.ts';
+import {
+  CHAMPIONSHIP_STORAGE_KEY,
+  applyLeagueRace,
+  canStartLeagueRace,
+  emptyChampionshipStore,
+  parseChampionshipStore,
+  serializeChampionshipStore,
+  type ChampionshipOutcome,
+  type ChampionshipStore,
+  type LeagueId,
+} from './sim/championship.ts';
 import { TouchControls } from './hud/TouchControls.tsx';
 import type { NpcReward } from './sim/npcs.ts';
 import { fuelProfile, rangeKm, refuelPlan, type StationNearInfo } from './sim/fuel.ts';
@@ -164,6 +175,15 @@ function readDamage(): DamageStore {
     return parseDamageStore(window.localStorage.getItem(DAMAGE_STORAGE_KEY));
   } catch {
     return emptyDamageStore();
+  }
+}
+
+function readChampionship(): ChampionshipStore {
+  if (typeof window === 'undefined') return emptyChampionshipStore();
+  try {
+    return parseChampionshipStore(window.localStorage.getItem(CHAMPIONSHIP_STORAGE_KEY));
+  } catch {
+    return emptyChampionshipStore();
   }
 }
 
@@ -303,6 +323,10 @@ export default function VollgasPage() {
   const progressRef = useRef<Progress | null>(null);
   if (!progressRef.current) progressRef.current = readProgress();
   const [save, setSave] = useState<Progress>(progressRef.current);
+  const championshipRef = useRef<ChampionshipStore | null>(null);
+  if (!championshipRef.current) championshipRef.current = readChampionship();
+  const [championship, setChampionship] = useState<ChampionshipStore>(championshipRef.current);
+  const [championshipOutcome, setChampionshipOutcome] = useState<ChampionshipOutcome | null>(null);
   const challengeRef = useRef<ChallengeStore | null>(null);
   if (!challengeRef.current) challengeRef.current = readChallenge(dateKey(new Date()));
   const [challenge, setChallenge] = useState<ChallengeStore>(challengeRef.current);
@@ -354,6 +378,10 @@ export default function VollgasPage() {
   const saveDamage = useCallback((next: DamageStore) => {
     damageRef.current = next;
     setDamage(next);
+  }, []);
+  const saveChampionship = useCallback((next: ChampionshipStore) => {
+    championshipRef.current = next;
+    setChampionship(next);
   }, []);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -428,6 +456,15 @@ export default function VollgasPage() {
     }
   }, [damage]);
 
+  // v1.27: Meisterschaften (gefahrene Rennen, Punkte, Titel) in eigenem Schlüssel sichern.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHAMPIONSHIP_STORAGE_KEY, serializeChampionshipStore(championship));
+    } catch {
+      // Speichern ist optional.
+    }
+  }, [championship]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 5200);
@@ -480,6 +517,48 @@ export default function VollgasPage() {
   const handleMissionFinished = useCallback(
     (res: FinishPayload) => {
       if (res.reason === 'Abgebrochen') return;
+      // v1.27: Meisterschafts-Rennen zählen für die Liga, nicht für die Auftragsliste.
+      if (res.championship && res.place) {
+        const { leagueId, raceIndex } = res.championship;
+        const leagueResult = applyLeagueRace(championshipRef.current ?? emptyChampionshipStore(), leagueId, raceIndex, {
+          place: res.place,
+          timeUsed: res.timeUsed ?? 0,
+          order: res.order,
+        });
+        if (!leagueResult.ok) return;
+        saveChampionship(leagueResult.store);
+        if (leagueResult.bonus > 0) {
+          const current = progressRef.current ?? { money: 0, best: {} };
+          commitSave({ ...current, money: current.money + leagueResult.bonus });
+        }
+        const league = leagueResult.league;
+        setMissionOutcome(null);
+        setChampionshipOutcome({
+          leagueId,
+          leagueName: league.name,
+          raceIndex,
+          raceName: league.races[raceIndex]?.name ?? `Rennen ${raceIndex + 1}`,
+          place: leagueResult.record?.place ?? res.place,
+          timeUsed: res.timeUsed ?? 0,
+          points: leagueResult.points,
+          totalPoints: leagueResult.totalPoints,
+          standings: leagueResult.standings,
+          completed: leagueResult.completed,
+          champion: leagueResult.champion,
+          title: league.title,
+          titleAwarded: leagueResult.titleAwarded,
+          bonus: leagueResult.bonus,
+          nextRaceIndex: leagueResult.nextRaceIndex,
+        });
+        if (leagueResult.titleAwarded) {
+          showToast({
+            kind: 'success',
+            title: `Meistertitel: ${league.title}`,
+            text: `+${formatMoney(leagueResult.bonus)} € · ${leagueResult.totalPoints} Punkte · Eintrag in der Bestenliste`,
+          });
+        }
+        return;
+      }
       const def = getMission(res.missionId);
       if (!def) return;
       const daily = res.daily === true;
@@ -532,7 +611,7 @@ export default function VollgasPage() {
         showToast({ kind: 'fail', title: 'Nicht geschafft', text: `${def.name}: ${res.reason ?? 'Fehlschlag'} · kein Geld` });
       }
     },
-    [commitChallenge, commitSave, showToast],
+    [commitChallenge, commitSave, saveChampionship, showToast],
   );
 
   const handleFreeRideBank = useCallback(
@@ -727,10 +806,44 @@ export default function VollgasPage() {
     [dailyId],
   );
 
+  const handleStartLeagueRace = useCallback((leagueId: LeagueId, raceIndex: number) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const stars = totalStars(saveRef.current);
+    if (!canStartLeagueRace(championshipRef.current ?? emptyChampionshipStore(), leagueId, raceIndex, stars)) return;
+    setChampionshipOutcome(null);
+    setMissionOutcome(null);
+    engine.startChampionshipRace(leagueId, raceIndex);
+    setMissionsOpen(false);
+    engine.startAudio();
+    engine.setPaused(false);
+    setMenuMode(null);
+  }, []);
+
+  const handleNextChampionshipRace = useCallback(() => {
+    const outcome = championshipOutcome;
+    const engine = engineRef.current;
+    if (!outcome || outcome.completed || !engine) return;
+    const next = outcome.raceIndex + 1;
+    const stars = totalStars(saveRef.current);
+    if (!canStartLeagueRace(championshipRef.current ?? emptyChampionshipStore(), outcome.leagueId, next, stars)) return;
+    setChampionshipOutcome(null);
+    engine.startChampionshipRace(outcome.leagueId, next);
+    engine.startAudio();
+    engine.setPaused(false);
+    setMenuMode(null);
+  }, [championshipOutcome]);
+
+  const handleLeaveChampionship = useCallback(() => {
+    setChampionshipOutcome(null);
+    engineRef.current?.abortMission();
+  }, []);
+
   const handleAbortMission = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     setMissionOutcome(null);
+    setChampionshipOutcome(null);
     const active = snapshotRef.current.mission;
     const race = snapshotRef.current.race;
     if (active) {
@@ -1095,7 +1208,7 @@ export default function VollgasPage() {
     },
     camera: () => handleCycleCamera(),
     reset: () => {
-      if (menuModeRef.current === null) engineRef.current?.resetVehicle();
+      if (menuModeRef.current === null && !championshipOutcome) engineRef.current?.resetVehicle();
     },
     garage: () => handleToggleGarage(),
     interact: () => {
@@ -1262,6 +1375,9 @@ export default function VollgasPage() {
             onEndTestDrive={handleEndTestDrive}
             onRestartRace={() => engineRef.current?.restartRace()}
             onLeaveRace={() => engineRef.current?.abortMission()}
+            championshipOutcome={championshipOutcome}
+            onNextChampionshipRace={handleNextChampionshipRace}
+            onLeaveChampionship={handleLeaveChampionship}
             missionOutcome={missionOutcome}
             onRestartMission={handleRestartMissionOutcome}
             onLeaveMission={handleLeaveMissionOutcome}
@@ -1363,6 +1479,8 @@ export default function VollgasPage() {
       {!loading && !error && missionsOpen && (
         <VollgasMissions
           progress={save}
+          championship={championship}
+          onStartLeagueRace={handleStartLeagueRace}
           challenge={challenge}
           dailyId={dailyId}
           activeMissionId={snapshot.mission?.id ?? null}

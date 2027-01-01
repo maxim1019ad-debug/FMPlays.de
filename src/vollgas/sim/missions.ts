@@ -50,6 +50,8 @@ export interface MissionDef {
   raceTrack?: RaceRouteId;
   laps?: number;
   raceLevel?: RaceLevel;
+  /** v1.27: Meisterschafts-Rennen (Liga und Rennen 0..2); nicht in MISSIONS gelistet. */
+  championship?: { leagueId: 'stadt' | 'hafen' | 'berg'; raceIndex: number };
   /** Stuntpark (v1.22): Art des Stunt-Auftrags und welche Schanze zaehlt. */
   stuntMode?: StuntMode;
   rampId?: StuntRampId;
@@ -616,6 +618,10 @@ export interface FinishPayload {
   prize?: number;
   /** v1.24: Anzahl der Wandkorrekturen im Rennen (für die Tages-Challenge). */
   wallCorrections?: number;
+  /** v1.27: Zielreihenfolge im Rennen (Gegner 0..2, Spieler 3) für die Meisterschaftstabelle. */
+  order?: number[];
+  /** v1.27: Meisterschafts-Rennen (Liga und Rennen 0..2). */
+  championship?: { leagueId: 'stadt' | 'hafen' | 'berg'; raceIndex: number };
   reason?: string;
   /** Auftrag war der Tages-Auftrag (zahlt doppelt). */
   daily?: boolean;

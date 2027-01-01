@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Star, Trophy } from 'lucide-react';
 import { MISSIONS, formatMoney, type BestEntry, type MissionDef, type MissionType, type Progress } from '../sim/missions.ts';
+import {
+  LEAGUES,
+  LEAGUE_IDS,
+  leagueProgress,
+  leagueStandings,
+  type ChampionshipStore,
+} from '../sim/championship.ts';
 
 const TYPE_LABEL: Record<MissionType, string> = {
   race: 'Zeitrennen',
@@ -15,6 +22,7 @@ const TYPE_LABEL: Record<MissionType, string> = {
 
 interface VollgasBestenlisteProps {
   progress: Progress;
+  championship: ChampionshipStore;
   onBack: () => void;
 }
 
@@ -64,7 +72,7 @@ function sortNumber(value: number | undefined, fallback: number): number {
 }
 
 /** v1.24: Bestenliste aller Aufträge, sortierbar, scrollbar, schmal genug für 360 px. */
-export function VollgasBestenliste({ progress, onBack }: VollgasBestenlisteProps) {
+export function VollgasBestenliste({ progress, championship, onBack }: VollgasBestenlisteProps) {
   const [sort, setSort] = useState<SortKey>('stars');
   const rows = useMemo(() => {
     const list = MISSIONS.map((def) => {
@@ -90,6 +98,14 @@ export function VollgasBestenliste({ progress, onBack }: VollgasBestenlisteProps
 
   const totalStars = rows.reduce((sum, row) => sum + row.stars, 0);
   const withRecord = rows.filter((row) => row.entry).length;
+  // v1.27: Meistertitel und Ligen-Wertungen als eigene Einträge in der Bestenliste.
+  const leagueRows = LEAGUE_IDS.map((id) => {
+    const def = LEAGUES[id];
+    const league = leagueProgress(championship, id);
+    const standings = leagueStandings(id, championship);
+    return { id, def, league, standings };
+  }).filter((row) => row.league.races.some((r) => r !== null) || row.league.title);
+  const titleCount = leagueRows.filter((row) => row.league.title).length;
 
   return (
     <div data-testid="vollgas-best-view" className="mt-3 min-w-0">
@@ -111,6 +127,54 @@ export function VollgasBestenliste({ progress, onBack }: VollgasBestenlisteProps
         >
           <ArrowLeft className="h-4 w-4" /> Aufträge
         </button>
+      </div>
+
+      <div data-testid="vollgas-best-leagues" className="mt-3 min-w-0 rounded-2xl border border-amber-300/25 bg-amber-300/[0.05] p-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1">
+          <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200/85">
+            <Trophy className="h-3.5 w-3.5" /> Meisterschaften
+          </p>
+          <p data-testid="vollgas-best-titles" className="font-mono text-[10px] font-bold text-amber-100">
+            {titleCount} {titleCount === 1 ? 'Meistertitel' : 'Meistertitel'}
+          </p>
+        </div>
+        {leagueRows.length === 0 ? (
+          <p className="mt-1 px-1 text-[11px] font-semibold text-white/50">Noch keine Liga beendet – starte im Auftrags-Menü eine Meisterschaft.</p>
+        ) : (
+          <ol className="mt-1.5 min-w-0 space-y-1.5">
+            {leagueRows.map(({ id, def, league, standings }) => {
+              const player = standings.find((s) => s.isPlayer);
+              return (
+                <li
+                  key={id}
+                  data-testid={`vollgas-best-league-${id}`}
+                  data-title={league.title ? 'true' : 'false'}
+                  className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-white/8 bg-white/[0.03] px-2.5 py-2 text-[11px]"
+                >
+                  <span className="min-w-0 flex-1 basis-[42%]">
+                    <span className="block truncate text-[13px] font-extrabold leading-tight text-white">{def.name}</span>
+                    <span className="mt-0.5 block text-[10px] font-semibold text-white/45">
+                      {league.races.filter((r) => r !== null).length}/3 Rennen · {player?.points ?? 0} Punkte
+                      {player ? ` · Platz ${player.place}` : ''}
+                    </span>
+                  </span>
+                  {league.title ? (
+                    <span data-testid={`vollgas-best-league-${id}-title`} className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-300/45 bg-amber-300/15 px-1.5 py-0.5 text-[10px] font-black text-amber-100">
+                      <Trophy className="h-3 w-3" /> Meistertitel: {def.title}
+                    </span>
+                  ) : (
+                    <span data-testid={`vollgas-best-league-${id}-title`} className="shrink-0 rounded-md border border-white/12 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-bold text-white/60">
+                      {league.races.every((r) => r !== null) ? 'Liga beendet' : `Rennen ${league.races.filter((r) => r !== null).length + 1}/3 offen`}
+                    </span>
+                  )}
+                  <span data-testid={`vollgas-best-league-${id}-points`} className="min-w-0 basis-full break-words font-mono text-[10px] font-semibold text-white/65 sm:ml-auto sm:basis-auto sm:text-right">
+                    {league.races.map((r, i) => (r ? `R${i + 1}: ${r.place}. · +${r.points} P` : `R${i + 1}: offen`)).join(' · ')}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Sortierung">

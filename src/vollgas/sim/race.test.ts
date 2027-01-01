@@ -199,6 +199,9 @@ describe('Rennen mit Countdown, Gegnern und Zielwertung', () => {
     const fastRes = fast.result!;
     expect(fastRes.place).toBe(1);
     expect(fastRes.stars).toBe(3);
+    // v1.27: Zielreihenfolge für die Meisterschaftstabelle (Gegner 0..2, Spieler 3).
+    expect([...fastRes.order].sort()).toEqual([0, 1, 2, 3]);
+    expect(fastRes.order[0]).toBe(3);
     const def = getMission('rennen-altstadt')!;
     expect(applyMissionResult(emptyProgress(), def, { missionId: def.id, success: true, stars: fastRes.stars, place: fastRes.place, timeUsed: fastRes.timeUsed }).reward).toBe(def.reward);
 

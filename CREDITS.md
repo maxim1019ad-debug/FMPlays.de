@@ -1,5 +1,51 @@
 # Credits – FMPlays
 
+## Vollgas v1.27 – Meisterschaften
+
+**Drei Ligen** (`sim/championship.ts`, Kacheln im Auftrags-Menü): Stadt-Liga (3 Rennen Stadtstrecke,
+0 ★, 8.000 €), Hafen-Liga (3 Rennen Hafenrunde, ab 8 ★, 12.000 €), Berg-Liga (3 Rennen Passstrasse, ab
+24 ★, 20.000 €). Jede Liga hat einen eigenen Meistertitel (Stadt-/Hafen-/Berg-Meister) und drei feste
+KI-Fahrer. Freischaltung über den bestehenden Sternestand mit klarem Text „Ab X Sternen – du hast Y“.
+
+**Punktewertung:** 1. Platz 10, 2. Platz 7, 3. Platz 5, 4. Platz 3, danach 1. Die Tabelle im Menü
+und im Ergebnis-Overlay zeigt alle vier Fahrer mit Gesamtpunkten und Punkten je Rennen. Es zählt nur
+das nächste offene Rennen (kein Überspringen); Titel und Preisgeld gibt es erst nach dem dritten
+Rennen und nur bei Meisterplatz. `RaceSession` liefert dafür die Zielreihenfolge `order`.
+
+**Abschluss:** Overlay nach jedem Ligen-Rennen (`vollgas-championship-result`) mit Platz, Punkten,
+Zeit und Tabelle; nach dem dritten Rennen bei Meisterplatz Pokal-Icon, „Meistertitel“, Titelname und
+„Meisterprämie“ (8.000 / 12.000 / 20.000 €). Eintrag in der Bestenliste im eigenen Abschnitt
+„Meisterschaften“. Einzelne Ligen-Rennen zahlen kein Preisgeld.
+
+**Speicherung:** eigener Key `fmplays_vollgas_championship_v1` (`{v:1,leagues:{...}}`) mit gefahrenen
+Rennen, Platz/Punkten/Zeit/Reihenfolge, Titel und ausgezahlter Prämie; Parser ignoriert kaputte
+Einträge und erkennt Titel nur bei drei Rennen und Meisterplatz an. Version v1.27 in Titel,
+Ladebildschirm, HUD, Menü und Einstellungen.
+
+**Browser (Playwright, Dev-Server, echte Klicks/Tastatur, `?devfast=1`, kein Autopilot):** Testprofil
+Gipfel GT (Motor 2/Reifen 1/Fahrwerk 1), 12 ★, 5.000 €. Bei 0 ★: Hafen „Ab 8 Sternen – du hast 0“, Berg
+„Ab 24 Sternen – du hast 0“; bei 12 ★: Hafen offen, Berg „Ab 24 Sternen – du hast 12“, nur Rennen 1
+gestartet, Rennen 2/3 „Zuerst Rennen 1/2 fahren“. Hafen-Liga mit echtem `KeyW`/`KeyS`/`KeyA`/`KeyD`
+(Wegpunktregler): Rennen 1 **2. Platz, 54,66 s, +7 P**; Rennen 2 **1. Platz, 56,90 s, +10 P**;
+Rennen 3 **1. Platz, 77,98 s, +10 P** → Overlay „Meistertitel / Hafen-Meister“, **+12.000 €**, Tabelle
+Du 27 · Kessler 22 · Demir 17 · Falk 9; `localStorage` `title:true, bonusPaid:true`, Geld 5.000 →
+**15.100 €**. Reload erhält alle drei Rennen, Punkte, Titel und Prämie; Bestenliste zeigt
+„1 Meistertitel“ mit Hafen-Eintrag. „Weiter zu Rennen 2“ startete in einem früheren Lauf per Klick das
+nächste Rennen. Handy per Viewport-Resize: **390×844** Menü/Bestenliste `390/390` ohne Überlauf;
+**360×780** `360/360`, Karte 287 px, Bestenliste 269 px, kein Überlauf.
+
+Screenshots (selbst angesehen): `vollgas-v127-locked.png`, `vollgas-v127-race2-result.png`,
+`vollgas-v127-champion.png`, `vollgas-v127-menu-champion.png`, `vollgas-v127-bestenliste.png`,
+`vollgas-v127-mobile-390.png`, `vollgas-v127-mobile-360.png`, `vollgas-v127-live.png`. Handoff:
+`docs/vollgas-v127-handoff.md`.
+
+**Offen / Hinweise:** Stadt-Liga und Berg-Liga sind implementiert und per Unit-Test geprüft, aber
+nicht im Browser gefahren; „Liga beendet, nicht Meister“ (kein Titel/Preisgeld) nur Unit-Test.
+Polizeipatrouillen kreuzen die Hafenrunde und verursachten in Testläufen Schaden (39 % bei 63,6 km/h);
+Testprofil zwischen den Rennen neu geladen (Schaden/Polizeiposition frisch), Meisterschaftsstand
+blieb. Kein Touch-Test; v1.24-Punkte nicht angefasst. Punkte/Preisgeld: 10/7/5/3/1, Prämien 8.000 /
+12.000 / 20.000 €.
+
 ## Vollgas v1.26 – Schäden, Reparatur und Motorstottern
 
 **Schadensmodell:** `sim/damage.ts` hält je Fahrzeug einen Zustand von 100 bis 0 % in `localStorage`
