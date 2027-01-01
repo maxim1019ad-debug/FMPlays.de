@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { KERB_HEIGHT, VOLLGAS_VERSION } from '../shared/constants.ts';
+import { KERB_HEIGHT, VOLLGAS_VERSION, WORLD_RADIUS } from '../shared/constants.ts';
 import type { DriveInput } from '../controls/input.ts';
 import {
   cameraModeLabel,
@@ -101,6 +101,7 @@ import { createLandscape } from './landscape.ts';
 import { createFuelVisuals, type FuelVisuals } from './fuelVisual.ts';
 import { createChargeVisuals, type ChargeVisuals } from './chargeVisual.ts';
 import { buildVehicleVisual, type VehicleVisual } from './vehicleVisual.ts';
+import { segmentBlocked, smoothPose, type RemoteRenderPlayer } from '../multiplayer/smoothing.ts';
 import { createRain, type RainSystem } from './rain.ts';
 import { buildWorld, type VollgasWorld } from './world.ts';
 import { districtAt } from '../sim/districts.ts';
@@ -386,6 +387,8 @@ export interface VollgasEngine {
   startTestDrive(id: VehicleId): void;
   /** Beendet eine laufende Probefahrt und wechselt zurück. */
   endTestDrive(): void;
+  /** v1.31: Andere Fahrer im Mehrspieler-Raum als reine Sicht-Modelle setzen. */
+  setRemotePlayers(players: RemoteRenderPlayer[]): void;
   dispose(): void;
 }
 
@@ -496,6 +499,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       setDealerTarget: noop,
       startTestDrive: noop,
       endTestDrive: noop,
+      setRemotePlayers: noop,
       dispose: noop,
     };
   }
@@ -662,6 +666,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const playerLods = new Map<VehicleId, VehicleVisual>();
   const playerLodsLoading = new Set<VehicleId>();
   const gltfRoots: THREE.Object3D[] = [];
+  // v1.31: Quell-Szenen für die Mehrspieler-Fahrzeuge (echte Modelle, geklont).
+  const sourceScenes = new Map<VehicleId, THREE.Group>();
 
   // Auftrags-Zustand: laufender Auftrag, anvisierter Startpunkt, Sprung, freie Fahrt.
   const missionRun = new MissionRun();
@@ -990,6 +996,158 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       for (const pivot of visual.frontPivots) pivot.rotation.y = -racer.steer;
       visual.setBrake(racer.brake > 0.35);
       visual.setHeadlights(false);
+    }
+  };
+
+  // v1.31: Mehrspieler-Fahrzeuge – echte Modelle, Namen darüber, weiche Zwischenwerte.
+  // Sie sind reine Sicht-Objekte: keine harte Kollision, keine Physik am Spielerauto.
+  interface RemoteEntry {
+    id: string;
+    name: string;
+    color: string;
+    visual: VehicleVisual;
+    label: THREE.Sprite | null;
+    target: RemoteRenderPlayer;
+    pose: { x: number; z: number; yaw: number };
+  }
+  const remoteEntries = new Map<string, RemoteEntry>();
+
+  const remoteBlockedAt = (x: number, z: number): boolean => {
+    if (!world) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return true;
+    if (Math.hypot(x, z) > WORLD_RADIUS) return true;
+    return world.isBlocked(x, z);
+  };
+
+  const disposeLabel = (label: THREE.Sprite | null) => {
+    if (!label) return;
+    label.removeFromParent();
+    const mat = label.material as THREE.SpriteMaterial;
+    mat.map?.dispose();
+    mat.dispose();
+  };
+
+  const makeRemoteLabel = (name: string, color: string): THREE.Sprite | null => {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, 512, 96);
+    ctx.fillStyle = 'rgba(16, 21, 19, 0.86)';
+    ctx.strokeStyle = /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#c6a15b';
+    ctx.lineWidth = 4;
+    const r = 22;
+    ctx.beginPath();
+    ctx.moveTo(10 + r, 10);
+    ctx.lineTo(502 - r, 10);
+    ctx.quadraticCurveTo(502, 10, 502, 10 + r);
+    ctx.lineTo(502, 86 - r);
+    ctx.quadraticCurveTo(502, 86, 502 - r, 86);
+    ctx.lineTo(10 + r, 86);
+    ctx.quadraticCurveTo(10, 86, 10, 86 - r);
+    ctx.lineTo(10, 10 + r);
+    ctx.quadraticCurveTo(10, 10, 10 + r, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '800 44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f3efe4';
+    ctx.fillText(name.slice(0, 16), 256, 50);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(0, 2.35, 0);
+    sprite.scale.set(4.6, 0.86, 1);
+    sprite.renderOrder = 30;
+    return sprite;
+  };
+
+  const stripRemoteVisual = (visual: VehicleVisual) => {
+    for (const light of visual.headlights) light.removeFromParent();
+    visual.setHeadlights(false);
+    visual.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+      }
+    });
+  };
+
+  const removeRemoteEntry = (id: string) => {
+    const entry = remoteEntries.get(id);
+    if (!entry) return;
+    disposeLabel(entry.label);
+    entry.visual.root.removeFromParent();
+    remoteEntries.delete(id);
+  };
+
+  const clearRemoteEntries = () => {
+    for (const id of [...remoteEntries.keys()]) removeRemoteEntry(id);
+  };
+
+  const createRemoteEntry = (p: RemoteRenderPlayer): RemoteEntry | null => {
+    const baseSpec = getVehicle(p.vehicleId);
+    const source = sourceScenes.get(p.vehicleId);
+    if (!source) return null;
+    const visual = buildVehicleVisual({ ...baseSpec, paint: p.paint ?? baseSpec.paint }, source.clone(true));
+    stripRemoteVisual(visual);
+    visual.root.position.set(p.x, bergHeightAt(p.x, p.z) + stuntSurfaceHeightAt(p.x, p.z), p.z);
+    visual.root.rotation.set(0, p.yaw, 0);
+    const label = makeRemoteLabel(p.name, p.color);
+    if (label) visual.root.add(label);
+    scene.add(visual.root);
+    return { id: p.id, name: p.name, color: p.color, visual, label, target: { ...p }, pose: { x: p.x, z: p.z, yaw: p.yaw } };
+  };
+
+  const setRemotePlayersInternal = (players: RemoteRenderPlayer[]) => {
+    const wanted = new Set(players.map((p) => p.id));
+    for (const id of [...remoteEntries.keys()]) {
+      if (!wanted.has(id)) removeRemoteEntry(id);
+    }
+    for (const p of players) {
+      if (![p.x, p.z, p.yaw].every(Number.isFinite)) continue;
+      // Nicht in Wänden zeigen: Positionen innerhalb eines Hindernisses werden verworfen.
+      if (remoteBlockedAt(p.x, p.z)) continue;
+      let entry = remoteEntries.get(p.id);
+      if (entry && entry.target.vehicleId !== p.vehicleId) {
+        removeRemoteEntry(p.id);
+        entry = undefined;
+      }
+      if (!entry) {
+        const created = createRemoteEntry(p);
+        if (created) remoteEntries.set(p.id, created);
+        continue;
+      }
+      if (entry.name !== p.name || entry.color !== p.color) {
+        disposeLabel(entry.label);
+        entry.label = makeRemoteLabel(p.name, p.color);
+        if (entry.label) entry.visual.root.add(entry.label);
+        entry.name = p.name;
+        entry.color = p.color;
+      }
+      // Kein Sprung durch eine Wand: liegt ein Hindernis zwischen alter und neuer Position, bleibt das Auto stehen.
+      if (segmentBlocked(entry.pose, { x: p.x, z: p.z, yaw: p.yaw }, remoteBlockedAt, 2)) continue;
+      entry.target = { ...p };
+    }
+  };
+
+  const updateRemotePlayers = (dt: number) => {
+    for (const entry of remoteEntries.values()) {
+      const t = entry.target;
+      entry.pose = smoothPose(entry.pose, { x: t.x, z: t.z, yaw: t.yaw }, dt, 10);
+      const y = bergHeightAt(entry.pose.x, entry.pose.z) + stuntSurfaceHeightAt(entry.pose.x, entry.pose.z);
+      entry.visual.root.position.set(entry.pose.x, y, entry.pose.z);
+      entry.visual.root.rotation.set(0, entry.pose.yaw, 0);
+      for (const wheel of entry.visual.wheels) wheel.rotation.x += t.speed * dt * 2.6;
+      for (const pivot of entry.visual.frontPivots) pivot.rotation.y = 0;
+      entry.visual.setBrake(t.brake);
+      entry.visual.setHeadlights(false);
     }
   };
 
@@ -2273,6 +2431,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
 
     updateMissionMarkers();
     applyVisual(dt, lastSurface);
+    updateRemotePlayers(dt);
     world.update(dt, state.x, state.z);
     emitParticles(dt);
     emitDamageSmoke(dt);
@@ -2327,6 +2486,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         if (disposed) return;
         gltfRoots.push(gltf.scene);
         gltfScenes.set(vehicle.id, gltf.scene);
+        sourceScenes.set(vehicle.id, gltf.scene);
         const visual = buildVehicleVisual(vehicle, gltf.scene);
         visuals.set(vehicle.id, visual);
         loaded += 1;
@@ -2530,6 +2690,19 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           camera: { fov: Math.round(camera.fov * 10) / 10, x: camPos.x, y: camPos.y, z: camPos.z, trauma: Math.round(trauma * 100) / 100, pullBack: Math.round(Math.max(0, Math.min(1, accelSmooth / 8)) * 100) / 100 },
           manholes: MANHOLES.length,
           district: districtAt(state.x, state.z),
+          remotePlayers: [...remoteEntries.values()].map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            vehicleId: entry.target.vehicleId,
+            x: Math.round(entry.pose.x * 10) / 10,
+            z: Math.round(entry.pose.z * 10) / 10,
+            yaw: Math.round(entry.pose.yaw * 100) / 100,
+            targetX: Math.round(entry.target.x * 10) / 10,
+            targetZ: Math.round(entry.target.z * 10) / 10,
+            targetYaw: Math.round(entry.target.yaw * 100) / 100,
+            speed: Math.round(entry.target.speed * 10) / 10,
+            brake: entry.target.brake,
+          })),
           assist: steeringAssist,
           assistPerf: {
             checksLast: assistChecksLast,
@@ -2801,6 +2974,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       pushSnapshot();
     },
     endTestDrive: () => finishTestDrive('manual'),
+    setRemotePlayers: (players: RemoteRenderPlayer[]) => setRemotePlayersInternal(players),
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -2828,6 +3002,8 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       raceOpponents.length = 0;
       for (const mat of [ringMatIdle, ringMatActive, ringMatDest]) mat.dispose();
       if (missionRoot) disposeObject(missionRoot);
+      clearRemoteEntries();
+      sourceScenes.clear();
       for (const lod of playerLods.values()) lod.dispose();
       playerLods.clear();
       for (const visual of visuals.values()) visual.dispose();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Trophy, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
+import { Bike, Camera, Car, ClipboardList, CloudRain, Flag, Fuel, Menu, MessageCircle, Moon, RotateCcw, Star, Store, Trophy, Users, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { hasAnyTuning, statsFor, tuningFor, tuningSummary, type TuningStore } from '../sim/tuning.ts';
@@ -52,6 +52,8 @@ interface VollgasHudProps {
   money: number;
   stars: number;
   onOpenMissions: () => void;
+  onOpenMultiplayer: () => void;
+  multiplayerActive?: boolean;
   onAbortMission: () => void;
   /** Fahrzeuge im Besitz (Garage-Panel zeigt nur diese). */
   owned: VehicleId[];
@@ -342,6 +344,8 @@ export function VollgasHud({
   money,
   stars,
   onOpenMissions,
+  onOpenMultiplayer,
+  multiplayerActive,
   onAbortMission,
   owned,
   tuning,
@@ -523,6 +527,14 @@ export function VollgasHud({
         <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto sm:gap-1.5">
           <HudButton label="Aufträge" onClick={onOpenMissions} testId="vollgas-missions-btn">
             <ClipboardList className="h-4 w-4" />
+          </HudButton>
+          <HudButton
+            label="Mehrspieler"
+            onClick={onOpenMultiplayer}
+            active={multiplayerActive}
+            testId="vollgas-multiplayer-btn"
+          >
+            <Users className="h-4 w-4" />
           </HudButton>
           <HudButton label="Garage" onClick={onToggleGarage} active={garageOpen} testId="vollgas-garage-btn">
             <Car className="h-4 w-4" />

@@ -1,0 +1,361 @@
+import { useEffect, useState } from 'react';
+import { Check, Copy, Crown, DoorClosed, LogIn, LogOut, Plus, UserRound, Users, Wifi, WifiOff, X } from 'lucide-react';
+import {
+  MAX_NAME_LENGTH,
+  NAME_STORAGE_KEY,
+  ROOM_CODE_LENGTH,
+  connectionLabel,
+  isValidPlayerName,
+  isValidRoomCode,
+  normalizeRoomCode,
+  sanitizePlayerName,
+  type RoomMember,
+} from '../multiplayer/roomLogic.ts';
+import type { RoomSessionSnapshot, VollgasRoomSession } from '../multiplayer/roomService.ts';
+
+interface VollgasMultiplayerPanelProps {
+  session: VollgasRoomSession;
+  snapshot: RoomSessionSnapshot;
+  onClose: () => void;
+}
+
+function readStoredName(): string {
+  try {
+    return window.localStorage.getItem(NAME_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredName(value: string): void {
+  try {
+    window.localStorage.setItem(NAME_STORAGE_KEY, value);
+  } catch {
+    // Speichern ist optional (privater Modus).
+  }
+}
+
+function statusTone(status: RoomSessionSnapshot['status']): 'ok' | 'warn' | 'bad' {
+  if (status === 'connected') return 'ok';
+  if (status === 'connecting' || status === 'reconnecting') return 'warn';
+  return 'bad';
+}
+
+const PRIMARY =
+  'inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg border border-[#2f6b4b] bg-[#2f6b4b] px-4 py-2.5 text-sm font-extrabold text-[#f3efe4] transition-colors hover:bg-[#386f52] disabled:opacity-50';
+const SECONDARY =
+  'inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg border border-[#2f3b34] bg-[#101513] px-4 py-2.5 text-xs font-extrabold text-[#f3efe4] transition-colors hover:border-[#c6a15b] disabled:opacity-50';
+const FIELD =
+  'min-h-[46px] w-full min-w-0 rounded-lg border border-[#2f3b34] bg-[#101513] px-3 text-base font-bold text-[#f3efe4] outline-none placeholder:text-[#a8ada3]/60 focus:border-[#c6a15b]';
+
+/** Kleines Mehrspieler-Panel (v1.31): Name, Raumcode, Teilnehmer, Verbindung. */
+export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasMultiplayerPanelProps) {
+  const [name, setName] = useState(() => readStoredName());
+  const [codeInput, setCodeInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    void session.probeTables();
+  }, [session]);
+
+  useEffect(() => {
+    if (name.trim().length > 0) writeStoredName(sanitizePlayerName(name));
+  }, [name]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const inRoom = Boolean(snapshot.code);
+  const shownError = localError ?? snapshot.error;
+  const tone = statusTone(snapshot.status);
+  const connectionText = connectionLabel(snapshot.status);
+
+  function cleanName(): string | null {
+    if (!isValidPlayerName(name)) {
+      setLocalError(`Bitte einen Namen mit 1 bis ${MAX_NAME_LENGTH} Zeichen eingeben.`);
+      return null;
+    }
+    const clean = sanitizePlayerName(name);
+    writeStoredName(clean);
+    return clean;
+  }
+
+  async function handleCreate(): Promise<void> {
+    const clean = cleanName();
+    if (!clean) return;
+    setLocalError(null);
+    setBusy(true);
+    const result = await session.createRoom(clean);
+    setBusy(false);
+    if (!result.ok) setLocalError(result.error ?? 'Raum konnte nicht erstellt werden.');
+  }
+
+  async function handleJoin(): Promise<void> {
+    const clean = cleanName();
+    if (!clean) return;
+    const code = normalizeRoomCode(codeInput);
+    if (!isValidRoomCode(code)) {
+      setLocalError('Bitte einen 4-stelligen Raumcode eingeben (ohne I, O, 0, 1).');
+      return;
+    }
+    setLocalError(null);
+    setBusy(true);
+    const result = await session.joinRoom(code, clean);
+    setBusy(false);
+    if (!result.ok) setLocalError(result.error ?? 'Beitritt fehlgeschlagen.');
+  }
+
+  async function handleCopy(): Promise<void> {
+    if (!snapshot.code) return;
+    try {
+      await navigator.clipboard.writeText(snapshot.code);
+      setCopied(true);
+    } catch {
+      setLocalError('Kopieren nicht erlaubt. Code einfach abschreiben.');
+    }
+  }
+
+  return (
+    <div
+      data-testid="vollgas-mp-panel"
+      className="absolute inset-0 z-[75] flex overflow-y-auto bg-black/75 p-3 backdrop-blur-sm"
+      style={{
+        paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+      }}
+    >
+      <section
+        aria-label="Mehrspieler"
+        className="m-auto w-full max-w-md rounded-2xl border border-[#c6a15b]/40 bg-[#1a211d] p-3.5 shadow-2xl sm:p-5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#c6a15b]/45 bg-[#c6a15b]/15 text-[#c6a15b]">
+              <Users className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-extrabold italic tracking-tight text-[#f3efe4]">Mehrspieler</h2>
+              <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[#c6a15b]">
+                {inRoom ? 'Freie Fahrt · im Raum' : 'Raum erstellen oder beitreten'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="vollgas-mp-close-btn"
+            aria-label={inRoom ? 'Panel schließen' : 'Mehrspieler schließen'}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[#2f3b34] bg-[#101513] text-[#f3efe4] hover:border-[#c6a15b]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {snapshot.tableWarning && (
+          <p
+            data-testid="vollgas-mp-table-warning"
+            role="status"
+            className="mt-3 break-words rounded-lg border border-[#c6a15b]/45 bg-[#c6a15b]/10 px-3 py-2 text-[11px] font-bold leading-relaxed text-[#f3efe4]"
+          >
+            {snapshot.tableWarning}
+          </p>
+        )}
+
+        {shownError && (
+          <p
+            data-testid="vollgas-mp-error"
+            role="alert"
+            className="mt-3 break-words rounded-lg border border-[#b54b3c]/50 bg-[#b54b3c]/10 px-3 py-2 text-xs font-bold leading-relaxed text-[#f3efe4]"
+          >
+            {shownError}
+          </p>
+        )}
+
+        {snapshot.notice && (
+          <p
+            data-testid="vollgas-mp-notice"
+            className="mt-3 break-words rounded-lg border border-[#c6a15b]/40 bg-[#c6a15b]/10 px-3 py-2 text-[11px] font-bold leading-relaxed text-[#f3efe4]"
+          >
+            {snapshot.notice}
+          </p>
+        )}
+
+        {!inRoom && (
+          <div className="mt-4 space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">
+                Dein Name (wird im Browser gespeichert)
+              </span>
+              <input
+                type="text"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setLocalError(null);
+                }}
+                maxLength={MAX_NAME_LENGTH}
+                placeholder="z. B. Max"
+                autoComplete="off"
+                data-testid="vollgas-mp-name"
+                className={FIELD}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => void handleCreate()}
+              disabled={busy}
+              data-testid="vollgas-mp-create-btn"
+              className={PRIMARY}
+            >
+              <Plus className="h-4 w-4" />
+              Raum erstellen
+            </button>
+
+            <div className="rounded-lg border border-[#2f3b34] bg-[#101513]/70 p-2.5">
+              <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">
+                Raumcode (4 Zeichen)
+              </span>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={codeInput}
+                  onChange={(event) => {
+                    setCodeInput(normalizeRoomCode(event.target.value));
+                    setLocalError(null);
+                  }}
+                  maxLength={ROOM_CODE_LENGTH}
+                  placeholder="z. B. K7MP"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  data-testid="vollgas-mp-code"
+                  className={`${FIELD} text-center font-mono text-lg font-black tracking-[0.3em] sm:flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleJoin()}
+                  disabled={busy}
+                  data-testid="vollgas-mp-join-btn"
+                  className={`${PRIMARY} shrink-0 sm:w-auto`}
+                >
+                  <LogIn className="h-4 w-4" />
+                  Beitreten
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#a8ada3]">
+              Bis zu 4 Fahrer pro Raum. Kein Konto, kein Login: Name eingeben, Code teilen und zusammen fahren.
+              Fällt die Verbindung aus, versucht das Spiel ruhig neu zu verbinden; Einzelspieler läuft immer normal weiter.
+            </p>
+          </div>
+        )}
+
+        {inRoom && (
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c6a15b]/35 bg-[#101513] px-3 py-2.5">
+              <div className="min-w-0">
+                <span className="block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">Raumcode</span>
+                <span data-testid="vollgas-mp-room-code" className="block font-mono text-3xl font-black tracking-[0.3em] text-[#f3efe4]">
+                  {snapshot.code}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                data-testid="vollgas-mp-copy-btn"
+                aria-label="Raumcode kopieren"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#2f3b34] bg-[#1a211d] px-3 text-xs font-bold text-[#f3efe4] hover:border-[#c6a15b]"
+              >
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copied ? 'Kopiert' : 'Kopieren'}
+              </button>
+            </div>
+
+            <div
+              data-testid="vollgas-mp-connection"
+              data-status={snapshot.status}
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-extrabold ${
+                tone === 'ok'
+                  ? 'border-[#2f6b4b] bg-[#2f6b4b]/25 text-[#e5f3e6]'
+                  : tone === 'warn'
+                    ? 'border-[#c6a15b]/50 bg-[#c6a15b]/10 text-[#f3efe4]'
+                    : 'border-[#b54b3c]/50 bg-[#b54b3c]/10 text-[#f3efe4]'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                {tone === 'ok' ? <Wifi className="h-4 w-4 shrink-0" /> : <WifiOff className="h-4 w-4 shrink-0" />}
+                <span data-testid="vollgas-mp-status-text">{connectionText}</span>
+              </span>
+              <span className="shrink-0 font-mono">
+                {snapshot.members.length}/{4} Fahrer
+              </span>
+            </div>
+
+            <ul data-testid="vollgas-mp-members" className="space-y-1.5">
+              {snapshot.members.map((member: RoomMember) => (
+                <li
+                  key={member.id}
+                  data-testid="vollgas-mp-member"
+                  className="flex min-w-0 items-center gap-2 rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2"
+                >
+                  <span className="h-5 w-5 shrink-0 rounded border border-white/25" style={{ backgroundColor: member.color }} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-[#f3efe4]">
+                    {member.name}
+                    {member.id === snapshot.selfId ? ' (Du)' : ''}
+                  </span>
+                  {member.id === snapshot.hostId && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c6a15b]/50 bg-[#c6a15b]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#c6a15b]">
+                      <Crown className="h-3 w-3" /> Spielleitung
+                    </span>
+                  )}
+                  {member.id === snapshot.selfId && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#2f3b34] bg-[#1a211d] px-2 py-0.5 text-[10px] font-extrabold text-[#a8ada3]">
+                      <UserRound className="h-3 w-3" /> Du
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-col gap-2">
+              {snapshot.isHost && (
+                <button
+                  type="button"
+                  onClick={() => void session.closeRoom()}
+                  data-testid="vollgas-mp-close-room-btn"
+                  className={`${SECONDARY} border-[#b54b3c]/45 text-[#f3efe4]`}
+                >
+                  <DoorClosed className="h-4 w-4" /> Raum schließen
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalError(null);
+                  void session.leave();
+                }}
+                data-testid="vollgas-mp-leave-btn"
+                className={SECONDARY}
+              >
+                <LogOut className="h-4 w-4" /> Raum verlassen
+              </button>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#a8ada3]">
+              Andere Fahrer erscheinen als echtes Fahrzeugmodell mit Namen über dem Auto. Die Spielleitung kann den Raum
+              für alle schließen. Schließe dieses Panel, um weiterzufahren.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

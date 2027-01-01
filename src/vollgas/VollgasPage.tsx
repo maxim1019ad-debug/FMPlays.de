@@ -6,6 +6,8 @@ import { createVollgasEngine, type VollgasEngine, type VollgasSnapshot } from '.
 import { VollgasHud, type MissionOutcome } from './hud/VollgasHud.tsx';
 import { VollgasMenu, type VollgasMenuMode } from './hud/VollgasMenu.tsx';
 import { VollgasMissions } from './hud/VollgasMissions.tsx';
+import { VollgasMultiplayerPanel } from './hud/VollgasMultiplayerPanel.tsx';
+import { createVollgasRoomSession, type RoomSessionSnapshot } from './multiplayer/roomService.ts';
 import {
   CHALLENGE_STORAGE_KEY,
   applyCleanLanding,
@@ -311,6 +313,9 @@ export default function VollgasPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<VollgasEngine | null>(null);
   const input = useMemo(() => new DriveInput(), []);
+  const mpSessionRef = useRef<ReturnType<typeof createVollgasRoomSession> | null>(null);
+  if (!mpSessionRef.current) mpSessionRef.current = createVollgasRoomSession();
+  const mpSession = mpSessionRef.current;
 
   const [vehicleId, setVehicleId] = useState<VehicleId>(initialGarageRef.current.active);
   const [mood, setMood] = useState<MoodId>(initial.mood);
@@ -358,6 +363,11 @@ export default function VollgasPage() {
   const [tiltPossible, setTiltPossible] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [mpOpen, setMpOpen] = useState(false);
+  const [mpSnap, setMpSnap] = useState<RoomSessionSnapshot>(() => mpSession.getSnapshot());
+  const mpOpenRef = useRef(mpOpen);
+  mpOpenRef.current = mpOpen;
+  useEffect(() => mpSession.subscribe(setMpSnap), [mpSession]);
 
   const menuModeRef = useRef<VollgasMenuMode | null>(menuMode);
   menuModeRef.current = menuMode;
@@ -464,6 +474,41 @@ export default function VollgasPage() {
       // Speichern ist optional.
     }
   }, [championship]);
+
+  // v1.31: Mehrspieler – eigene Position ~12-mal pro Sekunde senden und fremde Fahrer weich ins Bild setzen.
+  useEffect(() => {
+    if (!mpSnap.code || mpSnap.status !== 'connected') return;
+    const send = () => {
+      const s = snapshotRef.current;
+      const paint = tuningFor(tuningRef.current, s.vehicleId).paint ?? null;
+      mpSession.sendPosition({
+        x: s.playerX,
+        z: s.playerZ,
+        yaw: s.playerYaw,
+        vehicleId: s.vehicleId,
+        paint,
+        speed: s.speedKmh / 3.6,
+        brake: s.brake > 0.1,
+      });
+    };
+    send();
+    const timer = window.setInterval(send, 83);
+    return () => window.clearInterval(timer);
+  }, [mpSnap.code, mpSnap.status, mpSession]);
+
+  useEffect(() => {
+    if (!mpSnap.code) {
+      engineRef.current?.setRemotePlayers([]);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      engineRef.current?.setRemotePlayers(mpSession.getRemotePlayers(Date.now()));
+    }, 50);
+    return () => {
+      window.clearInterval(timer);
+      engineRef.current?.setRemotePlayers([]);
+    };
+  }, [mpSnap.code, mpSession]);
 
   useEffect(() => {
     if (!toast) return;
@@ -768,6 +813,23 @@ export default function VollgasPage() {
 
   const closeMissions = useCallback(() => {
     setMissionsOpen(false);
+    if (menuModeRef.current === null) {
+      engineRef.current?.startAudio();
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
+  const handleOpenMultiplayer = useCallback(() => {
+    const engine = engineRef.current;
+    engine?.bankFreeRide();
+    engine?.setPaused(true);
+    input.reset();
+    setGarageOpen(false);
+    setMpOpen(true);
+  }, [input]);
+
+  const closeMultiplayer = useCallback(() => {
+    setMpOpen(false);
     if (menuModeRef.current === null) {
       engineRef.current?.startAudio();
       engineRef.current?.setPaused(false);
@@ -1180,6 +1242,10 @@ export default function VollgasPage() {
 
   actionsRef.current = {
     toggleMenu: () => {
+      if (mpOpenRef.current) {
+        closeMultiplayer();
+        return;
+      }
       if (snapshotRef.current.npcDialog) {
         engineRef.current?.closeNpcDialog();
         return;
@@ -1365,6 +1431,8 @@ export default function VollgasPage() {
             money={save.money}
             stars={totalStars(save)}
             onOpenMissions={handleOpenMissions}
+            onOpenMultiplayer={handleOpenMultiplayer}
+            multiplayerActive={Boolean(mpSnap.code)}
             onAbortMission={handleAbortMission}
             owned={garage.owned}
             tuning={tuning}
@@ -1490,6 +1558,10 @@ export default function VollgasPage() {
           onStartNow={handleMissionStartNow}
           onAbort={handleAbortMission}
         />
+      )}
+
+      {!loading && !error && mpOpen && (
+        <VollgasMultiplayerPanel session={mpSession} snapshot={mpSnap} onClose={closeMultiplayer} />
       )}
 
       {!loading && !error && toast && (
