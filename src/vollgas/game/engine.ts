@@ -993,10 +993,18 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     }
   };
 
+  /** v1.28: Rennen halten die Polizei komplett heraus (kein Kontakt, keine Strecke, keine Sperren). */
+  const setRacePoliceSuspended = (on: boolean) => {
+    if (!police) return;
+    police.setRaceSuspended(on);
+    policeVisual?.setHidden(on);
+  };
+
   const clearRace = () => {
     raceSession = null;
     raceDef = null;
     raceOutcome = null;
+    setRacePoliceSuspended(false);
     trafficVisual?.setHidden(false);
     highwayVisual?.setHidden(false);
     updateRaceVisuals();
@@ -1008,6 +1016,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     raceOutcome = null;
     raceSession = new RaceSession();
     raceSession.start({ routeId: def.raceTrack, laps: def.laps ?? 2, level: def.raceLevel ?? def.level });
+    setRacePoliceSuspended(true);
     teleportTo(missionStartPose(def));
     trauma = 0;
     accelSmooth = 0;
@@ -1022,6 +1031,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     raceOutcome = null;
     raceSession = new RaceSession();
     raceSession.start({ routeId: def.raceTrack, laps: def.laps ?? 2, level: def.raceLevel ?? 'leicht' });
+    setRacePoliceSuspended(true);
     teleportTo(missionStartPose(def));
     previewMissionId = null;
     previewDaily = false;
@@ -1395,7 +1405,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         if (tryContact(bot.x, bot.z, bot.yaw, bot.v, 'traffic')) return;
       }
     }
-    if (police) {
+    if (police && !raceSession) {
       for (const car of police.cars) {
         if (car.mode === 'idle') continue;
         if (tryContact(car.x, car.z, car.yaw, car.speed, 'police')) return;
@@ -1410,28 +1420,29 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       damageSmokeAccum = 0;
       return;
     }
+    // v1.28: Qualm bleibt dicht am Heck, ist kürzer und dünner, damit die Straße sichtbar bleibt.
     const density = mods.smoke;
-    damageSmokeAccum += dt * (16 + density * 42);
+    damageSmokeAccum += dt * (9 + density * 18);
     const fx = Math.sin(state.yaw);
     const fz = Math.cos(state.yaw);
-    const rear = spec.wheelBase * 0.5 + 0.15;
+    const rear = spec.wheelBase * 0.32 + 0.1;
     while (damageSmokeAccum >= 1) {
       damageSmokeAccum -= 1;
-      const px = state.x - fx * rear + (Math.random() - 0.5) * 0.55;
-      const pz = state.z - fz * rear + (Math.random() - 0.5) * 0.55;
-      const g = 0.11 + Math.random() * 0.13;
+      const px = state.x - fx * rear + (Math.random() - 0.5) * 0.4;
+      const pz = state.z - fz * rear + (Math.random() - 0.5) * 0.4;
+      const g = 0.16 + Math.random() * 0.1;
       damageSmoke.emit(
         px,
-        ySmooth + 0.42 + Math.random() * 0.28,
+        ySmooth + 0.32 + Math.random() * 0.18,
         pz,
-        state.vx * 0.12 + (Math.random() - 0.5) * 1.3,
-        1.0 + density * 0.55 + Math.random() * 0.9,
-        state.vz * 0.12 + (Math.random() - 0.5) * 1.3,
-        1.0 + density * 0.7 + Math.random() * 0.9,
-        1.1 + density * 0.35 + Math.random() * 0.7,
-        [g + 0.045, g + 0.045, g + 0.06],
-        Math.min(0.85, 0.3 + density * 0.22),
-        0.9,
+        state.vx * 0.08 + (Math.random() - 0.5) * 0.55,
+        0.55 + density * 0.25 + Math.random() * 0.45,
+        state.vz * 0.08 + (Math.random() - 0.5) * 0.55,
+        0.65 + density * 0.35 + Math.random() * 0.4,
+        0.45 + density * 0.2 + Math.random() * 0.3,
+        [g + 0.04, g + 0.04, g + 0.055],
+        Math.min(0.38, 0.15 + density * 0.1),
+        0.55,
       );
     }
   };
@@ -1804,7 +1815,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       const driftRunning = missionRun.status === 'running' && missionRun.def?.type === 'drift';
       if (steeringAssist && !devAutopilot && world) {
         const blockedPoint = (cx: number, cz: number): boolean =>
-          world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
+          world!.isBlocked(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
         let checks = 0;
         lastDrive = applySteeringAssist(
           lastDrive,
@@ -1831,7 +1842,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         grade: bergGradeAt(px, pz, state.yaw),
         isBlocked: (bx, bz) => {
           const blockedPoint = (cx: number, cz: number): boolean =>
-            world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
+            world!.isBlocked(cx, cz) || (!raceSession && police ? police.blocksAt(cx, cz) : false);
           if (blockedPoint(bx, bz)) return true;
           // v1.15: ganze Fahrzeuglänge prüfen, nicht nur den Mittelpunkt.
           // world.isBlocked hat bereits 1,1 m Puffer (Fahrzeugbreite); vorn/hinten

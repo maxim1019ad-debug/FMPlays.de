@@ -378,6 +378,8 @@ export class PoliceSystem {
   private policeCooldown = -99;
   private trafficCooldown = -99;
   private redCooldown = -99;
+  private raceSuspended = false;
+  private raceResumePatrol: number[] = [];
   private rand: number;
 
   constructor(options: PoliceSystemOptions) {
@@ -605,8 +607,44 @@ export class PoliceSystem {
     };
   }
 
+  /** v1.28: Während eines Rennens sind alle Einheiten ausgesetzt; Fahndungsstufe bleibt erhalten. */
+  get suspendedForRace(): boolean {
+    return this.raceSuspended;
+  }
+
+  /** v1.28: Setzt Streifen, Verfolger, Sperren, Nagelbänder und Hubschrauber für ein Rennen aus. */
+  setRaceSuspended(on: boolean): void {
+    if (on === this.raceSuspended) return;
+    this.raceSuspended = on;
+    if (on) {
+      this.raceResumePatrol = [];
+      for (const car of this.cars) {
+        if (car.mode === 'idle') continue;
+        if (car.mode === 'patrol' || (car.mode === 'chase' && car.fromPatrol)) this.raceResumePatrol.push(car.id);
+        car.mode = 'idle';
+        car.speed = 0;
+        car.role = 0;
+        car.seenPlayer = false;
+      }
+      this.spikes.length = 0;
+      this.heli.active = false;
+      this.heli.seesPlayer = false;
+      this.seen = false;
+      this.unseen = 0;
+      this.bustMeter = 0;
+      this.sirenDistance = null;
+    } else {
+      for (const id of this.raceResumePatrol) {
+        const car = this.cars[id];
+        if (car && car.mode === 'idle') this.sendToPatrol(car);
+      }
+      this.raceResumePatrol = [];
+    }
+  }
+
   /** Blockiert diese Stelle ein Polizeifahrzeug (für die Spielerphysik)? */
   blocksAt(x: number, z: number): boolean {
+    if (this.raceSuspended) return false;
     for (const car of this.cars) {
       if (car.mode === 'idle') continue;
       const r = car.mode === 'blockade' ? 2.5 : 2.15;
@@ -625,6 +663,7 @@ export class PoliceSystem {
     const dt = clamp(input.dt, 0, 0.1);
     this.time = input.time;
     const events: PoliceEvent[] = [];
+    if (this.raceSuspended) return events;
     const inf = input.infractions ?? {};
 
     // 1. Vergehen sammeln (nur nach der kurzen Schonzeit nach einer Strafe).

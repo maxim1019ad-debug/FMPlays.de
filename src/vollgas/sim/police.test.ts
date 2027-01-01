@@ -109,6 +109,43 @@ describe('Polizei-Stufen', () => {
     }
   });
 
+  it('v1.28: setRaceSuspended stoppt Einheiten und Kollisionen, Fahndung bleibt, danach normale Streifen', () => {
+    const sys = makeSystem();
+    sys.devSetLevel(4);
+    let t = 0.05;
+    step(sys, t);
+    const before = { level: sys.level, heat: sys.heat };
+    const patrolBefore = sys.cars.filter((c) => c.mode === 'patrol').length;
+    const activeBefore = sys.cars.filter((c) => c.mode !== 'idle').length;
+    expect(activeBefore).toBeGreaterThan(0);
+    expect(sys.spikes.length).toBeGreaterThan(0);
+    expect(sys.blocksAt(sys.cars[0]!.x, sys.cars[0]!.z)).toBe(true);
+
+    sys.setRaceSuspended(true);
+    expect(sys.suspendedForRace).toBe(true);
+    expect(sys.cars.every((c) => c.mode === 'idle')).toBe(true);
+    expect(sys.spikes).toHaveLength(0);
+    expect(sys.heli.active).toBe(false);
+    expect(sys.blocksAt(sys.cars[0]!.x, sys.cars[0]!.z)).toBe(false);
+    const frozen = sys.cars.map((c) => ({ x: c.x, z: c.z }));
+
+    t += 0.1;
+    const events = step(sys, t, { speed: 25, x: 0, z: 0 }, { speeding: true, crash: true, hitPolice: true, redLight: true });
+    expect(events).toEqual([]);
+    expect(sys.level).toBe(before.level);
+    expect(sys.heat).toBe(before.heat);
+    expect(sys.cars.map((c) => ({ x: c.x, z: c.z }))).toEqual(frozen);
+
+    sys.setRaceSuspended(false);
+    expect(sys.suspendedForRace).toBe(false);
+    expect(sys.cars.filter((c) => c.mode === 'patrol').length).toBeGreaterThanOrEqual(patrolBefore);
+    expect(sys.level).toBe(before.level);
+    t += 0.05;
+    step(sys, t);
+    expect(sys.cars.filter((c) => c.mode === 'chase').length).toBe(chaseCountFor(before.level, false));
+    expect(sys.cars.filter((c) => c.mode === 'patrol').length).toBeGreaterThanOrEqual(1);
+  });
+
   it('Handy hat weniger Einheiten als der PC', () => {
     const desk = makeSystem(false);
     const mob = makeSystem(true);
