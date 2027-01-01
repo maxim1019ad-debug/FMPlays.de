@@ -40,9 +40,11 @@
 - 390×844: `innerWidth = scrollWidth` 390/390; Panel x=12, w=366, h=536, Code-Schrift 36 px. 360×780: 360/360; Panel x=12, w=336, h=536. HUD mit 6 Knöpfen: letzter Knopf endet bei 348 px (360). Kein waagerechter Überlauf.
 - Screenshots: `vollgas-v132-mp-tables-guest.png`, `-mp-panel-host.png` (4 Fahrer, Panel scrollt bei 700 px Höhe senkrecht), `-mp-copied.png`, `-mp-full.png`, `-mp-duplicate-error.png`, `-mp-oldroom.png`, `-mp-offline.png`, `-touch-390.png`, `-touch-360.png`, `-hud-360.png`.
 
-## Live
+## Live (fm-plays-de.vercel.app/vollgas, Commit 6070a35)
 
-- Wird nach dem Push auf `main` geprüft und hier ergänzt.
+- `assets/main-BTlQZVeI.js` → `assets/VollgasPage--1B8HFQh.js` (HTTP 200, **708.126 Bytes**, `v1.32` 2×, `v1.31` 0×) sowie `assets/dist-B5uUqzPK.js` (HTTP 200, 825.649 Bytes).
+- Browser auf der Live-Seite: Titel „Vollgas v1.32 – FMPlays“, HUD `v1.32`, kein `v1.31`, kein Debug-Hook. Panel zeigt **keinen** Tabellenhinweis mehr. Echter Raum `LCQ4` mit `LiveHost` erstellt → DB-Zeile `vollgas_rooms: {code:"LCQ4", host_name:"LiveHost", player_count:1}` und `vollgas_players: {room_code:"LCQ4", name:"LiveHost", slot:0}`; nach „Raum schließen“ waren beide Tabellen leer (`[]`).
+- 390×844: `scrollWidth 390/390`, Panel x=12, w=366, h=536, Code 36 px; 360×780: `360/360`. Screenshots `vollgas-v132-live.png`, `vollgas-v132-live-touch-390.png`.
 
 ## Offen / Hinweise
 
