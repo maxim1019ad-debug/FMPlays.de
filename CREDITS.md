@@ -520,6 +520,10 @@ Quelle: https://vinish.dev/free-3d-models/ · Lizenz: CC BY 4.0
 - Schriften Barlow und Barlow Condensed: SIL Open Font License 1.1, über Google Fonts geladen.
 - Drei.js: MIT-Lizenz.
 
+## Vollgas v1.31 – Mehrspieler
+
+- Keine neuen Fremdassets. Mehrspieler nutzt die vorhandenen echten Fahrzeugmodelle (geklonte GLB-Szenen) und ein Canvas-Namensschild über dem Auto. Der Live-Abgleich läuft über Supabase Realtime (kostenloser Tarif, öffentlicher Publishable Key); Setup-SQL in `docs/vollgas-multiplayer-sql.md`. Keine Markennamen.
+
 ## Vollgas v1.30 – Gangautomatik
 
 - Keine neuen Fremdassets. Geändert wurden nur Schaltpunkte der Gangautomatik in `sim/physics.ts` und die Version; alle Fahrzeugmodelle, Strecken und Assets bleiben wie in v1.29. Keine Markennamen.
