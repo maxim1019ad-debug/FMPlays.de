@@ -123,6 +123,19 @@
   wurden die Tabs bei Bedarf in den Vordergrund geholt.
 - Keine Markennamen, keine neuen Kosten, Einzelspieler/Single-Rennen nicht verändert.
 
-## Live (fm-plays-de.vercel.app/vollgas)
+## Live (fm-plays-de.vercel.app/vollgas, Commit 73fd6e7)
 
-_Wird nach dem Push auf `main` mit den Live-Nachweisen ergänzt._
+- `assets/main-BFlNZu6m.js` → `assets/VollgasPage-B-UMjeFA.js` (HTTP 200, `v1.34` 2×,
+  `v1.33` 0×).
+- Browser auf der Live-Seite: Titel „Vollgas v1.34 – FMPlays“, HUD `v1.34`, `v1.34` im Text,
+  kein `v1.33`, kein Debug-Hook (`__vollgasDebug`/`__vollgasPoliceSetLevel` undefined), Panel
+  ohne Tabellenhinweis (Tabellen vorhanden).
+- Echter Live-Raum `7HW3` mit `LiveV134` erstellt → DB-Zeilen `vollgas_rooms {code:"7HW3",
+  host_name:"LiveV134", player_count:1}` und `vollgas_players {room_code:"7HW3", name:"LiveV134",
+  slot:0, race_id:null, race_place:null}`; nach „Raum schließen“: Raum und Spieler leer.
+- Live-Layout mit offenem Panel: 390×844 `390/390` (`page`/`panel` 390), 360×780 `360/360`
+  (`page` 360, `panel` 345), kein waagerechter Überlauf. Screenshots
+  `vollgas-v134-live.png`, `vollgas-v134-live-390.png`, `vollgas-v134-live-360.png`.
+- Ein abgebrochener Live-Testaufruf hatte den Raum `R2NY` offen gelassen; er wurde per SQL
+  (Spieler + Raum) entfernt. Abschließende Read-only-Abfrage: `vollgas_rooms: 0`,
+  `vollgas_players: 0`.
