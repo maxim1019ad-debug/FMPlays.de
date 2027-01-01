@@ -1,14 +1,17 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
   DEFAULT_COLOR,
-  MAX_ROOM_PLAYERS,
   generateRoomCode,
+  isDuplicateRoomCodeError,
+  isStoredRoomStale,
   isValidRoomCode,
-  membersFromPresence,
   normalizeColor,
   normalizeRoomCode,
   pickHost,
+  roomFullMessage,
+  roomNotFoundMessage,
   sanitizePlayerName,
+  selectRoomMembers,
   type ConnectionStatus,
   type RoomMember,
 } from './roomLogic.ts';
@@ -126,6 +129,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   let tableChecked = false;
   let tableAvailable = false;
   let persistTimer: ReturnType<typeof setInterval> | null = null;
+  let persistSoonTimer: ReturnType<typeof setTimeout> | null = null;
   let introducing = false;
   let introduceTimeout: ReturnType<typeof setTimeout> | null = null;
   let joinResolve: ((result: { ok: boolean; error?: string }) => void) | null = null;
@@ -180,17 +184,20 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   }
 
   async function persistRoom(): Promise<void> {
-    if (!code || !tableAvailable) return;
+    if (!code || !tableAvailable || leaving || members.length === 0) return;
+    const roomCode = code;
+    const list = members.map((member) => ({ ...member }));
+    const currentHostId = hostId;
     const client = getSupabaseClient();
     const nowIso = new Date().toISOString();
-    const hostMember = members.find((member) => member.id === hostId);
+    const hostMember = list.find((member) => member.id === currentHostId);
     try {
       const { error: roomError } = await client.from(VOLLGAS_ROOMS_TABLE).upsert(
         {
-          code,
-          host_id: hostId,
-          host_name: hostMember?.name ?? '',
-          player_count: members.length,
+          code: roomCode,
+          host_id: currentHostId,
+          host_name: hostMember?.name ?? list[0]?.name ?? '',
+          player_count: list.length,
           updated_at: nowIso,
         },
         { onConflict: 'code' },
@@ -203,21 +210,42 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         }
         return;
       }
-      if (members.length > 0) {
-        const rows = members.map((member) => ({
-          room_code: code,
-          player_id: member.id,
-          name: member.name,
-          color: member.color,
-          slot: member.slot,
-          vehicle_id: 'rally',
-          last_seen_at: nowIso,
-        }));
-        await client.from(VOLLGAS_PLAYERS_TABLE).upsert(rows, { onConflict: 'room_code,player_id' });
-      }
+      const rows = list.map((member) => ({
+        room_code: roomCode,
+        player_id: member.id,
+        name: member.name,
+        color: member.color,
+        slot: member.slot,
+        vehicle_id: 'rally',
+        last_seen_at: nowIso,
+      }));
+      await client.from(VOLLGAS_PLAYERS_TABLE).upsert(rows, { onConflict: 'room_code,player_id' });
     } catch {
       // Tabellen sind optional; der Live-Raum läuft über Realtime weiter.
     }
+  }
+
+  async function deletePlayerRow(roomCode: string, playerId: string): Promise<void> {
+    if (!tableAvailable) return;
+    try {
+      await getSupabaseClient()
+        .from(VOLLGAS_PLAYERS_TABLE)
+        .delete()
+        .eq('room_code', roomCode)
+        .eq('player_id', playerId);
+    } catch {
+      // Aufräumen ist optional.
+    }
+  }
+
+  function schedulePersist(delay = 250): void {
+    if (!tableAvailable || !code || leaving) return;
+    if (persistSoonTimer) clearTimeout(persistSoonTimer);
+    persistSoonTimer = setTimeout(() => {
+      persistSoonTimer = null;
+      if (!tableAvailable || !code || leaving || members.length === 0) return;
+      void persistRoom();
+    }, delay);
   }
 
   async function deleteRoomRows(roomCode: string): Promise<void> {
@@ -246,15 +274,16 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
   function applyPresence(): void {
     if (!channel || !code) return;
     const raw = readPresence(channel.presenceState() as unknown as Record<string, PresenceMeta[] | undefined>);
-    let nextMembers = membersFromPresence(raw, Date.now());
-    if (nextMembers.length > MAX_ROOM_PLAYERS) {
-      const allowed = new Set(nextMembers.slice(0, MAX_ROOM_PLAYERS).map((member) => member.id));
-      if (!allowed.has(selfId)) {
-        error = `Der Raum ist voll (maximal ${MAX_ROOM_PLAYERS} Spieler).`;
-        void leaveInternal(error);
+    const memberKey = members.map((m) => `${m.id}:${m.name}:${m.color}:${m.slot}`).join('|');
+    const { members: nextMembers, rejectedSelf } = selectRoomMembers(raw, Date.now(), selfId);
+    if (rejectedSelf) {
+      const fullMessage = roomFullMessage();
+      if (introducing) {
+        finishIntroduce(false, fullMessage);
         return;
       }
-      nextMembers = nextMembers.filter((member) => allowed.has(member.id));
+      void leaveInternal(fullMessage);
+      return;
     }
     if (nextMembers.length === 0) return;
     members = nextMembers;
@@ -270,10 +299,14 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       if (!present.has(id)) remotePositions.delete(id);
     }
     notify();
-    if (introducing && members.some((member) => member.id !== selfId)) finishIntroduce(true);
+    const nextKey = members.map((m) => `${m.id}:${m.name}:${m.color}:${m.slot}`).join('|');
+    if (nextKey !== memberKey) schedulePersist();
+    if (introducing && members.some((member) => member.id === selfId) && members.some((member) => member.id !== selfId)) {
+      finishIntroduce(true);
+    }
   }
 
-  function finishIntroduce(ok: boolean): void {
+  function finishIntroduce(ok: boolean, failureMessage = 'Raum nicht gefunden oder geschlossen.'): void {
     if (!introducing) return;
     introducing = false;
     if (introduceTimeout) {
@@ -282,8 +315,8 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     }
     const resolve = joinResolve;
     joinResolve = null;
-    if (resolve) resolve(ok ? { ok: true } : { ok: false, error: 'Raum nicht gefunden oder geschlossen.' });
-    if (!ok) void leaveInternal('Raum nicht gefunden oder geschlossen.');
+    if (resolve) resolve(ok ? { ok: true } : { ok: false, error: failureMessage });
+    if (!ok) void leaveInternal(null);
   }
 
   function scheduleReconnect(): void {
@@ -379,13 +412,20 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
       clearInterval(persistTimer);
       persistTimer = null;
     }
+    if (persistSoonTimer) {
+      clearTimeout(persistSoonTimer);
+      persistSoonTimer = null;
+    }
     if (introduceTimeout) {
       clearTimeout(introduceTimeout);
       introduceTimeout = null;
     }
   }
 
-  async function leaveInternal(nextNotice: string | null = null): Promise<void> {
+  async function leaveInternal(
+    nextNotice: string | null = null,
+    options: { deleteRoom?: boolean } = {},
+  ): Promise<void> {
     if (!code && !channel) {
       status = 'idle';
       if (nextNotice) notice = nextNotice;
@@ -395,6 +435,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     const roomCode = code;
     const wasHost = hostId === selfId;
     const lastOne = members.length <= 1;
+    const deleteWholeRoom = options.deleteRoom === true || (wasHost && lastOne);
     leaving = true;
     clearTimers();
     introducing = false;
@@ -409,7 +450,10 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         // Kanal war schon zu.
       }
     }
-    if (wasHost && lastOne && roomCode) await deleteRoomRows(roomCode);
+    if (roomCode) {
+      if (deleteWholeRoom) await deleteRoomRows(roomCode);
+      else await deletePlayerRow(roomCode, selfId);
+    }
     remotePositions.clear();
     code = null;
     members = [];
@@ -427,7 +471,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (!tableAvailable) return;
     void persistRoom();
     persistTimer = setInterval(() => {
-      if (status === 'connected' && members.length > 0) void persistRoom();
+      if (status === 'connected' && members.length > 0 && !leaving) void persistRoom();
     }, 5000);
   }
 
@@ -455,10 +499,8 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     tableAvailable = await checkTable();
     let roomCode = '';
     if (tableAvailable) {
-      let tries = 0;
       let inserted = false;
-      while (tries < 5 && !inserted) {
-        tries += 1;
+      for (let tries = 0; tries < 5 && !inserted; tries += 1) {
         roomCode = generateRoomCode();
         const { error: insertError } = await getSupabaseClient().from(VOLLGAS_ROOMS_TABLE).insert({
           code: roomCode,
@@ -470,7 +512,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
           inserted = true;
           break;
         }
-        if (insertError.code === '23505') continue;
+        if (isDuplicateRoomCodeError(insertError)) continue;
         if (isMissingTableError(insertError)) {
           tableAvailable = false;
           tableWarning = MULTIPLAYER_MISSING_TABLES_MESSAGE;
@@ -481,7 +523,12 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
         notify();
         return { ok: false, error };
       }
-      if (!roomCode) roomCode = generateRoomCode();
+      if (tableAvailable && !inserted) {
+        error = 'Raumcode konnte nicht erzeugt werden. Bitte noch einmal versuchen.';
+        status = 'error';
+        notify();
+        return { ok: false, error };
+      }
       if (tableAvailable) void cleanupOldRooms();
     } else {
       roomCode = generateRoomCode();
@@ -524,17 +571,27 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     if (tableAvailable) {
       const { data, error: lookupError } = await getSupabaseClient()
         .from(VOLLGAS_ROOMS_TABLE)
-        .select('code')
+        .select('code, updated_at')
         .eq('code', roomCode)
         .maybeSingle();
-      if (lookupError && !isMissingTableError(lookupError)) {
-        error = `Raum konnte nicht geprüft werden: ${describeSupabaseError(lookupError)}`;
-        status = 'error';
+      if (lookupError) {
+        if (isMissingTableError(lookupError)) {
+          tableAvailable = false;
+          tableWarning = MULTIPLAYER_MISSING_TABLES_MESSAGE;
+        } else {
+          error = `Raum konnte nicht geprüft werden: ${describeSupabaseError(lookupError)}`;
+          status = 'error';
+          notify();
+          return { ok: false, error };
+        }
+      } else if (!data) {
+        error = roomNotFoundMessage(roomCode);
+        status = 'idle';
         notify();
         return { ok: false, error };
-      }
-      if (!lookupError && !data) {
-        error = `Raum ${roomCode} gibt es nicht (mehr).`;
+      } else if (isStoredRoomStale((data as { updated_at?: string | null }).updated_at)) {
+        await deleteRoomRows(roomCode);
+        error = roomNotFoundMessage(roomCode);
         status = 'idle';
         notify();
         return { ok: false, error };
@@ -561,6 +618,7 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
 
   async function closeRoom(): Promise<void> {
     if (!code || hostId !== selfId) return;
+    const roomCode = code;
     try {
       void channel?.send({
         type: 'broadcast',
@@ -570,7 +628,14 @@ export function createVollgasRoomSession(options: { selfId?: string } = {}): Vol
     } catch {
       // Broadcast ist optional; die Raumzeile wird trotzdem entfernt.
     }
-    await leaveInternal('Du hast den Raum geschlossen.');
+    if (tableAvailable) {
+      await deleteRoomRows(roomCode);
+      // Zweite Aufräumrunde: fängt einen späten Schreibvorgang eines Gasts ab.
+      setTimeout(() => {
+        void deleteRoomRows(roomCode);
+      }, 700);
+    }
+    await leaveInternal('Du hast den Raum geschlossen.', { deleteRoom: false });
   }
 
   function sendPosition(position: VollgasPositionPayload): void {

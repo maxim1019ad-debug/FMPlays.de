@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_ROOM_PLAYERS,
+  ROOM_TTL_MS,
   connectionLabel,
   createRoom,
   generateRoomCode,
+  isDuplicateRoomCodeError,
+  isStoredRoomStale,
   isValidRoomCode,
   joinRoom,
   leaveRoom,
   membersFromPresence,
   normalizeRoomCode,
   pickHost,
+  roomFullMessage,
+  roomNotFoundMessage,
   sanitizePlayerName,
+  selectRoomMembers,
 } from './roomLogic.ts';
 import {
   angleDelta,
@@ -150,6 +156,46 @@ describe('v1.31 Positions-Glättung', () => {
     const wall = (x: number) => x > 5 && x < 7;
     expect(segmentBlocked({ x: 0, z: 0, yaw: 0 }, { x: 10, z: 0, yaw: 0 }, wall)).toBe(true);
     expect(segmentBlocked({ x: 0, z: 0, yaw: 0 }, { x: 4, z: 0, yaw: 0 }, wall)).toBe(false);
+  });
+});
+
+describe('v1.32 Fehlerfälle', () => {
+  it('erkennt doppelten Raumcode (23505) und andere Fehler nicht', () => {
+    expect(isDuplicateRoomCodeError({ code: '23505', message: 'duplicate key value violates unique constraint' })).toBe(true);
+    expect(isDuplicateRoomCodeError({ message: 'Key (code) already exists.' })).toBe(true);
+    expect(isDuplicateRoomCodeError({ code: '42501', message: 'permission denied' })).toBe(false);
+    expect(isDuplicateRoomCodeError(null)).toBe(false);
+  });
+
+  it('lehnt den fünften Fahrer ab und lässt die ersten vier im Raum', () => {
+    const raw = [
+      { id: 'a', name: 'Anna', joinedAt: 100 },
+      { id: 'b', name: 'Ben', joinedAt: 200 },
+      { id: 'c', name: 'Cem', joinedAt: 300 },
+      { id: 'd', name: 'Dana', joinedAt: 400 },
+      { id: 'e', name: 'Eva', joinedAt: 500 },
+    ];
+    const fifth = selectRoomMembers(raw, 1000, 'e');
+    expect(fifth.overCapacity).toBe(true);
+    expect(fifth.rejectedSelf).toBe(true);
+    expect(fifth.members.map((m) => m.id)).toEqual(['a', 'b', 'c', 'd']);
+    const first = selectRoomMembers(raw, 1000, 'a');
+    expect(first.overCapacity).toBe(true);
+    expect(first.rejectedSelf).toBe(false);
+    expect(first.members).toHaveLength(MAX_ROOM_PLAYERS);
+    expect(roomFullMessage()).toBe('Der Raum ist voll (maximal 4 Spieler).');
+  });
+
+  it('meldet unbekannte und sehr alte Räume klar', () => {
+    expect(roomNotFoundMessage('ZZZZ')).toBe('Raum ZZZZ gibt es nicht (mehr).');
+    const now = 1_800_000_000_000;
+    expect(ROOM_TTL_MS).toBe(2 * 60 * 60 * 1000);
+    expect(isStoredRoomStale(new Date(now - 3 * 60 * 60 * 1000).toISOString(), now)).toBe(true);
+    expect(isStoredRoomStale(new Date(now - 60 * 60 * 1000).toISOString(), now)).toBe(false);
+    expect(isStoredRoomStale(new Date(now - ROOM_TTL_MS - 1).toISOString(), now)).toBe(true);
+    expect(isStoredRoomStale(new Date(now - ROOM_TTL_MS + 1).toISOString(), now)).toBe(false);
+    expect(isStoredRoomStale(null, now)).toBe(false);
+    expect(isStoredRoomStale('kein datum', now)).toBe(false);
   });
 });
 

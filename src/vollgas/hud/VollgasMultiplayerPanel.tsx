@@ -48,7 +48,7 @@ const SECONDARY =
 const FIELD =
   'min-h-[46px] w-full min-w-0 rounded-lg border border-[#2f3b34] bg-[#101513] px-3 text-base font-bold text-[#f3efe4] outline-none placeholder:text-[#a8ada3]/60 focus:border-[#c6a15b]';
 
-/** Kleines Mehrspieler-Panel (v1.31): Name, Raumcode, Teilnehmer, Verbindung. */
+/** Mehrspieler-Panel (v1.32): Name, großer Raumcode, Teilnehmer, klare Raum-Aktionen. */
 export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasMultiplayerPanelProps) {
   const [name, setName] = useState(() => readStoredName());
   const [codeInput, setCodeInput] = useState('');
@@ -114,6 +114,22 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
     if (!snapshot.code) return;
     try {
       await navigator.clipboard.writeText(snapshot.code);
+      setCopied(true);
+      return;
+    } catch {
+      // Rückfall für Browser ohne Clipboard-Erlaubnis.
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = snapshot.code;
+      area.setAttribute('readonly', 'true');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(area);
+      if (!ok) throw new Error('copy failed');
       setCopied(true);
     } catch {
       setLocalError('Kopieren nicht erlaubt. Code einfach abschreiben.');
@@ -263,7 +279,7 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c6a15b]/35 bg-[#101513] px-3 py-2.5">
               <div className="min-w-0">
                 <span className="block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">Raumcode</span>
-                <span data-testid="vollgas-mp-room-code" className="block font-mono text-3xl font-black tracking-[0.3em] text-[#f3efe4]">
+                <span data-testid="vollgas-mp-room-code" className="block font-mono text-4xl font-black leading-tight tracking-[0.28em] text-[#f3efe4] sm:text-5xl">
                   {snapshot.code}
                 </span>
               </div>
@@ -272,10 +288,15 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
                 onClick={() => void handleCopy()}
                 data-testid="vollgas-mp-copy-btn"
                 aria-label="Raumcode kopieren"
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#2f3b34] bg-[#1a211d] px-3 text-xs font-bold text-[#f3efe4] hover:border-[#c6a15b]"
+                aria-live="polite"
+                className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition-colors ${
+                  copied
+                    ? 'border-[#2f6b4b] bg-[#2f6b4b]/30 text-[#e5f3e6]'
+                    : 'border-[#2f3b34] bg-[#1a211d] text-[#f3efe4] hover:border-[#c6a15b]'
+                }`}
               >
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copied ? 'Kopiert' : 'Kopieren'}
+                {copied ? 'Kopiert!' : 'Code kopieren'}
               </button>
             </div>
 
@@ -325,28 +346,39 @@ export function VollgasMultiplayerPanel({ session, snapshot, onClose }: VollgasM
               ))}
             </ul>
 
-            <div className="flex flex-col gap-2">
+            <div className="space-y-2 rounded-xl border border-[#2f3b34] bg-[#101513]/70 p-2.5">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#c6a15b]">Raum-Aktionen</p>
               {snapshot.isHost && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => void session.closeRoom()}
+                    data-testid="vollgas-mp-close-room-btn"
+                    className={`${SECONDARY} border-[#b54b3c]/55 text-[#f3efe4] hover:border-[#b54b3c]`}
+                  >
+                    <DoorClosed className="h-4 w-4" /> Raum schließen
+                  </button>
+                  <p className="px-1 text-[10px] leading-snug text-[#a8ada3]">
+                    Beendet den Raum für alle Fahrer und löscht ihn.
+                  </p>
+                </div>
+              )}
+              <div className={`space-y-1 ${snapshot.isHost ? 'border-t border-[#2f3b34] pt-2' : ''}`}>
                 <button
                   type="button"
-                  onClick={() => void session.closeRoom()}
-                  data-testid="vollgas-mp-close-room-btn"
-                  className={`${SECONDARY} border-[#b54b3c]/45 text-[#f3efe4]`}
+                  onClick={() => {
+                    setLocalError(null);
+                    void session.leave();
+                  }}
+                  data-testid="vollgas-mp-leave-btn"
+                  className={SECONDARY}
                 >
-                  <DoorClosed className="h-4 w-4" /> Raum schließen
+                  <LogOut className="h-4 w-4" /> Raum verlassen
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalError(null);
-                  void session.leave();
-                }}
-                data-testid="vollgas-mp-leave-btn"
-                className={SECONDARY}
-              >
-                <LogOut className="h-4 w-4" /> Raum verlassen
-              </button>
+                <p className="px-1 text-[10px] leading-snug text-[#a8ada3]">
+                  Nur du gehst; die anderen Fahrer bleiben im Raum.
+                </p>
+              </div>
             </div>
 
             <p className="text-[11px] leading-relaxed text-[#a8ada3]">

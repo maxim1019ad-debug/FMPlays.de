@@ -93,6 +93,34 @@ export function connectionLabel(status: ConnectionStatus): string {
   return 'Getrennt';
 }
 
+export function roomFullMessage(): string {
+  return `Der Raum ist voll (maximal ${MAX_ROOM_PLAYERS} Spieler).`;
+}
+
+export function roomNotFoundMessage(code: string): string {
+  return `Raum ${code} gibt es nicht (mehr).`;
+}
+
+/** Supabase/Postgres: Raumcode existiert schon (Unique-Verletzung). */
+export function isDuplicateRoomCodeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: string; message?: string };
+  const code = e.code ?? '';
+  const message = (e.message ?? '').toLowerCase();
+  return code === '23505' || message.includes('duplicate key') || message.includes('already exists');
+}
+
+/** Zeitstempel aus der Tabelle (ISO-Text) älter als die Raum-Lebenszeit? */
+export function isStoredRoomStale(
+  updatedAt: string | null | undefined,
+  now: number = Date.now(),
+  ttlMs: number = ROOM_TTL_MS,
+): boolean {
+  if (typeof updatedAt !== 'string' || updatedAt.trim().length === 0) return false;
+  const ms = Date.parse(updatedAt);
+  return Number.isFinite(ms) && now - ms > ttlMs;
+}
+
 function cloneRoom(room: RoomState): RoomState {
   return { ...room, members: room.members.map((member) => ({ ...member })) };
 }
@@ -142,7 +170,7 @@ export function joinRoom(
     return { ok: true, room, member: existing };
   }
   if (room.members.length >= MAX_ROOM_PLAYERS) {
-    return { ok: false, room, error: `Der Raum ist voll (maximal ${MAX_ROOM_PLAYERS} Spieler).` };
+    return { ok: false, room, error: roomFullMessage() };
   }
   const slot = nextFreeSlot(room.members);
   if (slot < 0) return { ok: false, room, error: 'Kein freier Platz im Raum.' };
@@ -189,6 +217,7 @@ export function touchMember(room: RoomState, playerId: string, now: number): Roo
 export function membersFromPresence(
   raw: Array<{ id: string; name?: string; color?: string; joinedAt?: number }>,
   now: number,
+  limit: number = MAX_ROOM_PLAYERS,
 ): RoomMember[] {
   const byId = new Map<string, { id: string; name?: string; color?: string; joinedAt?: number }>();
   for (const meta of raw) {
@@ -198,7 +227,7 @@ export function membersFromPresence(
   }
   return [...byId.values()]
     .sort((a, b) => (a.joinedAt ?? 0) - (b.joinedAt ?? 0) || a.id.localeCompare(b.id))
-    .slice(0, MAX_ROOM_PLAYERS)
+    .slice(0, Math.max(0, limit))
     .map((meta, index) => ({
       id: meta.id,
       name: sanitizePlayerName(meta.name ?? 'Fahrer'),
@@ -207,6 +236,22 @@ export function membersFromPresence(
       joinedAt: meta.joinedAt ?? 0,
       lastSeenAt: now,
     }));
+}
+
+/**
+ * Presence auf den Raum anwenden: die ersten 4 (älteste zuerst) bleiben drin.
+ * Wer als späterer Fahrer dazukommt, wird als abgelehnt markiert.
+ */
+export function selectRoomMembers(
+  raw: Array<{ id: string; name?: string; color?: string; joinedAt?: number }>,
+  now: number,
+  selfId: string,
+): { members: RoomMember[]; overCapacity: boolean; rejectedSelf: boolean } {
+  const all = membersFromPresence(raw, now, Number.MAX_SAFE_INTEGER);
+  const members = all.slice(0, MAX_ROOM_PLAYERS).map((member, index) => ({ ...member, slot: index }));
+  const overCapacity = all.length > MAX_ROOM_PLAYERS;
+  const rejectedSelf = overCapacity && !members.some((member) => member.id === selfId);
+  return { members, overCapacity, rejectedSelf };
 }
 
 /** Spieler entfernen, die länger als timeoutMs kein Lebenszeichen gesendet haben. */
