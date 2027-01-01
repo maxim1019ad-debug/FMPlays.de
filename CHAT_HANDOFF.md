@@ -1,5 +1,15 @@
 # CHAT-HANDOFF – FMPlays
 
+## Runde: Vollgas v1.29 (01.01.2027) – Autobahn-Liga
+
+- **Gebaut:** Vierte Meisterschaft „Autobahn-Liga“ (40 ★, 30.000 €, Titel „Autobahn-Meister“, Rennen „Ostring-Sprint“, „Anschlusshatz“, „Ring-Finale“, je 1 Runde), eigene Strecke auf der Außenfahrbahn (Spur 1, 4818,2 m, `maxLat` 1,9), eigene KI (Frida Lenz, Oskar Wendt, Nele Hartwig; 150/145/140 km/h, 34 m/s an den Anschlussstellen Ost/West, sonst 50 m/s), Leitplanken-Sperre `highwayRaceBlocked`, Verkehr im Rennmodus (2 äußere Bots fest auf Spur 0 mit 90 km/h, 5 innere Bots normal 110–130 km/h, übrige Außen-Bots aus), Polizei weiter per `setRaceSuspended(true)` aus. Bremshilfe auf Autobahn ohne 0,9-Faktor, damit die Geraden nicht auf 136 km/h gedeckelt werden. Details: `docs/vollgas-v129-handoff.md`.
+- **Version:** v1.29 in `shared/constants.ts`, `src/data/games.ts` (+ Test), Titel/HUD, CREDITS, CHAT_HANDOFF, Handoff.
+- **Tests / Build:** `npx tsc --noEmit` grün; `npx vitest run` **269/269** (27 Dateien); `npm test` **130/130**; `npm run build` grün, `VollgasPage-B5Wtminh.js` 680,85 kB.
+- **Browser:** 33 ★ → Autobahn gesperrt „Ab 40 Sternen – du hast 33“; 42 ★ → offen, Tabelle 0 P; Polizei Stufe 4 im Rennen 0 Autos, `highway.debug()` 7 aktive Bots/`raceMode:true`/90–128 km/h. **Rennen 1** mit echten `KeyW/A/S/D` (plus KeyX für Gang 5) gefahren: **4. Platz, 138,73 s, Zustand 100 %, +3 P**; Tabelle Frida 10, Nele 7, Oskar 5, Du 3. **Rennen 2/3 nicht beendet, kein Titel, keine 30.000-€-Prämie, keine Reload-/Doppelauszahlungsprobe** – der externe Tastaturregler verlor bei 140–153 km/h die Spur bzw. drehte sich in den Anschlussstellenbereichen ein; R1 des Ersten wurde nicht gespeichert. Testspeicher-Autobahn-Eintrag nach Reset leer.
+- **Touch-Layout (Viewport):** 390×844 und 360×780 `scrollWidth = innerWidth`, Autobahn-Karte vorhanden; Antippen nicht erneut geprüft. Screenshots `vollgas-v129-autobahn-locked.png`, `vollgas-v129-autobahn-menu.png`, `vollgas-v129-touch-390.png`, `vollgas-v129-touch-360.png`.
+- **Live:** `assets/VollgasPage-B5Wtminh.js` 680.850 Bytes, v1.29 2×, v1.28 0×; Titel „Vollgas v1.29 – FMPlays“, HUD v1.29; Screenshot `vollgas-v129-live.png`.
+- **Offen:** R2/R3 und Titel/Prämie/Reload für Autobahn nachweisen; dafür Gangautomatik bei Vollgas-Tuning (bleibt im 3. Gang bei 136 km/h) oder Regler angehen.
+
 ## Runde: Vollgas v1.28 (01.01.2027) – Polizei pausiert im Rennen, Rauch am Heck, v1.28
 
 - **Auftrag:** Fünf offene Punkte mit Browser-Beweis schließen: Polizei aus allen Rennen heraushalten (Stufe/Heat bleiben, danach normal), Stadt- und Berg-Liga je 3 Rennen mit echter Tastatur fahren und Titel/Prämie/Reload/keine Doppelauszahlung zeigen, echter Touch-Test bei 390/360 px (Gas, Lenken, Auftrags-Menü, Meisterschafts-Kacheln, kein Überlauf), Qualm bei 0 % dichter am Fahrzeug/kürzer/dünner mit Straße sichtbar plus Screenshots 0 %/40 % aus Fahrersicht, Berg-Start/Wende am Brückenkopf prüfen, Schauraum-Sternsperre im Browser klicken; Version v1.28 überall, Checks, Push main, Live-Check.

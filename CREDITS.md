@@ -520,6 +520,10 @@ Quelle: https://vinish.dev/free-3d-models/ · Lizenz: CC BY 4.0
 - Schriften Barlow und Barlow Condensed: SIL Open Font License 1.1, über Google Fonts geladen.
 - Drei.js: MIT-Lizenz.
 
+## Vollgas v1.29 – Autobahn-Liga
+
+- Keine neuen Fremdassets. Die vierte Meisterschaft „Autobahn-Liga“ nutzt die vorhandene Autobahnring-Geometrie (eigene prozedurale 3D-Geometrie), die vorhandenen Fahrzeugmodelle und die vorhandenen CC0-/CC-BY-4.0-Bestände aus den Abschnitten oben. Alle Namen (Frida Lenz, Oskar Wendt, Nele Hartwig) und Streckennamen sind erfunden; keine Markennamen.
+
 ## Verkehrsmodelle (v1.6)
 
 Die Verkehrsautos sind vereinfachte Fassungen derselben Modelle (Kompaktwagen, Kleinwagen, SUV), auf ca. 11.000–15.000 Dreiecke reduziert und ohne Texturen als Farbgruppen exportiert (`*-traffic.glb`).
