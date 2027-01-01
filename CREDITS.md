@@ -1,5 +1,29 @@
 # Credits – FMPlays
 
+## Vollgas v1.28 – Polizei pausiert, Rauch am Heck
+
+**Polizei und Rennen** (`sim/police.ts`, `game/engine.ts`): Während eines Meisterschafts- oder
+Auftragsrennens ruht die Polizei vollständig. Streifen und Verfolger werden auf `idle` gesetzt und
+versteckt, Spikes, Hubschrauber, Sichtungen und Sirene ausgeschaltet; Fahndungsstufe und Heat bleiben
+erhalten. Die Engine überspringt Polizeikontakte und Straßensperren, solange das Rennen läuft. Nach
+dem Rennen schickt `clearRace` die Autos per `sendToPatrol` zurück, die Reserve-Verfolgung wird bei
+Bedarf neu angefordert. Test in `police.test.ts`.
+
+**Rauch bei 0 % Zustand** (`emitDamageSmoke`): weniger und kürzere Partikel, dichter am Heck
+(`wheelBase*0.32 + 0.1`), kleinere Größe, kürzere Lebensdauer und geringere Deckkraft (max. 0,38).
+Die Straße bleibt in der Cockpit-Ansicht sichtbar.
+
+**Geprüft, nicht geändert:** Berg-Startpose (-342,6, -168,4), 174,1 m Abstand zur Brückenkopf-Kreuzung,
+Startaufstellung s = -3/-8,4 m, Wende am Brückenkopf mit 6,5 m/s und 24 m freiem Radius.
+
+**Browser-Nachweise:** Polizei-Suspend bei Fahndungsstufe 4 (im Rennen 0 Autos/Sperren/Spikes,
+Zustand 100 %, danach wieder 11 Autos/1 Sperre/1 Spike); Stadt-Liga komplett gewonnen (30 P,
+Stadt-Meister, +8.000 €, Reload hält Stand); Berg-Liga komplett gefahren (R1 3. Platz, R2/R3 Siege,
+25 P, Berg-Meister, +20.000 €, Reload hält Stand, keine Doppelauszahlung); echter Touch-Test per
+CDP-Finger bei 390 und 360 px (Gas, Lenken, Auftrags-Menü und Meisterschafts-Kachel, kein Überlauf);
+Qualm-Screenshots 0 %/40 % aus Cockpit und Verfolger; Schauraum-Sperre „Blitz 1200“ mit
+„Ab 40 Sternen – du hast 33“. Details und Screenshots in `docs/vollgas-v128-handoff.md`.
+
 ## Vollgas v1.27 – Meisterschaften
 
 **Drei Ligen** (`sim/championship.ts`, Kacheln im Auftrags-Menü): Stadt-Liga (3 Rennen Stadtstrecke,
