@@ -4,9 +4,10 @@
  * (Gas, Bremse, Lenkung, Überholen), Runden, Platzierung und Preisgeld.
  */
 import { ALTSTADT_RACE_LOOP, HAFEN_RACE_LOOP } from './districts.ts';
+import { BERG_ROUTE } from './berg.ts';
 import { TRACK_PATH, pointAtDistance } from './track.ts';
 
-export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt';
+export type RaceRouteId = 'altstadt' | 'hafen' | 'stadt' | 'berg';
 export type RacePhase = 'countdown' | 'running' | 'finished';
 export type RaceLevel = 'leicht' | 'mittel' | 'hart';
 
@@ -25,6 +26,9 @@ export interface RaceRoute {
   cornerSpeed: number[];
   /** Maximaler seitlicher Versatz für die Fahrbahn (m). */
   maxLat: number;
+  /** v1.21: Hoehe und Steigung je Streckenpunkt (nur Bergstrecke, fuer Optik und Tests). */
+  elevation?: number[];
+  grade?: number[];
 }
 
 const wrapAngle = (a: number): number => {
@@ -34,7 +38,7 @@ const wrapAngle = (a: number): number => {
   return x;
 };
 
-function buildRoute(id: RaceRouteId, name: string, raw: ReadonlyArray<readonly [number, number]>, maxLat: number): RaceRoute {
+function buildRoute(id: RaceRouteId, name: string, raw: ReadonlyArray<readonly [number, number]>, maxLat: number, cornerLat = 12): RaceRoute {
   // Geschlossene Schleife: doppelten Endpunkt weglassen.
   const pts: RoutePoint[] = [];
   for (const p of raw) {
@@ -72,7 +76,7 @@ function buildRoute(id: RaceRouteId, name: string, raw: ReadonlyArray<readonly [
     const turn = Math.abs(wrapAngle(h2 - h1));
     const curvature = Math.max(0.0005, turn / (span * 2));
     const radius = 1 / curvature;
-    cornerSpeed.push(Math.min(42, Math.max(6.5, Math.sqrt(12 * radius))));
+    cornerSpeed.push(Math.min(42, Math.max(6.5, Math.sqrt(cornerLat * radius))));
   }
   return { id, name, points: pts, length, cornerSpeed, maxLat };
 }
@@ -92,10 +96,26 @@ function districtLoop(src: ReadonlyArray<readonly [number, number]>): Array<[num
   return src.map((p) => [p[0], p[1]] as [number, number]);
 }
 
+function bergLoop(): Array<[number, number]> {
+  // Start/Ziel auf die gerade Zufahrt legen (rund 190 m nach dem Anschluss), damit die
+  // Startaufstellung nicht in der Kehre am Brueckenkopf steht.
+  const pts = BERG_ROUTE.points;
+  const startIdx = Math.max(0, pts.findIndex((p) => p.s >= 190));
+  const ordered = [...pts.slice(startIdx), ...pts.slice(0, startIdx)];
+  return ordered.map((p) => [p.x, p.z] as [number, number]);
+}
+
+// v1.21: Bergstrecke mit engen Kehren (Radius 14 m). Die Querhaftung fuer die Kurventempi
+// liegt bei 4,2 m/s², damit die KI in den Kehren deutlich langsamer wird (rund 7 m/s statt 10–11).
+const bergRoute = buildRoute('berg', 'Passstrasse', bergLoop(), 2.0, 4.2);
+bergRoute.elevation = BERG_ROUTE.points.map((p) => p.y);
+bergRoute.grade = BERG_ROUTE.points.map((p) => p.grade);
+
 export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
   altstadt: buildRoute('altstadt', 'Altstadt-Gassen', districtLoop(ALTSTADT_RACE_LOOP), 1.45),
   hafen: buildRoute('hafen', 'Hafenrunde', districtLoop(HAFEN_RACE_LOOP), 1.75),
   stadt: buildRoute('stadt', 'Stadtstrecke', trackLoop(), 2.9),
+  berg: bergRoute,
 };
 
 export function getRaceRoute(id: RaceRouteId): RaceRoute {
@@ -182,7 +202,7 @@ export interface GridSlot {
 
 /** Vier Startplätze: zwei Reihen nebeneinander, der Spieler startet in der zweiten Reihe rechts. */
 export function raceGrid(route: RaceRoute): GridSlot[] {
-  const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' ? 1.7 : 2.2;
+  const lat = route.id === 'altstadt' ? 1.3 : route.id === 'hafen' || route.id === 'berg' ? 1.6 : 2.2;
   // v1.20: Stadtrennen startet 280 m vor der Startlinie, damit die eine Runde 90–120 s dauert.
   const offset = route.id === 'stadt' ? -280 : 0;
   const slots: Array<{ s: number; lateral: number }> = [
@@ -234,6 +254,25 @@ interface AiStyle {
   /** Lenk-Reaktion. */
   steerGain: number;
 }
+
+// v1.21: Berg-Gegner (mittel 9,8–10,8 m/s, in den Kehren rund 7 m/s).
+const BERG_AI_STYLES: Record<RaceLevel, AiStyle[]> = {
+  leicht: [
+    { vmax: 9.2, accel: 4.2, brake: 8.5, grip: 0.92, lane: 0.4, steerGain: 1.65 },
+    { vmax: 8.9, accel: 4.0, brake: 8.2, grip: 0.88, lane: -0.4, steerGain: 1.6 },
+    { vmax: 8.6, accel: 3.8, brake: 7.9, grip: 0.84, lane: 0.1, steerGain: 1.55 },
+  ],
+  mittel: [
+    { vmax: 10.8, accel: 5.0, brake: 9.5, grip: 0.96, lane: 0.45, steerGain: 1.7 },
+    { vmax: 10.3, accel: 4.8, brake: 9.2, grip: 0.91, lane: -0.45, steerGain: 1.65 },
+    { vmax: 9.8, accel: 4.6, brake: 8.9, grip: 0.86, lane: 0.1, steerGain: 1.6 },
+  ],
+  hart: [
+    { vmax: 11.6, accel: 5.4, brake: 10, grip: 0.98, lane: 0.5, steerGain: 1.75 },
+    { vmax: 11.2, accel: 5.2, brake: 9.8, grip: 0.94, lane: -0.5, steerGain: 1.7 },
+    { vmax: 10.8, accel: 5.0, brake: 9.5, grip: 0.9, lane: 0.1, steerGain: 1.65 },
+  ],
+};
 
 const AI_STYLES: Record<RaceLevel, AiStyle[]> = {
   // v1.7: gedrosselte Gegner. Leicht ist mit dem Startwagen schlagbar,
@@ -368,7 +407,7 @@ export class RaceSession {
     this.playerProgress = playerSlot.s;
     this.lastPlayerX = playerSlot.x;
     this.lastPlayerZ = playerSlot.z;
-    const styles = AI_STYLES[config.level];
+    const styles = route.id === 'berg' ? BERG_AI_STYLES[config.level] : AI_STYLES[config.level];
     this.racers = [];
     for (let i = 0; i < AI_COUNT; i += 1) {
       const slot = grid[i]!;

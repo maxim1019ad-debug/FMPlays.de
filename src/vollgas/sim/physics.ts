@@ -66,6 +66,8 @@ export interface StepOptions {
   wet?: boolean;
   /** true, wenn an dieser Stelle eine Wand, ein Haus oder die Weltgrenze steht. */
   isBlocked?: (x: number, z: number) => boolean;
+  /** v1.21: Steigung in Fahrtrichtung (positiv = bergauf, z. B. 0.12 fuer 12 %). */
+  grade?: number;
 }
 
 /** Feste Physik-Schrittweite: 1/60 s. */
@@ -394,7 +396,11 @@ export function stepVehicle(
   const FfLong = -FyfW * sinD;
   // Elektro: sanfte Rekuperations-Bremse beim Gaswegnehmen (fühlt sich wie Motorbremse an).
   const regenForce = isEV && state.gear > 0 && throttle < 0.03 && brake < 0.03 && vf > 1.2 ? -clamp(vf / 5, 0, 1) * mass * g * 0.04 : 0;
-  const F_long = FxF + FxR + FfLong + rollForce + dragForce + regenForce;
+  // v1.21: Bergsteigung als Gewichtskraft langs der Fahrbahn: bergauf weniger Schub, bergab mehr Tempo,
+  // und die Bremse muss zusaetzlich gegen das Gefaelle arbeiten.
+  const grade = clamp(options.grade ?? 0, -0.2, 0.2);
+  const slopeForce = -mass * g * grade;
+  const F_long = FxF + FxR + FfLong + rollForce + dragForce + regenForce + slopeForce;
   const F_lat = FfLat + Fyr;
 
   // ---------- Integration von Längs-, Quer- und Gierbewegung ----------

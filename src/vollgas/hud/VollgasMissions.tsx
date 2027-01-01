@@ -38,6 +38,7 @@ const RACE_TRACK_LABEL: Record<string, string> = {
   altstadt: 'Altstadt',
   hafen: 'Hafen',
   stadt: 'Stadtstrecke',
+  berg: 'Passstrasse',
 };
 
 const LEVEL_STYLE: Record<MissionLevel, string> = {

@@ -4,6 +4,7 @@ import type { VollgasAssets } from './assets.ts';
 import { tiledTexture } from './assets.ts';
 import { WORLD_RADIUS } from '../shared/constants.ts';
 import { HW_ROADS, HW_RADIUS, distanceToPath } from '../sim/highway.ts';
+import { inBergReserved } from '../sim/berg.ts';
 import { GeoBatch, addRibbon, createOutskirtMaterials, type OutskirtMaterials, type P2 } from './outskirtsKit.ts';
 
 /** Landschaft um die Stadt: Berge, Wälder, Felder, See, Bach, Feldwege, Höfe und Dorf (v1.9). */
@@ -1069,6 +1070,8 @@ export function createLandscape(scene: THREE.Scene, assets: VollgasAssets): { up
   }
   const trees: TreeDef[] = [];
   const treeClear = (x: number, z: number): boolean => {
+    // v1.21: Im Berggebiet steht der eigene Nadelwald, keine ebenen Streubaeume.
+    if (inBergReserved(x, z, 9)) return false;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 10) return false;
     if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 52) return false;
     if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 8) return false;

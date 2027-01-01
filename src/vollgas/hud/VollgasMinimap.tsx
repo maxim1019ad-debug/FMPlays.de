@@ -6,6 +6,7 @@ import { LAKE, VILLAGE } from '../game/landscape.ts';
 import { FUEL_STATIONS } from '../sim/fuel.ts';
 import { CHARGING_STATIONS } from '../sim/electric.ts';
 import { WORLD_RADIUS } from '../shared/constants.ts';
+import { BERG_BOUNDS, BERG_LOOKOUTS, BERG_ROUTE, BERG_TUNNEL } from '../sim/berg.ts';
 
 interface VollgasMinimapProps {
   x: number;
@@ -143,6 +144,62 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       ctx.fillText('L', sx, sz + 0.3);
     }
 
+    // Berggebiet im Nordwesten: dunkle Fläche, Gipfelstriche, Passstrasse und Beschriftung BERG.
+    {
+      const [bx0, bz0] = toMap(BERG_BOUNDS.minX, BERG_BOUNDS.minZ);
+      const [bx1, bz1] = toMap(BERG_BOUNDS.maxX, BERG_BOUNDS.maxZ);
+      ctx.fillStyle = '#1c261f';
+      ctx.beginPath();
+      ctx.roundRect(bx0, bz0, bx1 - bx0, bz1 - bz0, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3d4a3c';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+      // Ein paar Gipfelstriche als Relief.
+      ctx.strokeStyle = '#566350';
+      ctx.lineWidth = 0.7;
+      for (const [tx, tz, tw] of [[-410, -360, 13], [-350, -300, 10], [-500, -340, 9]] as const) {
+        const [mx, my] = toMap(tx, tz);
+        ctx.beginPath();
+        ctx.moveTo(mx - tw, my + 2);
+        ctx.lineTo(mx, my - 3.2);
+        ctx.lineTo(mx + tw, my + 2);
+        ctx.stroke();
+      }
+      // Passstrasse (golden) und Tunnel (elfenbein).
+      ctx.strokeStyle = '#c6a15b';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      BERG_ROUTE.points.forEach((pt, i) => {
+        const [mx, my] = toMap(pt.x, pt.z);
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      const [tx0, tz0] = toMap(BERG_TUNNEL.x0, BERG_TUNNEL.z);
+      const [tx1, tz1] = toMap(BERG_TUNNEL.x1, BERG_TUNNEL.z);
+      ctx.strokeStyle = '#f3efe4';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(tx0, tz0);
+      ctx.lineTo(tx1, tz1);
+      ctx.stroke();
+      for (const l of BERG_LOOKOUTS) {
+        const [lx, lz] = toMap(l.x, l.z);
+        ctx.fillStyle = '#c6a15b';
+        ctx.beginPath();
+        ctx.arc(lx, lz, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const [blx, blz] = toMap(-430, -390);
+      ctx.fillStyle = '#f3efe4';
+      ctx.font = '900 5.6px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BERG', blx, blz);
+    }
+
     // Neue Viertel als eigene Flächen mit Farbe und Namen.
     for (const district of DISTRICTS) {
       const [x0, z0] = toMap(district.minX, district.minZ);
@@ -252,7 +309,7 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     <button
       type="button"
       onClick={onToggleDealerTarget}
-      aria-label="Karte: Autohändler als Ziel setzen"
+      aria-label="Karte mit Berg: Autohändler als Ziel setzen"
       title={dealerTarget ? 'Ziel Autohändler aufheben' : 'Ziel: Autohändler Kurvenwerk'}
       data-testid="vollgas-minimap"
       data-dealer-target={dealerTarget ? 'true' : 'false'}

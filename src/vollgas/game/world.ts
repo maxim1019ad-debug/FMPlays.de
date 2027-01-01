@@ -29,6 +29,8 @@ import {
   inDistrict,
   inDistrictReserved,
 } from '../sim/districts.ts';
+import { bergBlocked, inBergReserved } from '../sim/berg.ts';
+import { createBergVisual } from './bergVisual.ts';
 import type { MoodId } from '../sim/vehicles.ts';
 import {
   Builder,
@@ -1398,6 +1400,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     const hz = s * w / 2 + c * d / 2;
     const halfDiag = Math.hypot(w, d) / 2;
     if (Math.hypot(x, z) + halfDiag > 396) return false;
+    if (inBergReserved(x, z, halfDiag + 2)) return false;
     if (!opts.ignoreStreets) {
       if (nearestOnTrack(x, z).dist < ROAD_HALF_WIDTH + KERB_WIDTH + 5.2 + halfDiag) return false;
       for (const road of SIDE_ROADS) {
@@ -2330,6 +2333,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
 
   const propFree = (x: number, z: number, r: number): boolean => {
     if (Math.hypot(x, z) > 386) return false;
+    if (inBergReserved(x, z, r + 2)) return false;
     if (nearestOnTrack(x, z).dist < ROAD_HALF_WIDTH + KERB_WIDTH + 1.4 + r) return false;
     if (nearSideRoad(x, z, r + 0.6)) return false;
     if (inPlaza(x, z, 0.4 + r)) return false;
@@ -2775,8 +2779,11 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   manholeMesh.receiveShadow = true;
   group.add(manholeMesh);
 
+  const bergVisual = createBergVisual(group, assets);
+
   const isBlocked = (x: number, z: number): boolean => {
     if (x * x + z * z > WORLD_RADIUS * WORLD_RADIUS) return true;
+    if (bergBlocked(x, z)) return true;
     for (let i = 0; i < colliders.length; i += 1) {
       const c = colliders[i]!;
       if (x > c.minX - 1.1 && x < c.maxX + 1.1 && z > c.minZ - 1.1 && z < c.maxZ + 1.1) return true;
@@ -2898,6 +2905,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     setFlash,
     update,
     dispose: () => {
+      bergVisual.dispose();
       for (const item of disposables) item.dispose();
       group.removeFromParent();
     },

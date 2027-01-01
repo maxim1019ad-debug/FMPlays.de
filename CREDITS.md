@@ -1,5 +1,24 @@
 # Credits – FMPlays
 
+## Vollgas v1.21 – Bergstrecke mit Serpentinen, Tunnel und Bergrennen „Passjagd“
+
+Neue Bergstrecke im Nordwesten: Passstrasse mit **neun Serpentinen (Radius 14 m)**, Höhenprofil 0 → 71 m
+→ 0, Steigung/Gefälle bis **+13,0 % / −13,6 %**, **Tunnel (120 m, warme Lampen und Lichtsäume)**, zwei
+Aussichtspunkten mit Parkbucht, Holzzaun, Bank und Schild, Felswänden, Serpentinen-Geländern, Leitpfosten,
+Schneestangen, Felsbrocken, Bergwiese und instanziiertem Nadelwald. Höhenprofil wirkt in der Physik
+(`StepOptions.grade`, Hangabtrieb bergauf/bergab inkl. Bremsweg), Kollision für Felswand, Geländer und
+Tunnelwände (`bergBlocked`, Korridor 5,35 m), Anschluss an die Landstrasse am Nordwest-Bogen. HUD-Karte
+zeigt Bergfläche, Route, Tunnel, Aussichtspunkte und **BERG**. Neues Rennen **Passjagd** (Passstrasse,
+1 Runde, 2.500 €, Startaufstellung, Countdown 3-2-1, Bestzeit/bester Platz in localStorage, Neustart ohne
+Reload) mit drei mittleren KI-Gegnern (10,8/10,3/9,8 m/s, in Kehren rund 6–7 m/s). Eigene Namen, Palette
+Grünschwarz/Elfenbein/Gold, keine Marken. Screenshots: `vollgas-v121-passjagd.png` (Ergebnis 1. Platz,
+173,5 s, +2.500 €), `vollgas-v121-berg.png` (Startaufstellung Passstrasse), `vollgas-v121-handy-390.png`
+(390×844 emuliert), `_minimap.png` nur zur Prüfung (nicht Teil der Abgabe).
+
+Gefahren mit Tastatur-Injektion (echte KeyboardEvents, kein Erfolgs-Hook, kein DEV-Autopilot; Hilfsregler:
+Timer liest Debug-Telemetrie und steuert Gas/Bremse/Lenkung über echte Tasten, Render während der Fahrt
+aus, nur für Screenshots an).
+
 ## Vollgas v1.20 – Stadtrennen gestrafft, KI auf Tempo, Fluchtfahrt und Kurierhatz
 
 Das Stadtrennen ist jetzt **eine Runde** und startet 280 m vor der Startlinie (`raceGrid`-Offset −280),

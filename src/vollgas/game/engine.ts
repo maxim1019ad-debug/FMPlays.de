@@ -21,6 +21,7 @@ import { advanceVehicle, createVehicleState, makeInput, resetVehicleState, type 
 import { PedestrianSystem } from '../sim/pedestrians.ts';
 import { isNpcNight, NpcSystem, type NpcDialogView, type NpcNearest, type NpcReward } from '../sim/npcs.ts';
 import { DEALER, MANHOLES, PLAZA, respawnPose, roadRumbleAt, startPose, surfaceAt } from '../sim/track.ts';
+import { bergGradeAt, bergHeightAt } from '../sim/berg.ts';
 import { applySteeringAssist, createAssistCache } from '../sim/assist.ts';
 import {
   DEALER_RETURN_RADIUS,
@@ -790,12 +791,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     if (world && world.isBlocked(state.x, state.z)) {
       resetVehicleState(state, respawnPose(state.x, state.z), spec);
     }
-    ySmooth = 0;
+    ySmooth = bergHeightAt(state.x, state.z);
     trauma = 0;
     prevWheelie = 0;
     accelSmooth = 0;
     prevRumble = null;
-    nextVisual.root.position.set(state.x, 0, state.z);
+    nextVisual.root.position.set(state.x, bergHeightAt(state.x, state.z), state.z);
     nextVisual.root.rotation.set(0, state.yaw, 0);
     nextVisual.tilt.rotation.set(0, 0, 0);
     scene.add(nextVisual.root);
@@ -858,7 +859,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         continue;
       }
       visual.root.visible = true;
-      visual.root.position.set(racer.x, 0, racer.z);
+      visual.root.position.set(racer.x, bergHeightAt(racer.x, racer.z), racer.z);
       visual.root.rotation.set(0, racer.yaw, 0);
       visual.tilt.rotation.set(0, 0, -racer.steer * 0.05);
       for (const wheel of visual.wheels) wheel.rotation.x += racer.speed * 0.008;
@@ -996,13 +997,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     prevWheelie = 0;
     accelSmooth = 0;
     snapCamera = true;
-    ySmooth = 0;
+    ySmooth = bergHeightAt(state.x, state.z);
     jump.active = false;
     jump.y = 0;
     jump.vy = 0;
     const visual = visuals.get(vehicleId);
     if (visual) {
-      visual.root.position.set(state.x, 0, state.z);
+      visual.root.position.set(state.x, ySmooth, state.z);
       visual.root.rotation.set(0, state.yaw, 0);
       visual.tilt.rotation.set(0, 0, 0);
     }
@@ -1121,6 +1122,10 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         ideal.y = 2.35 + speedRatio * 0.3;
         ideal.ty = 1.05;
       }
+      // v1.21: Bergstrecke – Kamera folgt dem Hoehenprofil.
+      const groundY = bergHeightAt(state.x, state.z);
+      ideal.y += groundY;
+      ideal.ty += groundY;
       if (snapCamera) {
         camPos.set(ideal.x, ideal.y, ideal.z);
         camTarget.set(ideal.tx, ideal.ty, ideal.tz);
@@ -1156,7 +1161,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const applyVisual = (dt: number, surface: SurfaceKind) => {
     const visual = visuals.get(vehicleId);
     if (!visual) return;
-    const targetY = surface === 'kerb' ? KERB_HEIGHT : 0;
+    const targetY = bergHeightAt(state.x, state.z) + (surface === 'kerb' ? KERB_HEIGHT : 0);
     ySmooth += (targetY - ySmooth) * (1 - Math.exp(-12 * dt));
     // Ruck von Bordstein, Zebrastreifen oder Kanaldeckel: kurzer Hüpfer und Nicker, klingt schnell ab.
     const bump = state.bump;
@@ -1435,6 +1440,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       advanceVehicle(state, lastDrive, dt, spec, (px, pz) => ({
         surface: surfaceAt(px, pz),
         wet: isWetMood(mood),
+        grade: bergGradeAt(px, pz, state.yaw),
         isBlocked: (bx, bz) => {
           const blockedPoint = (cx: number, cz: number): boolean =>
             world!.isBlocked(cx, cz) || (police ? police.blocksAt(cx, cz) : false);
@@ -1785,7 +1791,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       if (ev === 'start') audio.blip();
       if (raceSession.resolveCollisions(state, (bx, bz) => world!.isBlocked(bx, bz))) {
         const visualNow = visuals.get(vehicleId);
-        if (visualNow) visualNow.root.position.set(state.x, 0, state.z);
+        if (visualNow) visualNow.root.position.set(state.x, bergHeightAt(state.x, state.z), state.z);
       }
       const rr: RaceResult | null = raceSession.takeResult();
       if (rr) {
@@ -1985,7 +1991,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           if (world.isBlocked(state.x, state.z)) resetVehicleState(state, respawnPose(state.x, state.z), spec);
         }
       }
-      ySmooth = 0;
+      ySmooth = bergHeightAt(state.x, state.z);
 
       // Verkehr (Spur-Netz, Ampeln, Bots) und Fußgänger aufbauen.
       network = createTrafficNetwork();
@@ -2063,7 +2069,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         };
         w.__vollgasDebug = () => ({
           time: Math.round(simTime * 10) / 10,
-          player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, yaw: Math.round(state.yaw * 100) / 100 },
+          player: { x: Math.round(state.x * 10) / 10, z: Math.round(state.z * 10) / 10, elevation: Math.round(bergHeightAt(state.x, state.z) * 10) / 10, grade: Math.round(bergGradeAt(state.x, state.z, state.yaw) * 1000) / 1000, yaw: Math.round(state.yaw * 100) / 100 },
           missionHud: missionRun.status === 'running' ? missionRun.hud() : null,
           traffic: traffic!.debug(simTime),
           signals: network!.junctions.map((j) => {

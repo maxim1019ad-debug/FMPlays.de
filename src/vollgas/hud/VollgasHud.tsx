@@ -1099,7 +1099,7 @@ export function VollgasHud({
       )}
 
       {/* Tacho: am Handy oben links unter der Knopfreihe, am PC unten rechts */}
-      <div className="absolute left-3 top-[7.25rem] sm:bottom-5 sm:left-auto sm:right-4 sm:top-auto">
+      <div className={`absolute left-3 top-[7.25rem] sm:bottom-5 sm:left-auto sm:right-4 sm:top-auto ${snapshot.race?.phase === 'countdown' ? 'hidden sm:block' : ''}`}>
         <div
           data-testid="vollgas-speedo"
           className="relative min-w-[10.5rem] overflow-hidden rounded-lg border border-[#2f3b34] bg-[#1a211d]/95 px-4 pb-3 pt-3 sm:min-w-[15.5rem] sm:px-5 sm:pb-4 sm:pt-4"

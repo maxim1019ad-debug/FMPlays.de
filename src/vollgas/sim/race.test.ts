@@ -13,8 +13,8 @@ import {
 } from './race.ts';
 import { applyMissionResult, emptyProgress, getMission, parseProgress, serializeProgress } from './missions.ts';
 
-function runSession(routeId: 'altstadt' | 'hafen' | 'stadt', level: 'leicht' | 'mittel' | 'hart', playerSpeed: number, maxSeconds = 240) {
-  const def = getMission(routeId === 'altstadt' ? 'rennen-altstadt' : routeId === 'hafen' ? 'rennen-hafen' : 'rennen-stadt')!;
+function runSession(routeId: 'altstadt' | 'hafen' | 'stadt' | 'berg', level: 'leicht' | 'mittel' | 'hart', playerSpeed: number, maxSeconds = 240) {
+  const def = getMission(routeId === 'altstadt' ? 'rennen-altstadt' : routeId === 'hafen' ? 'rennen-hafen' : routeId === 'berg' ? 'passjagd' : 'rennen-stadt')!;
   const route = RACE_ROUTES[routeId];
   const session = new RaceSession();
   session.start({ routeId, laps: def.laps ?? 2, level });
@@ -43,8 +43,8 @@ function runSession(routeId: 'altstadt' | 'hafen' | 'stadt', level: 'leicht' | '
 }
 
 describe('Rennstrecken und Startaufstellung', () => {
-  it('hat drei Strecken mit Länge, Ecken und Startplätzen', () => {
-    for (const id of ['altstadt', 'hafen', 'stadt'] as const) {
+  it('hat vier Strecken mit Länge, Ecken und Startplätzen', () => {
+    for (const id of ['altstadt', 'hafen', 'stadt', 'berg'] as const) {
       const route = RACE_ROUTES[id];
       expect(route.points.length).toBeGreaterThanOrEqual(12);
       expect(route.length).toBeGreaterThan(200);
@@ -68,8 +68,38 @@ describe('Rennstrecken und Startaufstellung', () => {
     expect(getMission('rennen-altstadt')!.laps).toBe(2);
     expect(getMission('rennen-hafen')!.laps).toBe(3);
     expect(getMission('rennen-stadt')!.laps).toBe(1);
-    for (const id of ['rennen-altstadt', 'rennen-hafen', 'rennen-stadt']) {
+    for (const id of ['rennen-altstadt', 'rennen-hafen', 'rennen-stadt', 'passjagd']) {
       expect(getMission(id)!.type).toBe('rennen');
+    }
+  });
+
+  it('Passjagd: Bergstrecke, 1 Runde, 2.500 € und mittlere KI 9–11 m/s, in Kehren deutlich langsamer', () => {
+    const def = getMission('passjagd')!;
+    expect(def.raceTrack).toBe('berg');
+    expect(def.laps).toBe(1);
+    expect(def.reward).toBe(2500);
+    expect(def.raceLevel).toBe('mittel');
+    const route = RACE_ROUTES.berg;
+    expect(route.length).toBeGreaterThan(1500);
+    expect(route.grade!.some((g) => g > 0.1) && route.grade!.some((g) => g < -0.1)).toBe(true);
+    // Mittlere Gegner: auf Geraden 9–11 m/s, in engen Kehren klar darunter.
+    const session = new RaceSession();
+    session.start({ routeId: 'berg', laps: 1, level: 'mittel' });
+    expect(session.racers.map((r) => r.style.vmax)).toEqual([10.8, 10.3, 9.8]);
+    expect(Math.min(...session.racers.map((r) => r.style.vmax))).toBeGreaterThanOrEqual(9);
+    expect(Math.max(...session.racers.map((r) => r.style.vmax))).toBeLessThanOrEqual(11);
+    expect(Math.min(...route.cornerSpeed)).toBeLessThan(8);
+    // Ein zügiger Spieler (12 m/s, ohne Gasannahme) gewinnt die Passjagd.
+    const won = runSession('berg', 'mittel', 12, 300);
+    expect(won.phase).toBe('finished');
+    expect(won.result!.place).toBe(1);
+    expect(won.result!.timeUsed).toBeLessThan(240);
+    // Auch mit stehendem Spieler fahren alle drei Gegner ihre Runde zu Ende.
+    const field = runSession('berg', 'mittel', 0, 300);
+    expect(field.racers.every((r) => r.finished)).toBe(true);
+    for (const r of field.racers) {
+      expect(r.finishTime!).toBeGreaterThan(150);
+      expect(r.finishTime!).toBeLessThan(280);
     }
   });
 });
