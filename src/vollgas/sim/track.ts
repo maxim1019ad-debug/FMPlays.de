@@ -3,6 +3,7 @@ import { highwayRespawnPose, onHighway, onHighwayLink } from './highway.ts';
 import type { SurfaceKind, VehiclePose } from './physics.ts';
 import { districtSurfaceAt, nearDistrictRoad } from './districts.ts';
 import { bergSurfaceAt } from './berg.ts';
+import { stuntSurfaceAt } from './stuntpark.ts';
 
 export interface TrackPoint {
   x: number;
@@ -283,6 +284,7 @@ export function surfaceAt(x: number, z: number, path: TrackPath = TRACK_PATH): S
   if (hit.dist <= ROAD_HALF_WIDTH) return 'road';
   if (inPlaza(x, z)) return 'road';
   if (bergSurfaceAt(x, z)) return 'road';
+  if (stuntSurfaceAt(x, z)) return 'road';
   const district = districtSurfaceAt(x, z);
   if (district) return district;
   for (const road of ALL_ROADS) {

@@ -1,5 +1,54 @@
 # Credits – FMPlays
 
+## Vollgas v1.22 – Stuntpark mit drei Schanzen und drei Stunt-Aufträgen
+
+Neuer Stuntpark östlich der Stadt (Fläche x 258–482, z −130–10, Zufahrt von der Stadt, Kartenlabel **STUNT**):
+Asphalt- und Betonfläche mit Streifenmarkierung, Startlinien, Warnschraffur, Warnschildern, Flutlichtmaste,
+Reifenstapeln, Zuschauerbanden, Tribünenstufen und großen Schildern („STUNT PARK“, „ACHTUNG“, „LANDEZONE“,
+„ACHTUNG CONTAINER“). Drei große Schanzen in verschiedenen Größen: klein ~1,5 m, mittel ~3 m, groß ~5 m;
+die mittlere Schanze (Luftshow) hat zwei Landerampen, die große Schanze führt über einen Containerstapel
+aus zwei Containern (5,18 m). Palette dunkelgrün/elfenbein/gold, kein Neon.
+
+Echte Flugphase in `sim/stuntpark.ts` und `game/engine.ts`: Absprung am Schanzenende, Wurfparabel mit
+Luftwiderstand (`AIR_DRAG 0,0022`, Schwere 9,81), leichte Luftausrichtung und Schräglage aus der Lenkung.
+Die Landung hängt von Aufsetzwinkel, Tempo und Schräglage ab (`classifyLanding`): saubere Landung gibt
+Bonus, schiefe oder zu harte Landung setzt sichtbare Schräglage (`landingSkew`), Funken und Tempo-Verlust.
+Containerberührung wird erkannt und setzt das Auto sicher vor dem Stapel ab; kein Durchfallen durch den
+Boden, kein Steckenbleiben auf der Schanze. Container als Collider in `world.ts` integriert.
+
+Drei Stunt-Aufträge im Auftragsmenü, jeder mit HUD, Ergebnis-Overlay, Sternen, Geld und Bestwert in
+localStorage sowie Neustart ohne Reload: **Schanzensprung** (Weite über die große Schanze, Bronze 22 /
+Silber 32 / Gold 40 m, 1.500 €, 50 s), **Luftshow** (3 saubere Sprünge mit je mindestens 1,0 s Flugzeit,
+Punkte = Flugzeit × Combo, Bronze 55 / Silber 72 / Gold 90, 1.700 €, 100 s) und **Container-Rampe**
+(Container ohne Berührung überqueren, sonst Fehlschlag, Bronze 22 / Silber 32 / Gold 40 m, 1.700 €, 45 s).
+Dazu kommt der leichte Berg-Kurierauftrag **Passkurier** (4 Lieferpunkte auf der Passstrasse, 800 €,
+160 s, Start nahe Berganfang). Die alte Schanze an der Stadtrunde bleibt erhalten. Karte zeigt den Park
+mit Schanzenstrichen und Label STUNT.
+
+Gefahren im Browser mit Tastatur-Injektion (echte KeyboardEvents, kein DEV-Erfolgs-Hook; Hilfsregler:
+Timer liest Debug-Telemetrie und steuert Gas/Bremse/Lenkung, Render während der Fahrt aus, für Screenshots
+kurz an; für Luftshow ein Spurregler über Wendepunkte auf der Parkfläche):
+- **Schanzensprung:** Erfolg **60,6 m**, 3 ★, **+1.500 €**, neuer Rekord (7,10 s); Bestwert bleibt erhalten.
+- **Schanzensprung (Fehlschlag):** in der Luft nach links gelenkt → Overlay „Schief gelandet“, 0 €,
+  Bestwert unverändert; das Auto steht sichtbar schräg.
+- **Container-Rampe:** Erfolg „Container überquert · 60,6 m“, 3 ★, **+1.700 €**, neuer Rekord (7,32 s).
+- **Container-Rampe (Fehlschlag):** mit 16,3 m/s Absprungtempo an den Stapel → „Container berührt“,
+  19,6 m, 0 €, Bestwert unverändert; Auto sicher vor dem Stapel abgesetzt.
+- **Luftshow:** Erfolg **3 saubere Sprünge · 99 Punkte**, 3 ★, **+3.400 €**, neuer Rekord (96,4 s);
+  Fehlschlag „Zeit abgelaufen“ bei 0 Punkten und 0 €; „Nochmal versuchen“ ohne Reload geprüft.
+- **Passkurier:** im Auftragsmenü vorhanden (21 Aufträge), Start über „Sofort starten“ geprüft:
+  HUD „KURIER · AUFTRAG / Passkurier / 160 s / 1/4 Lieferpunkte“, Spieler auf der Passstrasse
+  (Elevation 1,1 m, Steigung 0,035); im Browser nicht zu Ende gefahren, Logik per Unit-Test abgedeckt.
+- **Handy 390×844 (nur emuliert):** `innerWidth 390 / scrollWidth 390`, 21 Aufträge, Erfolgs-Overlay
+  passt vollständig (390×844), kein Überlauf.
+
+Screenshots (selbst angesehen): `vollgas-v122-stuntpark.png` (Parkfläche mit Schanzen, Flutlicht, Reifenstapeln),
+`vollgas-v122-container.png` (Containerstapel aus zwei Containern mit Schild „ACHTUNG CONTAINER“ und Stadtkulisse),
+`vollgas-v122-erfolg.png` (Luftshow-Erfolg 99 Punkte, +3.400 €), `vollgas-v122-fehlschlag.png`
+(Schanzensprung „Schief gelandet“, sichtbar schräges Auto), `vollgas-v122-handy.png` (390×844, Erfolgs-Overlay).
+Hinweis Software-Renderer im Cloud-Preview: im Stuntpark etwa 6–20 fps je nach Blick (Debug-Anzeige),
+Simulation lief für die Fahrten mit Render aus in Echtzeit.
+
 ## Vollgas v1.21 – Bergstrecke mit Serpentinen, Tunnel und Bergrennen „Passjagd“
 
 Neue Bergstrecke im Nordwesten: Passstrasse mit **neun Serpentinen (Radius 14 m)**, Höhenprofil 0 → 71 m

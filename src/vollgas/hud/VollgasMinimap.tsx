@@ -7,6 +7,7 @@ import { FUEL_STATIONS } from '../sim/fuel.ts';
 import { CHARGING_STATIONS } from '../sim/electric.ts';
 import { WORLD_RADIUS } from '../shared/constants.ts';
 import { BERG_BOUNDS, BERG_LOOKOUTS, BERG_ROUTE, BERG_TUNNEL } from '../sim/berg.ts';
+import { STUNTPARK_BOUNDS, STUNTPARK_ENTRANCE, STUNTPARK_RAMPS } from '../sim/stuntpark.ts';
 
 interface VollgasMinimapProps {
   x: number;
@@ -200,7 +201,41 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
       ctx.fillText('BERG', blx, blz);
     }
 
-    // Neue Viertel als eigene Flächen mit Farbe und Namen.
+    // Stuntpark oestlich der Stadt: dunkle Flaeche, Schanzenstriche und Beschriftung STUNT.
+    {
+      const [sx0, sz0] = toMap(STUNTPARK_BOUNDS.minX, STUNTPARK_BOUNDS.minZ);
+      const [sx1, sz1] = toMap(STUNTPARK_BOUNDS.maxX, STUNTPARK_BOUNDS.maxZ);
+      ctx.fillStyle = '#26332b';
+      ctx.beginPath();
+      ctx.roundRect(sx0, sz0, sx1 - sx0, sz1 - sz0, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c6a15b';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      const [ex0, ez0] = toMap(STUNTPARK_ENTRANCE.minX, STUNTPARK_ENTRANCE.minZ);
+      const [ex1, ez1] = toMap(STUNTPARK_ENTRANCE.maxX, STUNTPARK_ENTRANCE.maxZ);
+      ctx.fillStyle = '#2f3b34';
+      ctx.fillRect(ex0, ez0, ex1 - ex0, ez1 - ez0);
+      ctx.strokeStyle = '#c6a15b';
+      ctx.lineWidth = 0.9;
+      for (const r of STUNTPARK_RAMPS) {
+        if (!r.inPark) continue;
+        const [rx0, rz0] = toMap(r.lowX, r.lowZ);
+        const [rx1, rz1] = toMap(r.lowX + r.tx * r.length, r.lowZ + r.tz * r.length);
+        ctx.beginPath();
+        ctx.moveTo(rx0, rz0);
+        ctx.lineTo(rx1, rz1);
+        ctx.stroke();
+      }
+      const [slx, slz] = toMap(420, -60);
+      ctx.fillStyle = '#f3efe4';
+      ctx.font = '900 5.6px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('STUNT', slx, slz);
+    }
+
+    // Neue Viertel als eigene Fläche mit Farbe und Namen.
     for (const district of DISTRICTS) {
       const [x0, z0] = toMap(district.minX, district.minZ);
       const [x1, z1] = toMap(district.maxX, district.maxZ);
@@ -309,7 +344,7 @@ export function VollgasMinimap({ x, z, yaw, dealerTarget, target, onToggleDealer
     <button
       type="button"
       onClick={onToggleDealerTarget}
-      aria-label="Karte mit Berg: Autohändler als Ziel setzen"
+      aria-label="Karte mit Berg und Stuntpark: Autohändler als Ziel setzen"
       title={dealerTarget ? 'Ziel Autohändler aufheben' : 'Ziel: Autohändler Kurvenwerk'}
       data-testid="vollgas-minimap"
       data-dealer-target={dealerTarget ? 'true' : 'false'}

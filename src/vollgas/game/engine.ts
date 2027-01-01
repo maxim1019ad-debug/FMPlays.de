@@ -39,6 +39,7 @@ import {
   freeRideComboStep,
   freeRoamPayout,
   getMission,
+  missionRampPose,
   missionStartPose,
   poseAtS,
   type FinishPayload,
@@ -47,6 +48,17 @@ import {
   type MissionLevel,
   type MissionType,
 } from '../sim/missions.ts';
+import {
+  MIN_TAKEOFF_SPEED,
+  STUNTPARK_CONTAINER,
+  STUNTPARK_RAMPS,
+  classifyLanding,
+  stepFlight,
+  stuntSurfaceHeightAt,
+  takeoffVelocity,
+  type StuntRamp,
+  type StuntRampId,
+} from '../sim/stuntpark.ts';
 import { createTrafficNetwork, signalAt, TrafficSystem, type TrafficNetwork } from '../sim/traffic.ts';
 import { onHighway } from '../sim/highway.ts';
 import { PoliceSystem, SPIKE_SLOW_FACTOR, defaultPatrolRoutes, type PoliceHud } from '../sim/police.ts';
@@ -594,7 +606,23 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   let previewDaily = false;
   let freeCombo = 0;
   let nearMissCooldown = 0;
-  const jump = { active: false, y: 0, vy: 0, takeoffX: 0, takeoffZ: 0, yaw: 0 };
+  const jump = {
+    active: false,
+    y: 0,
+    vy: 0,
+    vx: 0,
+    vz: 0,
+    takeoffX: 0,
+    takeoffZ: 0,
+    yaw: 0,
+    rampId: 'old' as StuntRampId,
+    flightTime: 0,
+    startSpeed: 0,
+    clearedContainer: false,
+    contact: false,
+  };
+  // Sichtbare Schraeglage nach einer schiefen oder harten Landung (bleibt bis zum Zuruecksetzen).
+  let landingSkew = 0;
   const ringMatIdle = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.38, side: THREE.DoubleSide });
   const ringMatActive = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
   const ringMatDest = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
@@ -949,8 +977,9 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           arrowY = 6.4;
         }
       } else if (def.type === 'stunt') {
-        arrowX = STUNT_RAMP.x;
-        arrowZ = STUNT_RAMP.z;
+        const rp = missionRampPose(def);
+        arrowX = rp.x;
+        arrowZ = rp.z;
         arrowY = 4.4;
       }
       if (!running) {
@@ -997,10 +1026,16 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     prevWheelie = 0;
     accelSmooth = 0;
     snapCamera = true;
-    ySmooth = bergHeightAt(state.x, state.z);
+    ySmooth = bergHeightAt(state.x, state.z) + stuntSurfaceHeightAt(state.x, state.z);
     jump.active = false;
     jump.y = 0;
     jump.vy = 0;
+    jump.vx = 0;
+    jump.vz = 0;
+    jump.flightTime = 0;
+    jump.clearedContainer = false;
+    jump.contact = false;
+    landingSkew = 0;
     const visual = visuals.get(vehicleId);
     if (visual) {
       visual.root.position.set(state.x, ySmooth, state.z);
@@ -1051,6 +1086,13 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     prevWheelie = 0;
     accelSmooth = 0;
     snapCamera = true;
+    jump.active = false;
+    jump.y = 0;
+    jump.vy = 0;
+    jump.vx = 0;
+    jump.vz = 0;
+    jump.flightTime = 0;
+    landingSkew = 0;
   };
 
   const ensurePlayerLod = (id: VehicleId) => {
@@ -1123,9 +1165,11 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         ideal.ty = 1.05;
       }
       // v1.21: Bergstrecke – Kamera folgt dem Hoehenprofil.
+      // v1.22: Stuntpark – Kamera hebt bei Schanzen und in der Flugphase mit.
       const groundY = bergHeightAt(state.x, state.z);
-      ideal.y += groundY;
-      ideal.ty += groundY;
+      const rampY = stuntSurfaceHeightAt(state.x, state.z);
+      ideal.y += groundY + (jump.active ? jump.y * 0.55 : rampY * 0.8);
+      ideal.ty += jump.active ? groundY + jump.y : groundY + rampY;
       if (snapCamera) {
         camPos.set(ideal.x, ideal.y, ideal.z);
         camTarget.set(ideal.tx, ideal.ty, ideal.tz);
@@ -1161,18 +1205,21 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
   const applyVisual = (dt: number, surface: SurfaceKind) => {
     const visual = visuals.get(vehicleId);
     if (!visual) return;
-    const targetY = bergHeightAt(state.x, state.z) + (surface === 'kerb' ? KERB_HEIGHT : 0);
+    const baseGround = bergHeightAt(state.x, state.z);
+    const targetY = baseGround + stuntSurfaceHeightAt(state.x, state.z) + (surface === 'kerb' ? KERB_HEIGHT : 0);
     ySmooth += (targetY - ySmooth) * (1 - Math.exp(-12 * dt));
     // Ruck von Bordstein, Zebrastreifen oder Kanaldeckel: kurzer Hüpfer und Nicker, klingt schnell ab.
     const bump = state.bump;
     const bumpPhase = (1 - bump) * 28;
-    const airPitch = jump.active ? Math.max(-0.3, Math.min(0.24, jump.vy * 0.05)) : 0;
-    visual.root.position.set(state.x, ySmooth + jump.y + bump * 0.045 * Math.sin(bumpPhase), state.z);
+    const airPitch = jump.active ? Math.max(-0.32, Math.min(0.3, jump.vy * 0.045)) : 0;
+    // v1.22: In der Flugphase folgt das Auto der Wurfparabel, am Boden der Schanzenhoehe.
+    const rootY = jump.active ? baseGround + jump.y : ySmooth;
+    visual.root.position.set(state.x, rootY + bump * 0.045 * Math.sin(bumpPhase), state.z);
     visual.root.rotation.set(0, state.yaw, 0);
     visual.tilt.rotation.set(
       -state.pitch - airPitch + bump * 0.03 * Math.sin(bumpPhase * 1.4),
       0,
-      state.roll + bump * 0.016 * Math.sin(bumpPhase * 1.6),
+      state.roll + landingSkew + bump * 0.016 * Math.sin(bumpPhase * 1.6),
     );
     for (const wheel of visual.wheels) wheel.rotation.x = state.wheelSpin;
     for (const pivot of visual.frontPivots) pivot.rotation.y = -state.steerAngle;
@@ -1360,6 +1407,147 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
     return input;
   };
 
+  /** v1.22: Absprung an einer Schanze starten. */
+  const startJumpFromRamp = (ramp: StuntRamp): void => {
+    const speed = Math.max(0, state.speed);
+    const v = takeoffVelocity(speed, ramp);
+    const deckY = Math.max(stuntSurfaceHeightAt(state.x, state.z), ramp.height * 0.82);
+    jump.active = true;
+    jump.y = deckY;
+    jump.vx = v.vx;
+    jump.vz = v.vz;
+    jump.vy = v.vy;
+    jump.takeoffX = state.x;
+    jump.takeoffZ = state.z;
+    jump.yaw = state.yaw;
+    jump.rampId = ramp.id;
+    jump.flightTime = 0;
+    jump.startSpeed = speed;
+    jump.clearedContainer = false;
+    jump.contact = false;
+    state.vx = jump.vx;
+    state.vz = jump.vz;
+    trauma = Math.min(1, trauma + 0.05);
+    audio.bump(0.32);
+  };
+
+  /** v1.22: Landung beenden, bewerten und sichtbar machen (schief, hart oder sauber). */
+  const landJump = (contactHit: boolean): void => {
+    const flightTime = jump.flightTime;
+    const rampId = jump.rampId;
+    const hSpeed = Math.hypot(jump.vx, jump.vz);
+    const travelYaw = Math.atan2(jump.vx, jump.vz);
+    const yawError = wrapBearing(state.yaw - travelYaw);
+    const descent = Math.atan2(Math.max(0, -jump.vy), Math.max(1.5, hSpeed));
+    const landingSpeed = Math.hypot(hSpeed, jump.vy);
+    const contact = contactHit || jump.contact;
+    const grade = classifyLanding({ yawError, roll: state.roll, descent, speed: landingSpeed, contact });
+    const clearedContainer = jump.clearedContainer;
+    const distance = Math.hypot(state.x - jump.takeoffX, state.z - jump.takeoffZ);
+    const reason = contact ? 'Container berührt' : grade.hard ? 'Zu hart gelandet' : grade.skew ? 'Schief gelandet' : undefined;
+    jump.active = false;
+    jump.y = 0;
+    jump.vy = 0;
+    jump.flightTime = 0;
+    if (contact) {
+      // Nicht im Container stecken bleiben: sicher vor dem Stapel absetzen.
+      state.x = STUNTPARK_CONTAINER.x - 10;
+      state.z = STUNTPARK_CONTAINER.z;
+      state.yaw = Math.PI / 2;
+      state.vx = 0;
+      state.vz = 0;
+      state.speed = 0;
+      jump.vx = 0;
+      jump.vz = 0;
+    } else {
+      state.vx = jump.vx;
+      state.vz = jump.vz;
+      const nfx = Math.sin(state.yaw);
+      const nfz = Math.cos(state.yaw);
+      state.speed = state.vx * nfx + state.vz * nfz;
+      state.lateralSpeed = state.vx * -nfz + state.vz * nfx;
+      if (!grade.clean) state.speed *= grade.hard ? 0.48 : 0.62;
+    }
+    if (grade.clean) {
+      // Saubere Landung: kleiner Bonus in der freien Fahrt, Wagen bleibt gerade.
+      landingSkew = 0;
+      freeCombo = Math.min(600, freeCombo + 35);
+      trauma = Math.min(1, trauma + 0.06);
+      audio.bump(0.2);
+    } else {
+      const dir = Math.abs(yawError) > 0.01 ? Math.sign(yawError) : state.steerAngle >= 0 ? 1 : -1;
+      landingSkew = -dir * (grade.skew ? 0.3 : 0.2);
+      trauma = Math.min(1, trauma + 0.34);
+      audio.impact(0.85);
+      burstSparks(Math.sin(state.yaw), Math.cos(state.yaw), 10, 0.8);
+    }
+    if (missionRun.status === 'running' && missionRun.def?.type === 'stunt') {
+      missionRun.reportJump({
+        distance,
+        yawError,
+        roll: state.roll,
+        rampId,
+        flightTime,
+        clean: grade.clean,
+        hard: grade.hard,
+        contact,
+        clearedContainer,
+        reason,
+      });
+    }
+    // Falls die Landestelle doch in einer Wand oder ausserhalb liegt: sicher zuruecksetzen.
+    if (world && world.isBlocked(state.x, state.z)) {
+      resetVehicleState(state, respawnPose(state.x, state.z), spec);
+      jump.y = 0;
+      landingSkew = 0;
+      snapCamera = true;
+    }
+    ySmooth = bergHeightAt(state.x, state.z) + stuntSurfaceHeightAt(state.x, state.z);
+  };
+
+  /** v1.22: Ein Bild in der Luft (Wurfparabel, Luftwiderstand, leichte Ausrichtung). */
+  const stepAirborne = (dt: number, steer: number): void => {
+    const body = stepFlight(
+      { x: state.x, z: state.z, y: jump.y, vx: jump.vx, vz: jump.vz, vy: jump.vy, yaw: state.yaw },
+      dt,
+      steer,
+    );
+    jump.flightTime += dt;
+    state.x = body.x;
+    state.z = body.z;
+    state.yaw = body.yaw;
+    jump.y = body.y;
+    jump.vx = body.vx;
+    jump.vz = body.vz;
+    jump.vy = body.vy;
+    state.vx = body.vx;
+    state.vz = body.vz;
+    const fx = Math.sin(state.yaw);
+    const fz = Math.cos(state.yaw);
+    state.speed = state.vx * fx + state.vz * fz;
+    state.lateralSpeed = state.vx * -fz + state.vz * fx;
+    state.collision = false;
+    state.accelLong = 0;
+    state.steerAngle += (steer * 0.22 - state.steerAngle) * Math.min(1, dt * 6);
+    state.roll += (steer * 0.26 - state.roll) * Math.min(1, dt * 4);
+
+    // Containerstapel: nur ueberfliegen, jeder Streifer ist Kontakt.
+    const c = STUNTPARK_CONTAINER;
+    if (!jump.clearedContainer && Math.abs(state.x - c.x) <= c.halfX + 1.3 && Math.abs(state.z - c.z) <= c.halfZ + 0.9 && jump.y < c.height + 0.15) {
+      jump.contact = true;
+      landJump(true);
+      return;
+    }
+    if (!jump.clearedContainer && state.x > c.x + c.halfX + 2.1 && Math.abs(state.z - c.z) <= c.halfZ + 3.0) {
+      jump.clearedContainer = true;
+    }
+
+    const groundY = bergHeightAt(state.x, state.z) + stuntSurfaceHeightAt(state.x, state.z);
+    if ((jump.y <= groundY + 0.02 && jump.vy < 0) || jump.y < -8) {
+      landJump(false);
+    }
+  };
+
   const frame = (now: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
@@ -1412,6 +1600,12 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
         spikeTimer = Math.max(0, spikeTimer - dt);
         lastDrive.throttle *= 0.5;
       }
+      if (jump.active) {
+        // v1.22: In der Luft gibt es keine Bodenhaftung und keine Wandkollision;
+        // die Flugphase laeuft als Wurfparabel mit Luftwiderstand.
+        assistChecksLast = 0;
+        stepAirborne(dt, lastDrive.steer);
+      } else {
       // v1.16: Milde Lenkhilfe (abschaltbar) – gilt für Tastatur, Gamepad und Touch gleich.
       const driftRunning = missionRun.status === 'running' && missionRun.def?.type === 'drift';
       if (steeringAssist && !devAutopilot && world) {
@@ -1504,6 +1698,7 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
           state.x += excess * pj.tz;
           state.z -= excess * pj.tx;
         }
+      }
       }
     }
     // v1.10/v1.13: Verbrauch (Tank oder Akku), Rekuperation, Laden, Kilometer und Kilometer-Prämie.
@@ -1753,34 +1948,18 @@ export function createVollgasEngine(options: VollgasEngineOptions): VollgasEngin
       audio.setSiren(!!police && police.level > 0 && police.sirenDistance !== null, police?.sirenDistance ?? null, paused, dt);
     }
 
-    // Schanze: Auffahrt startet den Sprung, Landung wird für den Stunt-Auftrag gewertet.
-    if (!paused) {
-      if (!jump.active) {
-        const mdx = state.x - rampLowX;
-        const mdz = state.z - rampLowZ;
-        const along = mdx * STUNT_RAMP.tx + mdz * STUNT_RAMP.tz;
-        const lat = mdx * STUNT_RAMP.nx + mdz * STUNT_RAMP.nz;
-        const movingForward = state.speed > 9 && Math.cos(state.yaw - Math.atan2(STUNT_RAMP.tx, STUNT_RAMP.tz)) > 0.6;
-        if (movingForward && Math.abs(lat) <= STUNT_RAMP.width * 0.58 && along > STUNT_RAMP.length * 0.45 && along < STUNT_RAMP.length + 1.0) {
-          jump.active = true;
-          jump.y = STUNT_RAMP.height * 0.9;
-          jump.vy = state.speed * (STUNT_RAMP.height / STUNT_RAMP.length) + 0.5;
-          jump.takeoffX = state.x;
-          jump.takeoffZ = state.z;
-          jump.yaw = state.yaw;
-        }
-      } else {
-        jump.vy -= 9.81 * dt;
-        jump.y += jump.vy * dt;
-        if (jump.y <= 0 && jump.vy < 0) {
-          jump.y = 0;
-          jump.active = false;
-          const distance = Math.hypot(state.x - jump.takeoffX, state.z - jump.takeoffZ);
-          if (missionRun.status === 'running' && missionRun.def?.type === 'stunt') {
-            missionRun.reportJump({ distance, yawError: wrapBearing(state.yaw - jump.yaw), roll: state.roll });
-          }
-          trauma = Math.min(1, trauma + 0.12);
-          audio.bump(0.5);
+    // Schanzen v1.22: Am oberen Ende einer Schanze hebt das Auto ab.
+    // Die Flugphase selbst laeuft oben in stepAirborne (Wurfparabel, Luftwiderstand, Ausrichtung).
+    if (!paused && !jump.active) {
+      for (const ramp of STUNTPARK_RAMPS) {
+        const mdx = state.x - ramp.lowX;
+        const mdz = state.z - ramp.lowZ;
+        const along = mdx * ramp.tx + mdz * ramp.tz;
+        const lat = mdx * ramp.nx + mdz * ramp.nz;
+        const movingForward = state.speed > MIN_TAKEOFF_SPEED && Math.cos(state.yaw - ramp.yaw) > 0.55;
+        if (movingForward && Math.abs(lat) <= ramp.width * 0.58 && along > ramp.length - 1.0 && along < ramp.length + 1.2) {
+          startJumpFromRamp(ramp);
+          break;
         }
       }
     }

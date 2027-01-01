@@ -4,6 +4,7 @@ import type { VollgasSnapshot } from '../game/engine.ts';
 import type { RaceHud } from '../sim/race.ts';
 import { statsFor, tuningFor, type TuningStore } from '../sim/tuning.ts';
 import { FREE_RIDE_MIN_COMBO, formatMoney, freeRoamPayout, type MissionHud, type MissionType } from '../sim/missions.ts';
+import type { StuntMode } from '../sim/stuntpark.ts';
 import { MISSION_TYPE_LABEL } from './VollgasMissions.tsx';
 import { VollgasMinimap } from './VollgasMinimap.tsx';
 import { getVehicle, formatTopSpeed, type MoodId, type VehicleId } from '../sim/vehicles.ts';
@@ -22,6 +23,12 @@ export interface MissionOutcome {
   timeUsed: number;
   remaining?: number;
   reason?: string;
+  /** Stuntpark (v1.22): Art, Weite, Punkte und Spruenge. */
+  stuntMode?: StuntMode;
+  distance?: number;
+  points?: number;
+  jumps?: number;
+  minFlightTime?: number;
 }
 
 interface VollgasHudProps {
@@ -124,6 +131,7 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
   const isDelivery = hud.type === 'delivery';
   const isEscape = hud.type === 'escape';
   const isCourier = hud.type === 'courier';
+  const isStunt = hud.type === 'stunt' && hud.stuntMode !== undefined;
   const urgent = hud.timeLeft <= 5 && !isDrift;
   return (
     <div
@@ -168,6 +176,18 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
             <span data-testid="vollgas-mission-police" className={`block text-lg font-black ${hud.policeLevel >= 3 ? 'text-[#c6a15b]' : 'text-[#f3efe4]'}`}>{hud.policeLevel}/3</span>
             Fahndung
           </span>
+        ) : isStunt ? (
+          hud.stuntMode === 'airshow' ? (
+            <span className="text-right font-mono text-xs leading-tight text-[#f3efe4]">
+              <span data-testid="vollgas-mission-jumps" className="block text-lg font-black text-[#c6a15b]">{hud.jumps}/{hud.jumpsNeeded}</span>
+              Sprünge · Combo ×{hud.combo.toFixed(1).replace('.', ',')}
+            </span>
+          ) : (
+            <span className="text-right font-mono text-xs leading-tight text-[#f3efe4]">
+              <span data-testid="vollgas-mission-distance" className="block text-lg font-black text-[#c6a15b]">{hud.bestDistance > 0 ? `${hud.bestDistance.toFixed(1).replace('.', ',')} m` : '–'}</span>
+              Weite
+            </span>
+          )
         ) : (
           <span className="text-right font-mono text-xs leading-tight text-[#f3efe4]">
             <span data-testid="vollgas-mission-cps" className="block text-lg font-black text-[#c6a15b]">
@@ -182,6 +202,22 @@ function MissionPanel({ hud, onAbort }: { hud: MissionHud; onAbort: () => void }
         <p data-testid="vollgas-mission-goal" className="mt-1.5 text-[10px] font-bold leading-snug text-[#f3efe4]">
           {hud.armed ? 'Entkommen: Polizei auf Stufe 0 bringen – ohne Bust.' : 'Ziel: Polizei auf Stufe 3 bringen, dann entkommen.'}
         </p>
+      )}
+      {isStunt && (
+        <p data-testid="vollgas-mission-goal" className="mt-1.5 text-[10px] font-bold leading-snug text-[#f3efe4]">
+          {hud.stuntMode === 'airshow'
+            ? `Ziel: ${hud.jumpsNeeded} saubere Sprünge, je ab ${hud.minFlightTime.toFixed(1).replace('.', ',')} s Flugzeit · ${hud.points} Punkte`
+            : hud.stuntMode === 'container'
+              ? 'Ziel: ohne Berührung über den Containerstapel, sauber landen und weit springen.'
+              : 'Ziel: sauber landen und weit springen – schief oder zu kurz zählt nicht.'}
+        </p>
+      )}
+      {isStunt && hud.stuntMode === 'airshow' && (
+        <div className="mt-2 flex gap-1">
+          {Array.from({ length: hud.jumpsNeeded }, (_, i) => (
+            <span key={i} className={`h-1.5 flex-1 rounded-full ${i < hud.jumps ? 'bg-[#c6a15b]' : 'bg-white/10'}`} />
+          ))}
+        </div>
       )}
       {isCourier && (
         <div className="mt-2 flex gap-1">
@@ -638,14 +674,20 @@ export function VollgasHud({
         <div data-testid="vollgas-mission-result" className="pointer-events-auto absolute inset-0 z-[44] grid place-items-center bg-[#101513]/70 p-4">
           <div className="w-full max-w-sm rounded-lg border border-[#2f3b34] bg-[#1a211d] p-5 text-center">
             <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#c6a15b]">
-              {missionOutcome.type === 'escape' ? 'Fluchtfahrt' : 'Kurierhatz'} · {missionOutcome.success ? 'Geschafft' : 'Nicht geschafft'}
+              {missionOutcome.type === 'escape' ? 'Fluchtfahrt' : missionOutcome.type === 'courier' ? 'Kurierhatz' : 'Stuntpark'} · {missionOutcome.success ? 'Geschafft' : 'Nicht geschafft'}
             </p>
             <h2 className="mt-1 font-display text-3xl font-extrabold italic leading-tight text-[#f3efe4]">{missionOutcome.name}</h2>
             <p data-testid="vollgas-mission-result-status" className="mt-1 text-sm font-bold text-[#f3efe4]">
               {missionOutcome.success
                 ? missionOutcome.type === 'escape'
                   ? `Entkommen in ${formatHudTime(missionOutcome.timeUsed)} s`
-                  : `Alle Lieferpunkte erreicht in ${formatHudTime(missionOutcome.timeUsed)} s`
+                  : missionOutcome.type === 'courier'
+                    ? `Alle Lieferpunkte erreicht in ${formatHudTime(missionOutcome.timeUsed)} s`
+                    : missionOutcome.stuntMode === 'airshow'
+                      ? `${missionOutcome.jumps ?? 0} saubere Sprünge · ${missionOutcome.points ?? 0} Punkte`
+                      : missionOutcome.stuntMode === 'container'
+                        ? `Container überquert · ${(missionOutcome.distance ?? 0).toFixed(1).replace('.', ',')} m`
+                        : `${(missionOutcome.distance ?? 0).toFixed(1).replace('.', ',')} m sauber gelandet`
                 : missionOutcome.reason ?? 'Fehlschlag'}
             </p>
             {missionOutcome.success && (
@@ -653,13 +695,27 @@ export function VollgasHud({
                 {missionOutcome.stars} ★{missionOutcome.record ? ' · Neuer Rekord!' : ''}
               </p>
             )}
-            <div className={`mt-4 grid gap-2 text-left ${missionOutcome.type === 'courier' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            <div className={`mt-4 grid gap-2 text-left ${missionOutcome.type === 'courier' || missionOutcome.type === 'stunt' ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
-                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">{missionOutcome.type === 'escape' ? 'Fluchtzeit' : 'Zeit'}</p>
-                <p data-testid="vollgas-mission-result-time" className="font-mono text-base font-black text-[#f3efe4]">
-                  {formatHudTime(missionOutcome.timeUsed)} s
-                </p>
+                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">{missionOutcome.type === 'escape' ? 'Fluchtzeit' : missionOutcome.type === 'stunt' ? (missionOutcome.stuntMode === 'airshow' ? 'Punkte' : 'Weite') : 'Zeit'}</p>
+                {missionOutcome.type === 'stunt' ? (
+                  <p data-testid={missionOutcome.stuntMode === 'airshow' ? 'vollgas-mission-result-points' : 'vollgas-mission-result-distance'} className="font-mono text-base font-black text-[#f3efe4]">
+                    {missionOutcome.stuntMode === 'airshow' ? `${missionOutcome.points ?? 0}` : `${(missionOutcome.distance ?? 0).toFixed(1).replace('.', ',')} m`}
+                  </p>
+                ) : (
+                  <p data-testid="vollgas-mission-result-time" className="font-mono text-base font-black text-[#f3efe4]">
+                    {formatHudTime(missionOutcome.timeUsed)} s
+                  </p>
+                )}
               </div>
+              {missionOutcome.type === 'stunt' && (
+                <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
+                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Zeit</p>
+                  <p data-testid="vollgas-mission-result-time" className="font-mono text-base font-black text-[#f3efe4]">
+                    {formatHudTime(missionOutcome.timeUsed)} s
+                  </p>
+                </div>
+              )}
               {missionOutcome.type === 'courier' && (
                 <div className="rounded-lg border border-[#2f3b34] bg-[#101513] px-3 py-2">
                   <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#a8ada3]">Restzeit</p>

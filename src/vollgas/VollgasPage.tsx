@@ -394,7 +394,7 @@ export default function VollgasPage() {
       if (!def) return;
       const daily = res.daily === true;
       const applied = applyMissionResult(progressRef.current ?? { money: 0, best: {} }, def, res, daily);
-      if (def.type === 'escape' || def.type === 'courier') {
+      if (def.type === 'escape' || def.type === 'courier' || (def.type === 'stunt' && def.stuntMode !== undefined)) {
         setMissionOutcome({
           missionId: def.id,
           name: def.name,
@@ -406,6 +406,11 @@ export default function VollgasPage() {
           timeUsed: res.timeUsed ?? 0,
           remaining: res.remaining,
           reason: res.reason,
+          stuntMode: def.stuntMode,
+          distance: res.distance,
+          points: res.points,
+          jumps: def.requiredJumps,
+          minFlightTime: def.minFlightTime,
         });
       }
       if (res.success) {
@@ -414,7 +419,9 @@ export default function VollgasPage() {
           def.type === 'drift'
             ? `${res.points ?? 0} Punkte`
             : def.type === 'stunt'
-              ? `${(res.distance ?? 0).toFixed(1).replace('.', ',')} m`
+              ? def.stuntMode === 'airshow'
+                ? `${res.points ?? 0} Punkte`
+                : `${(res.distance ?? 0).toFixed(1).replace('.', ',')} m`
               : def.type === 'rennen'
                 ? `${res.place ?? 4}. Platz · ${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`
                 : `${(res.timeUsed ?? 0).toFixed(2).replace('.', ',')} s`;

@@ -30,7 +30,9 @@ import {
   inDistrictReserved,
 } from '../sim/districts.ts';
 import { bergBlocked, inBergReserved } from '../sim/berg.ts';
+import { STUNTPARK_CONTAINER, inStuntReserved } from '../sim/stuntpark.ts';
 import { createBergVisual } from './bergVisual.ts';
+import { createStuntParkVisual } from './stuntparkVisual.ts';
 import type { MoodId } from '../sim/vehicles.ts';
 import {
   Builder,
@@ -1401,6 +1403,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     const halfDiag = Math.hypot(w, d) / 2;
     if (Math.hypot(x, z) + halfDiag > 396) return false;
     if (inBergReserved(x, z, halfDiag + 2)) return false;
+    if (inStuntReserved(x, z, halfDiag + 2)) return false;
     if (!opts.ignoreStreets) {
       if (nearestOnTrack(x, z).dist < ROAD_HALF_WIDTH + KERB_WIDTH + 5.2 + halfDiag) return false;
       for (const road of SIDE_ROADS) {
@@ -2334,6 +2337,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   const propFree = (x: number, z: number, r: number): boolean => {
     if (Math.hypot(x, z) > 386) return false;
     if (inBergReserved(x, z, r + 2)) return false;
+    if (inStuntReserved(x, z, r + 2)) return false;
     if (nearestOnTrack(x, z).dist < ROAD_HALF_WIDTH + KERB_WIDTH + 1.4 + r) return false;
     if (nearSideRoad(x, z, r + 0.6)) return false;
     if (inPlaza(x, z, 0.4 + r)) return false;
@@ -2780,6 +2784,14 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
   group.add(manholeMesh);
 
   const bergVisual = createBergVisual(group, assets);
+  const stuntVisual = createStuntParkVisual(group, assets);
+  // Containerstapel ist am Boden fest; waehrend eines Sprungs wird die Kollision in der Engine uebergangen.
+  colliders.push({
+    minX: STUNTPARK_CONTAINER.x - STUNTPARK_CONTAINER.halfX,
+    maxX: STUNTPARK_CONTAINER.x + STUNTPARK_CONTAINER.halfX,
+    minZ: STUNTPARK_CONTAINER.z - STUNTPARK_CONTAINER.halfZ,
+    maxZ: STUNTPARK_CONTAINER.z + STUNTPARK_CONTAINER.halfZ,
+  });
 
   const isBlocked = (x: number, z: number): boolean => {
     if (x * x + z * z > WORLD_RADIUS * WORLD_RADIUS) return true;
@@ -2906,6 +2918,7 @@ export function buildWorld(scene: THREE.Scene, assets: VollgasAssets, options: {
     update,
     dispose: () => {
       bergVisual.dispose();
+      stuntVisual.dispose();
       for (const item of disposables) item.dispose();
       group.removeFromParent();
     },

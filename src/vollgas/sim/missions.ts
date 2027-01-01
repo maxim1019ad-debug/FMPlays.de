@@ -5,6 +5,8 @@
  */
 import { pointAtDistance, nearestOnTrack } from './track.ts';
 import { racePrize, raceStartPose, starsForRacePlace, type RaceLevel, type RaceRouteId } from './race.ts';
+import { bergPoseAt } from './berg.ts';
+import { getStuntRamp, type StuntMode, type StuntRampId } from './stuntpark.ts';
 
 export type MissionType = 'race' | 'duel' | 'drift' | 'delivery' | 'stunt' | 'rennen' | 'escape' | 'courier';
 export type MissionLevel = 'leicht' | 'mittel' | 'hart';
@@ -48,6 +50,11 @@ export interface MissionDef {
   raceTrack?: RaceRouteId;
   laps?: number;
   raceLevel?: RaceLevel;
+  /** Stuntpark (v1.22): Art des Stunt-Auftrags und welche Schanze zaehlt. */
+  stuntMode?: StuntMode;
+  rampId?: StuntRampId;
+  requiredJumps?: number;
+  minFlightTime?: number;
 }
 
 /** Schanze am östlichen Stadtrand (auf der Geraden zwischen Nord- und Ostkurve). */
@@ -62,6 +69,12 @@ export function poseAtS(s: number, lane = 2.6, yawOffset = 0): { x: number; z: n
   const p = pointAtDistance(s);
   return { x: p.x + p.nx * lane, z: p.z + p.nz * lane, yaw: Math.atan2(p.tx, p.tz) + yawOffset };
 }
+
+const PASS_KURIER_START = bergPoseAt(60);
+const PASS_KURIER_CHECKS = [190, 350, 700, 900].map((s) => {
+  const p = bergPoseAt(s);
+  return { x: p.x, z: p.z };
+});
 
 export const MISSIONS: readonly MissionDef[] = [
   {
@@ -143,6 +156,62 @@ export const MISSIONS: readonly MissionDef[] = [
     silver: 24,
     bronze: 14,
     rampS: STUNT_RAMP_S,
+    rampId: 'old',
+  },
+  {
+    id: 'schanzensprung',
+    name: 'Schanzensprung',
+    type: 'stunt',
+    level: 'mittel',
+    reward: 1500,
+    requiredStars: 0,
+    brief: 'Mit Tempo über die 5-m-Schanze im Stuntpark. Weit springen und sauber landen – schief zählt nicht.',
+    startS: 0,
+    start: { x: 262, z: -34, yaw: Math.PI / 2 },
+    checkpointsS: [],
+    timeLimit: 50,
+    gold: 40,
+    silver: 32,
+    bronze: 22,
+    stuntMode: 'distance',
+    rampId: 'large',
+  },
+  {
+    id: 'luftshow',
+    name: 'Luftshow',
+    type: 'stunt',
+    level: 'mittel',
+    reward: 1700,
+    requiredStars: 0,
+    brief: 'Drei saubere Sprünge im Stuntpark mit mindestens 1,0 s Flugzeit. Jeder Sprung hebt die Combo.',
+    startS: 0,
+    start: { x: 262, z: -70, yaw: Math.PI / 2 },
+    checkpointsS: [],
+    timeLimit: 100,
+    gold: 90,
+    silver: 72,
+    bronze: 55,
+    stuntMode: 'airshow',
+    requiredJumps: 3,
+    minFlightTime: 1.0,
+  },
+  {
+    id: 'container-rampe',
+    name: 'Container-Rampe',
+    type: 'stunt',
+    level: 'mittel',
+    reward: 1700,
+    requiredStars: 0,
+    brief: 'Über die grosse Schanze und ohne Berührung über den Containerstapel. Ein Streifer ist ein Fehlschlag.',
+    startS: 0,
+    start: { x: 262, z: -34, yaw: Math.PI / 2 },
+    checkpointsS: [],
+    timeLimit: 45,
+    gold: 40,
+    silver: 32,
+    bronze: 22,
+    stuntMode: 'container',
+    rampId: 'large',
   },
   {
     id: 'stadt-sprint',
@@ -378,6 +447,23 @@ export const MISSIONS: readonly MissionDef[] = [
     silver: 65,
     bronze: 100,
   },
+  {
+    id: 'kurier-pass',
+    name: 'Passkurier',
+    type: 'courier',
+    level: 'leicht',
+    reward: 800,
+    requiredStars: 0,
+    brief: 'Vier Lieferpunkte auf der Passstrasse: Berg, Tunnel und Gipfel. Je mehr Restzeit du hast, desto mehr Geld gibt es.',
+    startS: 0,
+    start: { x: PASS_KURIER_START.x, z: PASS_KURIER_START.z, yaw: PASS_KURIER_START.yaw },
+    checkpointsS: [],
+    checkpoints: PASS_KURIER_CHECKS,
+    timeLimit: 160,
+    gold: 80,
+    silver: 120,
+    bronze: 160,
+  },
 ];
 
 export function getMission(id: string): MissionDef | undefined {
@@ -609,10 +695,18 @@ export function applyMissionResult(progress: Progress, mission: MissionDef, resu
       entry.points = points;
     }
   } else if (mission.type === 'stunt') {
-    const distance = result.distance ?? 0;
-    if (entry.distance === undefined || distance > entry.distance) {
-      if (entry.distance !== undefined) record = true;
-      entry.distance = distance;
+    if (mission.stuntMode === 'airshow') {
+      const points = result.points ?? 0;
+      if (entry.points === undefined || points > entry.points) {
+        if (entry.points !== undefined) record = true;
+        entry.points = points;
+      }
+    } else {
+      const distance = result.distance ?? 0;
+      if (entry.distance === undefined || distance > entry.distance) {
+        if (entry.distance !== undefined) record = true;
+        entry.distance = distance;
+      }
     }
   } else {
     const time = result.timeUsed ?? 0;
@@ -753,12 +847,26 @@ export interface MissionHud {
   /** Fluchtfahrt (v1.20): aktuelle Fahndungsstufe und ob Stufe 3 schon erreicht wurde. */
   policeLevel: number;
   armed: boolean;
+  /** Stuntpark (v1.22): Art, Spruenge, Mindest-Flugzeit und beste Weite im Lauf. */
+  stuntMode?: StuntMode;
+  jumps: number;
+  jumpsNeeded: number;
+  minFlightTime: number;
+  bestDistance: number;
 }
 
 export interface JumpResult {
   distance: number;
   yawError: number;
   roll: number;
+  /** Stuntpark (v1.22): Schanze, Flugzeit und Landungsbewertung. */
+  rampId?: StuntRampId;
+  flightTime?: number;
+  clean?: boolean;
+  hard?: boolean;
+  contact?: boolean;
+  clearedContainer?: boolean;
+  reason?: string;
 }
 
 const wrapAngle = (a: number): number => {
@@ -782,6 +890,8 @@ export class MissionRun {
   opponentBase = 0;
   policeLevel = 0;
   escapeArmed = false;
+  jumps = 0;
+  bestDistance = 0;
   private escapeStart = 0;
   private lastCrashAt = -10;
   private lastTargetX = 0;
@@ -805,6 +915,8 @@ export class MissionRun {
     this.opponentBase = def.opponentBase ?? 22;
     this.policeLevel = 0;
     this.escapeArmed = false;
+    this.jumps = 0;
+    this.bestDistance = 0;
     this.escapeStart = 0;
     this.lastCrashAt = -10;
     this.result = null;
@@ -983,8 +1095,13 @@ export class MissionRun {
     }
 
     if (def.type === 'stunt') {
-      const ramp = poseAtS(def.rampS ?? STUNT_RAMP_S, 0);
-      this.setTarget('ramp', ramp.x, ramp.z, sample);
+      const ramp = def.rampId
+        ? getStuntRamp(def.rampId)
+        : def.stuntMode === 'airshow'
+          ? getStuntRamp('medium')
+          : null;
+      const target = ramp ? { x: ramp.x, z: ramp.z } : poseAtS(def.rampS ?? STUNT_RAMP_S, 0);
+      this.setTarget('ramp', target.x, target.z, sample);
       return false;
     }
 
@@ -996,16 +1113,59 @@ export class MissionRun {
   reportJump(j: JumpResult): void {
     const def = this.def;
     if (!def || this.status !== 'running' || def.type !== 'stunt') return;
-    if (Math.abs(j.yawError) > 0.35 || Math.abs(j.roll) > 0.25) {
-      this.finish(false, 'Schief gelandet', { distance: Math.round(j.distance * 10) / 10 });
+    const mode = def.stuntMode ?? 'distance';
+    // Alte Schanze und neue Park-Schanzen zaehlen nur, wenn der Auftrag sie verlangt.
+    if (mode !== 'airshow' && def.rampId && j.rampId && j.rampId !== def.rampId) return;
+    const distance = Math.round(j.distance * 10) / 10;
+    const contact = j.contact === true;
+    const hard = j.hard === true;
+    const cleanByAngles = Math.abs(j.yawError) <= 0.35 && Math.abs(j.roll) <= 0.25;
+    const clean = j.clean ?? (cleanByAngles && !contact && !hard);
+    const flightTime = j.flightTime ?? 0;
+    if (!contact) this.bestDistance = Math.max(this.bestDistance, distance);
+
+    if (mode === 'airshow') {
+      if (contact) {
+        this.finish(false, 'Container berührt', { distance });
+        return;
+      }
+      if (!clean || hard) {
+        this.finish(false, j.reason ?? 'Schief gelandet', { distance });
+        return;
+      }
+      if (flightTime + 1e-6 < (def.minFlightTime ?? 1)) {
+        this.finish(false, 'Flugzeit zu kurz', { distance, points: Math.round(this.points) });
+        return;
+      }
+      this.jumps += 1;
+      this.combo = this.jumps;
+      this.points += Math.max(1, Math.round(flightTime * 10)) * this.combo;
+      if (this.jumps >= (def.requiredJumps ?? 3)) {
+        const stars = starsForScore(this.points, def.bronze, def.silver, def.gold);
+        if (stars > 0) this.finish(true, undefined, { stars, points: Math.round(this.points), distance });
+        else this.finish(false, 'Punkte zu niedrig', { points: Math.round(this.points), distance });
+      }
       return;
     }
-    const stars = starsForScore(j.distance, def.bronze, def.silver, def.gold);
+
+    if (contact) {
+      this.finish(false, 'Container berührt', { distance });
+      return;
+    }
+    if (mode === 'container' && j.clearedContainer === false) {
+      this.finish(false, 'Container nicht überquert', { distance });
+      return;
+    }
+    if (!clean || hard) {
+      this.finish(false, j.reason ?? 'Schief gelandet', { distance });
+      return;
+    }
+    const stars = starsForScore(distance, def.bronze, def.silver, def.gold);
     if (stars <= 0) {
-      this.finish(false, 'Zu kurz gesprungen', { distance: Math.round(j.distance * 10) / 10 });
+      this.finish(false, 'Zu kurz gesprungen', { distance });
       return;
     }
-    this.finish(true, undefined, { stars, distance: Math.round(j.distance * 10) / 10 });
+    this.finish(true, undefined, { stars, distance });
   }
 
   private setTarget(kind: TargetKind, x: number, z: number, sample: RunSample): void {
@@ -1071,6 +1231,11 @@ export class MissionRun {
       opponentProgress: oppProgress,
       policeLevel: this.policeLevel,
       armed: this.escapeArmed,
+      stuntMode: def.stuntMode,
+      jumps: this.jumps,
+      jumpsNeeded: def.requiredJumps ?? 1,
+      minFlightTime: def.minFlightTime ?? 1,
+      bestDistance: Math.round(this.bestDistance * 10) / 10,
     };
   }
 }
@@ -1088,6 +1253,19 @@ export function checkpointPose(def: MissionDef, index: number): { x: number; z: 
   }
   const s = def.checkpointsS[Math.min(index, def.checkpointsS.length - 1)] ?? def.startS;
   return poseAtS(s, 0);
+}
+
+/** Ziel-Schanze eines Stunt-Auftrags (für Pfeil und Marker). */
+export function missionRampPose(def: MissionDef): { x: number; z: number; yaw: number } {
+  if (def.rampId) {
+    const r = getStuntRamp(def.rampId);
+    return { x: r.x, z: r.z, yaw: r.yaw };
+  }
+  if (def.type === 'stunt' && def.stuntMode === 'airshow') {
+    const r = getStuntRamp('medium');
+    return { x: r.x, z: r.z, yaw: r.yaw };
+  }
+  return poseAtS(def.rampS ?? STUNT_RAMP_S, 0);
 }
 
 /** Startplatz eines Auftrags (für Teleport und Marker). */

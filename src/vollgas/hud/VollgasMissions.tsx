@@ -28,10 +28,10 @@ export const MISSION_TYPE_LABEL: Record<MissionType, string> = {
   duel: 'Duell',
   drift: 'Drift',
   delivery: 'Lieferung',
-  stunt: 'Stunt-Sprung',
+  stunt: 'Stuntpark',
   rennen: 'Rennen',
   escape: 'Fluchtfahrt',
-  courier: 'Kurierhatz',
+  courier: 'Kurier',
 };
 
 const RACE_TRACK_LABEL: Record<string, string> = {
@@ -59,6 +59,8 @@ export function goalText(def: MissionDef): string {
     case 'delivery':
       return `${def.destination?.name ?? 'Ziel'} in ${def.timeLimit} s, Ladung ab ${def.minCargo ?? 70} %`;
     case 'stunt':
+      if (def.stuntMode === 'airshow') return `${def.requiredJumps ?? 3} saubere Sprünge, je ab ${(def.minFlightTime ?? 1).toFixed(1).replace('.', ',')} s Flugzeit`;
+      if (def.stuntMode === 'container') return `Ohne Berührung über den Container, sauber landen, ab ${def.bronze} m`;
       return `Schanze, sauber landen, ab ${def.bronze} m`;
     case 'rennen':
       return `${def.laps ?? 2} Runden ${RACE_TRACK_LABEL[def.raceTrack ?? ''] ?? ''} · 3 Gegner`;
@@ -72,7 +74,10 @@ export function goalText(def: MissionDef): string {
 export function bestText(def: MissionDef, entry: Progress['best'][string] | undefined): string | null {
   if (!entry) return null;
   if (def.type === 'drift') return entry.points !== undefined ? `Bestpunkte ${Math.round(entry.points).toLocaleString('de-DE')}` : null;
-  if (def.type === 'stunt') return entry.distance !== undefined ? `Beste Weite ${entry.distance.toFixed(1).replace('.', ',')} m` : null;
+  if (def.type === 'stunt') {
+    if (def.stuntMode === 'airshow') return entry.points !== undefined ? `Bestpunkte ${Math.round(entry.points).toLocaleString('de-DE')}` : null;
+    return entry.distance !== undefined ? `Beste Weite ${entry.distance.toFixed(1).replace('.', ',')} m` : null;
+  }
   if (def.type === 'rennen') {
     const parts: string[] = [];
     if (entry.place !== undefined) parts.push(`Bester Platz ${entry.place}`);

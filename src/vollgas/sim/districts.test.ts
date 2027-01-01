@@ -113,7 +113,7 @@ describe('Neue Aufträge nur in den neuen Vierteln', () => {
       expect(surfaceAt(m.start!.x, m.start!.z)).toBe('road');
       for (const cp of m.checkpoints!) expect(surfaceAt(cp.x, cp.z)).toBe('road');
     }
-    expect(MISSIONS.filter((m) => m.checkpoints).map((m) => m.id)).toEqual([...newIds, 'kurierhatz']);
+    expect(MISSIONS.filter((m) => m.checkpoints).map((m) => m.id)).toEqual([...newIds, 'kurierhatz', 'kurier-pass']);
   });
 
   it('Hafenrundkurs und Gassen-Sprint lassen sich durch die Checkpoints gewinnen', () => {
