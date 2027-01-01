@@ -51,7 +51,10 @@ Screenshots (selbst angesehen): `vollgas-v126-smoke.png`, `vollgas-v126-werkstat
 `vollgas-v126-werkstatt-repaired.png`, `vollgas-v126-werkstatt-nomoney.png`,
 `vollgas-v126-garage.png`, `vollgas-v126-mobile-390.png`, `vollgas-v126-mobile-360.png`,
 `vollgas-v126-mobile-390-werkstatt.png`, `vollgas-v126-mobile-360-werkstatt.png`,
-`vollgas-v126-live.png`. Handoff: `docs/vollgas-v126-handoff.md`.
+`vollgas-v126-live.png`. Handoff: `docs/vollgas-v126-handoff.md`. Live geprüft (01.01.2027, Commit
+`c7d93aa`): `assets/main-uTeL9sf5.js` (336.952 Bytes) → `assets/VollgasPage-BAK3cT2b.js` (HTTP 200,
+657.740 Bytes, `v1.26` 2×, `v1.25` 0×, `__vollgasDebug` 0×); Titel „Vollgas v1.26 – FMPlays“, HUD
+`vollgas-version` = „v1.26“, Zustandsbalken 100 % grün, kein Debug-Hook.
 
 **Offen / Hinweise:** Polizeikontakt und harte Landungen sind als Schadensereignisse verdrahtet und per
 Unit-Test (Faktoren/Schwelle) abgedeckt, aber nicht separat im Browser ausgelöst. Dellen/Kratzer am Auto

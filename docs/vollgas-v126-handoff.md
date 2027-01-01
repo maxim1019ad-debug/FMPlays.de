@@ -98,3 +98,11 @@ Screenshots in `docs/screenshots/` (selbst angesehen): `vollgas-v126-smoke.png`,
 - `npx vitest run` **255/255** (26 Dateien; `damage.test.ts` mit 12 Tests)
 - `npm test` **130/130**
 - `npm run build` grün (bekannte Chunk-Warnung >500 kB), `VollgasPage-BAK3cT2b.js` 657,74 kB
+
+## Live
+
+Commit `c7d93aa` auf main. `https://fm-plays-de.vercel.app/vollgas` lädt `assets/main-uTeL9sf5.js`
+(336.952 Bytes) → `assets/VollgasPage-BAK3cT2b.js` (HTTP 200, **657.740 Bytes**, `v1.26` 2×, `v1.25`
+0×, `__vollgasDebug` 0×). Browser auf der Live-Seite: Titel „Vollgas v1.26 – FMPlays“, HUD
+`vollgas-version` = „v1.26“, Seitentext enthält v1.26 und kein v1.25, Zustandsbalken `vollgas-damage-bar`
+mit 100 % grün sichtbar, kein DEV-Debug-Hook (`undefined`); Screenshot `docs/screenshots/vollgas-v126-live.png`.

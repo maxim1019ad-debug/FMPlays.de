@@ -11,7 +11,7 @@
 - **Screenshots (9, selbst angesehen):** `vollgas-v126-smoke.png`, `vollgas-v126-werkstatt-repair.png`, `vollgas-v126-werkstatt-repaired.png`, `vollgas-v126-werkstatt-nomoney.png`, `vollgas-v126-garage.png`, `vollgas-v126-mobile-390.png`, `vollgas-v126-mobile-360.png`, `vollgas-v126-mobile-360-werkstatt.png` (plus `vollgas-v126-mobile-390-werkstatt.png`), `vollgas-v126-live.png`.
 - **Offen / Hinweise:** Polizeikontakt und harte Landungen nicht separat im Browser ausgelöst (nur Unit-Test/Engine-Code); Dellen/Kratzer optional nicht gebaut; Handy nur per Viewport-Resize (frischer Mobile-Kontext lief in Timeout, keine Touch-Fahrt in v1.26); Software-WebGL im Preview; Qualmwolke bei 0 % sehr dicht; v1.24-Punkte nicht angefasst.
 - **Tests / Build:** `npx tsc --noEmit` grün; `npx vitest run` **255/255** (26 Dateien, `damage.test.ts` 12); `npm test` **130/130**; `npm run build` grün (bekannte Chunk-Warnung >500 kB), `VollgasPage-BAK3cT2b.js` 657,74 kB.
-- **Live:** siehe `docs/vollgas-v126-handoff.md` (nach Push ergänzt).
+- **Live (fm-plays-de.vercel.app/vollgas, 01.01.2027, Commit c7d93aa):** `assets/main-uTeL9sf5.js` (336.952 Bytes) → `assets/VollgasPage-BAK3cT2b.js` (HTTP 200, 657.740 Bytes, `v1.26` 2×, `v1.25` 0×, `__vollgasDebug` 0×); Browser: Titel „Vollgas v1.26 – FMPlays“, HUD `vollgas-version` = „v1.26“, Seitentext v1.26, kein v1.25, Zustandsbalken 100 % grün, kein DEV-Debug-Hook; Screenshot `vollgas-v126-live.png`.
 
 ## Runde: Vollgas v1.25 (01.01.2027) – Werkstatt-Gebäude, echtes Tuning, v1.25
 
