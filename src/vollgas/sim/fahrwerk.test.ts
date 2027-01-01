@@ -19,7 +19,8 @@ import {
 import { SUSPENSION, TIRE_START, axleLoads, staticLoads, pacejka } from './tires.ts';
 import { createTrafficNetwork } from './traffic.ts';
 import { MANHOLES, pointAtDistance, roadRumbleAt } from './track.ts';
-import { getVehicle } from './vehicles.ts';
+import { VEHICLES, getVehicle } from './vehicles.ts';
+import { applyTuning, emptyCarTuning } from './tuning.ts';
 
 function run(
   state: VehicleState,
@@ -251,11 +252,45 @@ describe('Drehzahl pro Gang und Getriebe', () => {
     expect(sawShiftTimer).toBeLessThanOrEqual(0.12 + 1e-6);
     // Hysterese: knapp unter der Gangoberkante bleibt der Gang, knapp darüber schaltet er hoch.
     const upper1 = Math.pow(1 / spec.gears, 1.1) * spec.maxSpeed;
-    expect(shiftGear(upper1 * 0.98, 1, spec)).toBe(1);
-    expect(shiftGear(upper1 * 1.03, 1, spec)).toBe(2);
+    expect(shiftGear(upper1 * 0.93, 1, spec)).toBe(1);
+    expect(shiftGear(upper1 * 0.95, 1, spec)).toBe(2);
     expect(shiftGear(upper1 * 0.95, 2, spec)).toBe(2);
-    expect(shiftGear(upper1 * 0.85, 2, spec)).toBe(1);
+    expect(shiftGear(upper1 * 0.82, 2, spec)).toBe(1);
   });
+
+  it('v1.30: Automatik schaltet bei jedem Fahrzeug mit und ohne Vollgas-Tuning sauber bis in den höchsten Gang', () => {
+    for (const base of VEHICLES) {
+      for (const tuned of [false, true]) {
+        const spec = tuned ? applyTuning(base, { ...emptyCarTuning(), engine: 3, tires: 3, suspension: 3 }) : base;
+        const s = createVehicleState();
+        const gearsSeen: number[] = [s.gear];
+        let shifts = 0;
+        let lastGear = s.gear;
+        let leaveGear3Kmh: number | null = null;
+        for (let i = 0; i < 60 * 120; i += 1) {
+          stepVehicle(s, makeInput({ throttle: 1 }), FIXED_STEP, spec, { surface: 'road', isBlocked: () => false });
+          if (s.gear !== lastGear) {
+            expect(s.gear).toBeGreaterThan(lastGear);
+            expect(s.rpm).toBeLessThanOrEqual(spec.redline + 1e-6);
+            if (lastGear === 3) leaveGear3Kmh = s.speed * 3.6;
+            shifts += 1;
+            lastGear = s.gear;
+            gearsSeen.push(s.gear);
+          }
+        }
+        expect(gearsSeen, `${base.id} tuned=${tuned}`).toEqual(Array.from({ length: spec.gears }, (_, i) => i + 1));
+        expect(shifts, `${base.id} tuned=${tuned}`).toBe(spec.gears - 1);
+        // Der höchste Gang wird erreicht und nicht am Begrenzer hängen gelassen.
+        expect(s.gear, `${base.id} tuned=${tuned}`).toBe(spec.gears);
+        expect(s.speed * 3.6, `${base.id} tuned=${tuned}`).toBeGreaterThan(120);
+        if (base.id === 'rally' && tuned) {
+          expect(leaveGear3Kmh).not.toBeNull();
+          expect(leaveGear3Kmh!).toBeGreaterThan(130);
+          expect(leaveGear3Kmh!).toBeLessThan(140);
+        }
+      }
+    }
+  }, 30000);
 
   it('rollt aus und bremst mit Motorbremse, wenn man vom Gas geht', () => {
     const coast = movingState(25);

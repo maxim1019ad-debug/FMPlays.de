@@ -153,8 +153,11 @@ export function shiftGear(speed: number, current: number, spec: VehicleSpec): nu
   if (speed < -0.4) return -1;
   let gear = clamp(Math.floor(current), 1, spec.gears);
   const upperOf = (g: number) => Math.pow(g / spec.gears, GEAR_EXP) * spec.maxSpeed;
-  while (gear < spec.gears && speed > upperOf(gear) * 1.01 && upperOf(gear) > 0.5) gear += 1;
-  while (gear > 1 && speed < upperOf(gear - 1) * 0.93) gear -= 1;
+  // v1.30: Frueh hochschalten (94 % der Gangoberkante, rund 136 km/h im dritten Gang
+  // beim voll getunten Gipfel GT), damit die Automatik nicht am Drehzahlbegrenzer haengt.
+  // Runterschalten erst deutlich tiefer (84 %), damit die Gaenge nicht springen.
+  while (gear < spec.gears && speed > upperOf(gear) * 0.94 && upperOf(gear) > 0.5) gear += 1;
+  while (gear > 1 && speed < upperOf(gear - 1) * 0.84) gear -= 1;
   return gear;
 }
 

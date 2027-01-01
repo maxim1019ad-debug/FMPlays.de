@@ -13,6 +13,9 @@ import {
 } from './race.ts';
 import { applyMissionResult, emptyProgress, getMission, parseProgress, serializeProgress } from './missions.ts';
 import { highwayRaceBlocked } from './highway.ts';
+import { applySteeringAssist, createAssistCache } from './assist.ts';
+import { createVehicleState, makeInput } from './physics.ts';
+import { getVehicle } from './vehicles.ts';
 
 function runSession(routeId: 'altstadt' | 'hafen' | 'stadt' | 'berg', level: 'leicht' | 'mittel' | 'hart', playerSpeed: number, maxSeconds = 240) {
   const def = getMission(routeId === 'altstadt' ? 'rennen-altstadt' : routeId === 'hafen' ? 'rennen-hafen' : routeId === 'berg' ? 'passjagd' : 'rennen-stadt')!;
@@ -321,6 +324,26 @@ describe('Rennen mit Countdown, Gegnern und Zielwertung', () => {
     expect(started).toBe(true);
     expect(session.wallCorrections).toBeGreaterThan(0);
     expect(maxLat).toBeLessThan(1.7);
+  });
+
+  it('v1.30: Autobahn-Bremshilfe deckelt die Geraden nicht auf 136 km/h, bremst aber vor der Anschlussstelle', () => {
+    const route = RACE_ROUTES.autobahn;
+    const spec = getVehicle('rally');
+    const assistAt = (s: number, speed: number) => {
+      const pose = routePoseAt(route, s, 0);
+      const state = createVehicleState({ x: pose.x, z: pose.z, yaw: pose.yaw });
+      state.speed = speed;
+      state.vx = Math.sin(pose.yaw) * speed;
+      state.vz = Math.cos(pose.yaw) * speed;
+      return applySteeringAssist(makeInput({ throttle: 1 }), state, spec, { route, isBlocked: () => false, cache: createAssistCache() }, 1 / 60);
+    };
+    // Gerade: 41 m/s (rund 148 km/h) duerfen ohne Bremsen und ohne Gaswegnehmen fahren.
+    const straight = assistAt(20, 41);
+    expect(straight.throttle).toBe(1);
+    expect(straight.brake).toBe(0);
+    // Vor der Ost-Anschlussstelle (ab 329 m) bremst die Hilfe rechtzeitig herunter.
+    const zone = assistAt(300, 42);
+    expect(zone.brake).toBeGreaterThan(0);
   });
 });
 
